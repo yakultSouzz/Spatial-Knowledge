@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
@@ -28,13 +30,23 @@ class _MemoryViewerScreenState extends State<MemoryViewerScreen> {
     _memory = widget.memory;
     _titleController = TextEditingController(text: _memory.title);
     _controller = QuillController(
-      document: Document.fromJson([
-        {'insert': _memory.contentMarkdown},
-        {'insert': '\n'},
-      ]),
+      document: _documentFromContent(_memory.contentMarkdown),
       selection: const TextSelection.collapsed(offset: 0),
       readOnly: true,
     );
+  }
+
+  Document _documentFromContent(String content) {
+    try {
+      final decoded = jsonDecode(content);
+      if (decoded is List) {
+        return Document.fromJson(decoded);
+      }
+    } catch (_) {}
+    return Document.fromJson([
+      {'insert': content},
+      {'insert': '\n'},
+    ]);
   }
 
   @override
@@ -113,7 +125,7 @@ class _MemoryViewerScreenState extends State<MemoryViewerScreen> {
     final updatedMemory = Memory(
       id: _memory.id,
       title: _titleController.text.trim(),
-      contentMarkdown: _controller.document.toPlainText().trim(),
+      contentMarkdown: jsonEncode(_controller.document.toDelta().toJson()),
       createdAt: _memory.createdAt,
       updatedAt: DateTime.now(),
     );

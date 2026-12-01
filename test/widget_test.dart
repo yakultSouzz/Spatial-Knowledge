@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +22,9 @@ void main() {
     await DatabaseHelper.instance.seedDatabase();
   });
 
-  testWidgets('SceneViewer edits and persists associated memory', (WidgetTester tester) async {
+  testWidgets('SceneViewer edits and persists rich text memory', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: SceneViewer()));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -61,6 +65,7 @@ void main() {
       editor.controller.document.length - 1,
       ' Novo texto persistido.',
     );
+    editor.controller.formatText(0, 6, const BoldAttribute());
     await tester.pump();
 
     await tester.tap(find.byKey(const Key('memory_save_button')));
@@ -68,6 +73,16 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await tester.pump();
+
+    late String savedContent;
+    await tester.runAsync(() async {
+      final memory = await DatabaseHelper.instance.getMemoryByHotspotId(1);
+      savedContent = memory!.contentMarkdown;
+    });
+    final decodedDelta = jsonDecode(savedContent);
+    expect(decodedDelta, isA<List<dynamic>>());
+    expect(savedContent, contains('"bold":true'));
+    expect(savedContent, contains('Novo texto persistido.'));
 
     expect(find.text('Memória salva com sucesso'), findsAtLeastNWidgets(1));
     expect(find.text('O EIXO (Editado)'), findsOneWidget);
@@ -90,5 +105,64 @@ void main() {
     expect(find.byType(MemoryViewerScreen), findsOneWidget);
     expect(find.text('O EIXO (Editado)'), findsOneWidget);
     expect(memoryContentContaining('Novo texto persistido.'), findsOneWidget);
+  });
+
+  testWidgets('SceneViewer creates hotspot with associated memory', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SceneViewer()));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('add_hotspot_button')));
+    await tester.pump();
+
+    expect(
+      find.text('Toque na imagem para adicionar um ponto'),
+      findsAtLeastNWidgets(1),
+    );
+
+    await tester.tapAt(const Offset(100, 100));
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byKey(const Key('new_memory_title_field')), findsOneWidget);
+    expect(find.byKey(const Key('new_memory_content_field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('new_memory_title_field')),
+      'Novo Ponto de Memória',
+    );
+    await tester.enterText(
+      find.byKey(const Key('new_memory_content_field')),
+      'Conteúdo do novo hotspot',
+    );
+    await tester.tap(find.byKey(const Key('save_hotspot_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const Key('hotspot_4')), findsOneWidget);
+    expect(find.byKey(const Key('add_hotspot_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hotspot_4')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.byType(MemoryViewerScreen), findsOneWidget);
+    expect(find.text('Novo Ponto de Memória'), findsOneWidget);
+    expect(memoryContentContaining('Conteúdo do novo hotspot'), findsOneWidget);
   });
 }

@@ -102,8 +102,8 @@ class DatabaseHelper {
     await _database!.insert('scenes', scene.toMap());
   }
 
-  Future<void> insertHotspot(Hotspot hotspot) async {
-    await _database!.insert('hotspots', hotspot.toMap());
+  Future<int> insertHotspot(Hotspot hotspot) async {
+    return _database!.insert('hotspots', hotspot.toMap());
   }
 
   Future<Scene?> getFirstScene() async {

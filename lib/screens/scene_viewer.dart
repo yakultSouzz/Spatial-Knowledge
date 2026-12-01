@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
 
@@ -12,7 +16,8 @@ class SceneViewer extends StatefulWidget {
 }
 
 class _SceneViewerState extends State<SceneViewer> {
-  late final Future<_SceneData> _sceneDataFuture;
+  late Future<_SceneData> _sceneDataFuture;
+  bool isCreatingMode = false;
 
   @override
   void initState() {
@@ -24,6 +29,14 @@ class _SceneViewerState extends State<SceneViewer> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
+      floatingActionButton: FloatingActionButton(
+        key: const Key('add_hotspot_button'),
+        backgroundColor: Colors.amber,
+        foregroundColor: Colors.black,
+        tooltip: 'Adicionar hotspot',
+        onPressed: _enableCreatingMode,
+        child: const Icon(Icons.add),
+      ),
       body: FutureBuilder<_SceneData>(
         future: _sceneDataFuture,
         builder: (context, snapshot) {
@@ -43,11 +56,22 @@ class _SceneViewerState extends State<SceneViewer> {
               return Stack(
                 children: [
                   Positioned.fill(
-                    child: Image.network(
-                      sceneData.scene.imagePath,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const SizedBox.expand(),
+                    child: GestureDetector(
+                      key: const Key('image_tap_area'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: isCreatingMode
+                          ? (details) => _handleImageTap(
+                                details,
+                                constraints,
+                                sceneData.scene,
+                              )
+                          : null,
+                      child: Image.network(
+                        sceneData.scene.imagePath,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox.expand(),
+                      ),
                     ),
                   ),
                   ...sceneData.hotspots.map(
@@ -70,6 +94,157 @@ class _SceneViewerState extends State<SceneViewer> {
     }
     final hotspots = await helper.getHotspotsForScene(scene.id!);
     return _SceneData(scene, hotspots);
+  }
+
+  void _enableCreatingMode() {
+    setState(() {
+      isCreatingMode = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Toque na imagem para adicionar um ponto')),
+    );
+  }
+
+  void _handleImageTap(
+    TapDownDetails details,
+    BoxConstraints constraints,
+    Scene scene,
+  ) {
+    final sceneId = scene.id;
+    if (sceneId == null) {
+      return;
+    }
+    final x = constraints.maxWidth == 0
+        ? 0.0
+        : (details.localPosition.dx / constraints.maxWidth)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final y = constraints.maxHeight == 0
+        ? 0.0
+        : (details.localPosition.dy / constraints.maxHeight)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    _showCreateHotspotDialog(sceneId, x, y);
+  }
+
+  void _showCreateHotspotDialog(int sceneId, double x, double y) {
+    final titleController = TextEditingController();
+    final contentController = TextEditingController();
+    showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Novo hotspot'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const Key('new_memory_title_field'),
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Título da Memória',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new_memory_content_field'),
+                  controller: contentController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Conteúdo Inicial',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_hotspot_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_hotspot_button'),
+              onPressed: () => _createHotspotAndMemory(
+                dialogContext,
+                sceneId,
+                x,
+                y,
+                titleController.text.trim(),
+                contentController.text.trim(),
+              ),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      titleController.dispose();
+      contentController.dispose();
+    });
+  }
+
+  Future<void> _createHotspotAndMemory(
+    BuildContext dialogContext,
+    int sceneId,
+    double x,
+    double y,
+    String title,
+    String content,
+  ) async {
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(dialogContext).showSnackBar(
+        const SnackBar(content: Text('Informe o título da memória')),
+      );
+      return;
+    }
+
+    final now = DateTime.now();
+    final memoryId = await DatabaseHelper.instance.insertMemory(
+      Memory(
+        title: title,
+        contentMarkdown: jsonEncode([
+          {'insert': content},
+          {'insert': '\n'},
+        ]),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final hotspotId = await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: x,
+        yCoord: y,
+        type: 'memory',
+        label: title,
+      ),
+    );
+    await DatabaseHelper.instance.insertAssociation(
+      Association(
+        hotspotId: hotspotId,
+        memoryId: memoryId,
+        relationType: 'reference',
+      ),
+    );
+
+    if (!dialogContext.mounted) {
+      return;
+    }
+    Navigator.of(dialogContext).pop();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      isCreatingMode = false;
+      _sceneDataFuture = _loadSceneData();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Hotspot criado com sucesso')),
+    );
   }
 
   Widget _buildHotspot(
