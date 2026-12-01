@@ -220,6 +220,25 @@ class DatabaseHelper {
     await _database!.insert('associations', association.toMap());
   }
 
+  String _escapeSqlLiteral(String value) {
+    return value.replaceAll("'", "''");
+  }
+
+  Future<int> updateMemory(Memory memory) async {
+    final id = memory.id;
+    if (id == null) {
+      return 0;
+    }
+    final now = DateTime.now().toIso8601String();
+    return _database!.rawUpdate(
+      'UPDATE memories SET '
+      "title = '${_escapeSqlLiteral(memory.title)}', "
+      "content_markdown = '${_escapeSqlLiteral(memory.contentMarkdown)}', "
+      "updated_at = '$now' "
+      'WHERE id = $id',
+    );
+  }
+
   Future<Memory?> getMemoryByHotspotId(int hotspotId) async {
     final rows = await _database!.rawQuery(
       'SELECT m.* FROM associations AS a '
