@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/models/scene.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class DatabaseHelper {
@@ -93,6 +95,78 @@ class DatabaseHelper {
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
       )
     ''');
+  }
+
+  Future<void> insertScene(Scene scene) async {
+    await _database!.insert('scenes', scene.toMap());
+  }
+
+  Future<void> insertHotspot(Hotspot hotspot) async {
+    await _database!.insert('hotspots', hotspot.toMap());
+  }
+
+  Future<Scene?> getFirstScene() async {
+    final rows = await _database!.query('scenes', limit: 1);
+    if (rows.isEmpty) {
+      return null;
+    }
+    return Scene.fromMap(rows.first);
+  }
+
+  Future<List<Hotspot>> getHotspotsForScene(int sceneId) async {
+    final rows = await _database!.query('hotspots', orderBy: 'id ASC');
+    return rows
+        .where((row) => row['scene_id'] == sceneId)
+        .map((row) => Hotspot.fromMap(row))
+        .toList();
+  }
+
+  Future<void> seedDatabase() async {
+    final rows = await _database!.query('scenes', limit: 1);
+    if (rows.isNotEmpty) {
+      return;
+    }
+
+    final now = DateTime.now();
+    await insertScene(
+      Scene(
+        id: 1,
+        name: 'Salar de Uyuni',
+        imagePath:
+            'https://images.unsplash.com/photo-1580619305218-8423a7ef79b4?q=80&w=1200&auto=format&fit=crop',
+        createdAt: now,
+      ),
+    );
+    await insertHotspot(
+      Hotspot(
+        id: 1,
+        sceneId: 1,
+        xCoord: 0.30,
+        yCoord: 0.40,
+        type: 'orientation',
+        label: 'Marco de Orientação',
+      ),
+    );
+    await insertHotspot(
+      Hotspot(
+        id: 2,
+        sceneId: 1,
+        xCoord: 0.70,
+        yCoord: 0.60,
+        type: 'formation',
+        label: 'Formação de Sal',
+      ),
+    );
+    await insertHotspot(
+      Hotspot(
+        id: 3,
+        sceneId: 1,
+        xCoord: 0.50,
+        yCoord: 0.80,
+        type: 'island',
+        label: 'Ilha Distante',
+      ),
+    );
   }
 
   Future<int> insertMemory(Memory memory) async {

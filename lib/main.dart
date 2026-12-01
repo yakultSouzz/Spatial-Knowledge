@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
 import 'package:ske/screens/scene_viewer.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await DatabaseHelper.instance.initDb();
+  await DatabaseHelper.instance.seedDatabase();
   runApp(const SkeApp());
 }
 

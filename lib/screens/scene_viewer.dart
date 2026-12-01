@@ -1,61 +1,87 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/scene.dart';
 
-class SceneViewer extends StatelessWidget {
+class SceneViewer extends StatefulWidget {
   const SceneViewer({super.key});
 
-  static const String _sceneImageUrl =
-      'https://images.unsplash.com/photo-1580619305218-8423a7ef79b4?q=80&w=1200&auto=format&fit=crop';
+  @override
+  State<SceneViewer> createState() => _SceneViewerState();
+}
+
+class _SceneViewerState extends State<SceneViewer> {
+  late final Future<_SceneData> _sceneDataFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _sceneDataFuture = _loadSceneData();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.network(
-              _sceneImageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => const SizedBox.expand(),
-            ),
-          ),
-          _buildHotspot(
-            context: context,
-            index: 1,
-            x: size.width * 0.30,
-            y: size.height * 0.40,
-          ),
-          _buildHotspot(
-            context: context,
-            index: 2,
-            x: size.width * 0.70,
-            y: size.height * 0.60,
-          ),
-          _buildHotspot(
-            context: context,
-            index: 3,
-            x: size.width * 0.50,
-            y: size.height * 0.80,
-          ),
-        ],
+      body: FutureBuilder<_SceneData>(
+        future: _sceneDataFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('Erro ao carregar a cena: ${snapshot.error}'));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: Text('Nenhuma cena encontrada.'));
+          }
+
+          final sceneData = snapshot.data!;
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.network(
+                      sceneData.scene.imagePath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox.expand(),
+                    ),
+                  ),
+                  ...sceneData.hotspots.map(
+                    (hotspot) => _buildHotspot(context, hotspot, constraints),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }
 
-  Widget _buildHotspot({
-    required BuildContext context,
-    required int index,
-    required double x,
-    required double y,
-  }) {
+  Future<_SceneData> _loadSceneData() async {
+    final helper = DatabaseHelper.instance;
+    final scene = await helper.getFirstScene();
+    if (scene == null || scene.id == null) {
+      throw StateError('Nenhuma cena encontrada no banco de dados.');
+    }
+    final hotspots = await helper.getHotspotsForScene(scene.id!);
+    return _SceneData(scene, hotspots);
+  }
+
+  Widget _buildHotspot(
+    BuildContext context,
+    Hotspot hotspot,
+    BoxConstraints constraints,
+  ) {
     return Positioned(
-      left: x,
-      top: y,
+      left: hotspot.xCoord * constraints.maxWidth,
+      top: hotspot.yCoord * constraints.maxHeight,
       child: GestureDetector(
-        key: Key('hotspot_$index'),
-        onTap: () => _showMemory(context, index),
+        key: Key('hotspot_${hotspot.id}'),
+        onTap: () => _showMemory(context, hotspot.label),
         child: Container(
           width: 28,
           height: 28,
@@ -75,7 +101,7 @@ class SceneViewer extends StatelessWidget {
     );
   }
 
-  void _showMemory(BuildContext context, int index) {
+  void _showMemory(BuildContext context, String label) {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.black,
@@ -85,7 +111,7 @@ class SceneViewer extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              'Memória $index',
+              label,
               style: const TextStyle(color: Colors.white, fontSize: 20),
             ),
           ),
@@ -93,4 +119,11 @@ class SceneViewer extends StatelessWidget {
       },
     );
   }
+}
+
+class _SceneData {
+  const _SceneData(this.scene, this.hotspots);
+
+  final Scene scene;
+  final List<Hotspot> hotspots;
 }
