@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
@@ -167,11 +168,68 @@ class DatabaseHelper {
         label: 'Ilha Distante',
       ),
     );
+
+    await insertMemory(
+      Memory(
+        id: 1,
+        title: 'O EIXO (Propósito)',
+        contentMarkdown:
+            'Tornar-se um polímata. O maior inventor do século 21. Usar o Universo Mental para superar a autossabotagem e alinhar a vontade com o infinito.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await insertMemory(
+      Memory(
+        id: 2,
+        title: 'Raziel (Alter Ego)',
+        contentMarkdown:
+            'O \'Batman Effect\'. A pupila roxo-prata. A versão sem desvantagens. O mistério de Deus.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await insertMemory(
+      Memory(
+        id: 3,
+        title: 'Método de Loci',
+        contentMarkdown:
+            'O Salar de Uyuni como espelho. A navegação por portas sensoriais. O hiperfoco como ferramenta.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    await insertAssociation(
+      Association(hotspotId: 1, memoryId: 1, relationType: 'reference'),
+    );
+    await insertAssociation(
+      Association(hotspotId: 2, memoryId: 2, relationType: 'reference'),
+    );
+    await insertAssociation(
+      Association(hotspotId: 3, memoryId: 3, relationType: 'reference'),
+    );
   }
 
   Future<int> insertMemory(Memory memory) async {
     final db = await database;
     return db.insert('memories', memory.toMap());
+  }
+
+  Future<void> insertAssociation(Association association) async {
+    await _database!.insert('associations', association.toMap());
+  }
+
+  Future<Memory?> getMemoryByHotspotId(int hotspotId) async {
+    final rows = await _database!.rawQuery(
+      'SELECT m.* FROM associations AS a '
+      'INNER JOIN memories AS m ON m.id = a.memory_id '
+      'WHERE a.hotspot_id = $hotspotId LIMIT 1',
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return Memory.fromMap(rows.first);
   }
 
   Future<List<Memory>> getAllMemories() async {

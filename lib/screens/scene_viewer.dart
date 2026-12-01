@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/screens/memory_viewer.dart';
 
 class SceneViewer extends StatefulWidget {
   const SceneViewer({super.key});
@@ -81,7 +82,9 @@ class _SceneViewerState extends State<SceneViewer> {
       top: hotspot.yCoord * constraints.maxHeight,
       child: GestureDetector(
         key: Key('hotspot_${hotspot.id}'),
-        onTap: () => _showMemory(context, hotspot.label),
+        onTap: hotspot.id == null
+            ? null
+            : () => _openMemory(context, hotspot.id!),
         child: Container(
           width: 28,
           height: 28,
@@ -101,22 +104,22 @@ class _SceneViewerState extends State<SceneViewer> {
     );
   }
 
-  void _showMemory(BuildContext context, String label) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.black,
-      builder: (context) {
-        return SizedBox(
-          width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 20),
-            ),
-          ),
-        );
-      },
+  Future<void> _openMemory(BuildContext context, int hotspotId) async {
+    final memory =
+        await DatabaseHelper.instance.getMemoryByHotspotId(hotspotId);
+    if (!context.mounted) {
+      return;
+    }
+    if (memory == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nenhuma memória associada')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => MemoryViewerScreen(memory: memory),
+      ),
     );
   }
 }
