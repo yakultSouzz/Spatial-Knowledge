@@ -248,111 +248,150 @@ class _SceneViewerState extends State<SceneViewer> {
   void _showCreateHotspotDialog(int sceneId, double x, double y) {
     final titleController = TextEditingController();
     final contentController = TextEditingController();
-    final targetSceneController = TextEditingController();
     var selectedType = 'memory';
+    int? selectedTargetSceneId;
     showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: const Color(0xFF1E1E1E),
-              title: const Text('Novo hotspot'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        key: const Key('new_memory_title_field'),
-                        controller: titleController,
-                        decoration: const InputDecoration(
-                          labelText: 'Título',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: const Key('new_hotspot_type_dropdown'),
-                        initialValue: selectedType,
-                        decoration: const InputDecoration(labelText: 'Tipo'),
-                        items: const [
-                          DropdownMenuItem(
-                            key: Key('memory_type_option'),
-                            value: 'memory',
-                            child: Text('Memória'),
+            return FutureBuilder<List<Scene>>(
+              future: DatabaseHelper.instance.getAllScenes(),
+              builder: (context, snapshot) {
+                final allScenes = snapshot.data ?? const <Scene>[];
+                final availableScenes = allScenes
+                    .where((scene) => scene.id != sceneId)
+                    .toList();
+                if (selectedType == 'portal' &&
+                    selectedTargetSceneId != null &&
+                    !availableScenes.any((s) => s.id == selectedTargetSceneId)) {
+                  selectedTargetSceneId = null;
+                }
+                return AlertDialog(
+                  backgroundColor: const Color(0xFF1E1E1E),
+                  title: const Text('Novo hotspot'),
+                  content: SizedBox(
+                    width: double.maxFinite,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextField(
+                            key: const Key('new_memory_title_field'),
+                            controller: titleController,
+                            decoration: const InputDecoration(
+                              labelText: 'Título',
+                            ),
                           ),
-                          DropdownMenuItem(
-                            key: Key('portal_type_option'),
-                            value: 'portal',
-                            child: Text('Portal'),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            key: const Key('new_hotspot_type_dropdown'),
+                            initialValue: selectedType,
+                            decoration:
+                                const InputDecoration(labelText: 'Tipo'),
+                            items: const [
+                              DropdownMenuItem(
+                                key: Key('memory_type_option'),
+                                value: 'memory',
+                                child: Text('Memória'),
+                              ),
+                              DropdownMenuItem(
+                                key: Key('portal_type_option'),
+                                value: 'portal',
+                                child: Text('Portal'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              if (value == null) {
+                                return;
+                              }
+                              setDialogState(() => selectedType = value);
+                            },
                           ),
+                          if (selectedType == 'memory') ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              key: const Key('new_memory_content_field'),
+                              controller: contentController,
+                              maxLines: 3,
+                              decoration: const InputDecoration(
+                                labelText: 'Conteúdo Inicial',
+                              ),
+                            ),
+                          ],
+                          if (selectedType == 'portal') ...[
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<int>(
+                              key: const Key(
+                                'new_hotspot_target_scene_dropdown',
+                              ),
+                              initialValue: selectedTargetSceneId,
+                              decoration: const InputDecoration(
+                                labelText: 'Cena de Destino',
+                              ),
+                              items: availableScenes
+                                  .where((s) => s.id != null)
+                                  .map(
+                                    (s) => DropdownMenuItem<int>(
+                                      value: s.id,
+                                      child: Text(s.name),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) {
+                                setDialogState(
+                                  () => selectedTargetSceneId = value,
+                                );
+                              },
+                            ),
+                          ],
                         ],
-                        onChanged: (value) {
-                          if (value == null) {
+                      ),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      key: const Key('cancel_hotspot_button'),
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Cancelar'),
+                    ),
+                    TextButton(
+                      key: const Key('save_hotspot_button'),
+                      onPressed: () {
+                        if (selectedType == 'portal') {
+                          if (selectedTargetSceneId == null) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content:
+                                    Text('Selecione a cena de destino'),
+                              ),
+                            );
                             return;
                           }
-                          setDialogState(() => selectedType = value);
-                        },
-                      ),
-                      if (selectedType == 'memory') ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          key: const Key('new_memory_content_field'),
-                          controller: contentController,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            labelText: 'Conteúdo Inicial',
-                          ),
-                        ),
-                      ],
-                      if (selectedType == 'portal') ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          key: const Key('new_hotspot_target_scene_field'),
-                          controller: targetSceneController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'ID da Cena de Destino',
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  key: const Key('cancel_hotspot_button'),
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancelar'),
-                ),
-                TextButton(
-                  key: const Key('save_hotspot_button'),
-                  onPressed: () {
-                    if (selectedType == 'portal') {
-                      _createPortalHotspot(
-                        dialogContext,
-                        sceneId,
-                        x,
-                        y,
-                        titleController.text.trim(),
-                        targetSceneController.text.trim(),
-                      );
-                      return;
-                    }
-                    _createHotspotAndMemory(
-                      dialogContext,
-                      sceneId,
-                      x,
-                      y,
-                      titleController.text.trim(),
-                      contentController.text.trim(),
-                    );
-                  },
-                  child: const Text('Salvar'),
-                ),
-              ],
+                          _createPortalHotspot(
+                            dialogContext,
+                            sceneId,
+                            x,
+                            y,
+                            titleController.text.trim(),
+                            selectedTargetSceneId!,
+                          );
+                          return;
+                        }
+                        _createHotspotAndMemory(
+                          dialogContext,
+                          sceneId,
+                          x,
+                          y,
+                          titleController.text.trim(),
+                          contentController.text.trim(),
+                        );
+                      },
+                      child: const Text('Salvar'),
+                    ),
+                  ],
+                );
+              },
             );
           },
         );
@@ -360,7 +399,6 @@ class _SceneViewerState extends State<SceneViewer> {
     ).whenComplete(() {
       titleController.dispose();
       contentController.dispose();
-      targetSceneController.dispose();
     });
   }
 
@@ -370,18 +408,11 @@ class _SceneViewerState extends State<SceneViewer> {
     double x,
     double y,
     String title,
-    String targetSceneIdText,
+    int targetSceneId,
   ) async {
     if (title.isEmpty) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(
         const SnackBar(content: Text('Informe o título do portal')),
-      );
-      return;
-    }
-    final targetSceneId = int.tryParse(targetSceneIdText);
-    if (targetSceneId == null) {
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        const SnackBar(content: Text('Informe o ID da cena de destino')),
       );
       return;
     }
@@ -489,6 +520,7 @@ class _SceneViewerState extends State<SceneViewer> {
     Hotspot hotspot,
     BoxConstraints constraints,
   ) {
+    final isPortal = hotspot.targetSceneId != null || hotspot.type == 'portal';
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
@@ -504,21 +536,7 @@ class _SceneViewerState extends State<SceneViewer> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.amber.withValues(alpha: 0.5),
-                border: Border.all(color: Colors.amber, width: 2),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.amber.withValues(alpha: 0.6),
-                    blurRadius: 12,
-                  ),
-                ],
-              ),
-            ),
+            _PulsingHotspotIcon(isPortal: isPortal),
             const SizedBox(height: 4),
             Container(
               constraints: const BoxConstraints(maxWidth: 140),
@@ -633,6 +651,66 @@ class _SceneViewerState extends State<SceneViewer> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (context) => MemoryViewerScreen(memory: memory),
+      ),
+    );
+  }
+}
+
+class _PulsingHotspotIcon extends StatefulWidget {
+  const _PulsingHotspotIcon({required this.isPortal});
+
+  final bool isPortal;
+
+  @override
+  State<_PulsingHotspotIcon> createState() => _PulsingHotspotIconState();
+}
+
+class _PulsingHotspotIconState extends State<_PulsingHotspotIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _scale = Tween<double>(begin: 0.95, end: 1.08).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleTransition(
+      scale: _scale,
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.amber.withValues(alpha: 0.45),
+          border: Border.all(color: Colors.amber, width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.amber.withValues(alpha: 0.55),
+              blurRadius: 10,
+            ),
+          ],
+        ),
+        child: Icon(
+          widget.isPortal ? Icons.door_front_door : Icons.menu_book,
+          size: 16,
+          color: Colors.black,
+        ),
       ),
     );
   }

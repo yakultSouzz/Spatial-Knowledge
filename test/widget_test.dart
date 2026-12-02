@@ -132,7 +132,9 @@ void main() {
     expect(find.byKey(const Key('memory_edit_button')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('memory_back_button')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     expect(find.byType(MemoryViewerScreen), findsNothing);
 
@@ -225,7 +227,13 @@ void main() {
     expect(memoryContentContaining('Conteúdo do novo hotspot'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('memory_back_button')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
 
     expect(find.byKey(Key('hotspot_$createdHotspotId')), findsOneWidget);
 
