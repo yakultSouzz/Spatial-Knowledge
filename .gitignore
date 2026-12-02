@@ -10,3 +10,10 @@ build/
 .fvm/
 *.log
 .DS_Store
+
+# Segurança e Ambiente
+.env
+.env.*
+*.key
+*.pem
+secrets.json
