@@ -19,11 +19,13 @@ class SceneViewer extends StatefulWidget {
 
 class _SceneViewerState extends State<SceneViewer> {
   late Future<_SceneData> _sceneDataFuture;
+  late Scene _scene;
   bool isCreatingMode = false;
 
   @override
   void initState() {
     super.initState();
+    _scene = widget.scene;
     _sceneDataFuture = _loadSceneData();
   }
 
@@ -32,9 +34,17 @@ class _SceneViewerState extends State<SceneViewer> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: Text(widget.scene.name),
+        title: Text(_scene.name),
         backgroundColor: Colors.black.withValues(alpha: 0.5),
         elevation: 0,
+        actions: [
+          IconButton(
+            key: const Key('edit_scene_button'),
+            icon: const Icon(Icons.edit),
+            tooltip: 'Editar cena',
+            onPressed: _showEditSceneDialog,
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         key: const Key('add_hotspot_button'),
@@ -104,13 +114,92 @@ class _SceneViewerState extends State<SceneViewer> {
 
   Future<_SceneData> _loadSceneData() async {
     final helper = DatabaseHelper.instance;
-    final scene = widget.scene;
-    final sceneId = scene.id;
+    final sceneId = _scene.id;
     if (sceneId == null) {
       throw StateError('A cena selecionada não possui um ID válido.');
     }
     final hotspots = await helper.getHotspotsForScene(sceneId);
-    return _SceneData(scene, hotspots);
+    final currentScene = await helper.getSceneById(sceneId) ?? _scene;
+    return _SceneData(currentScene, hotspots);
+  }
+
+  void _showEditSceneDialog() {
+    final nameController = TextEditingController(text: _scene.name);
+    final imagePathController = TextEditingController(text: _scene.imagePath);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Editar Cena'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const Key('edit_scene_name_field'),
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: 'Nome da Cena'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('edit_scene_image_field'),
+                  controller: imagePathController,
+                  decoration: const InputDecoration(
+                    labelText: 'Caminho da Imagem',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_scene_edit_button'),
+              onPressed: () async {
+                final name = nameController.text.trim();
+                final imagePath = imagePathController.text.trim();
+                if (name.isEmpty || imagePath.isEmpty) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(content: Text('Preencha nome e imagem')),
+                  );
+                  return;
+                }
+                final updatedScene = Scene(
+                  id: _scene.id,
+                  name: name,
+                  imagePath: imagePath,
+                  createdAt: _scene.createdAt,
+                );
+                await DatabaseHelper.instance.updateScene(updatedScene);
+                if (!dialogContext.mounted) {
+                  return;
+                }
+                Navigator.of(dialogContext).pop();
+                if (!mounted) {
+                  return;
+                }
+                setState(() {
+                  _scene = updatedScene;
+                  _sceneDataFuture = _loadSceneData();
+                });
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Cena atualizada com sucesso')),
+                );
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      nameController.dispose();
+      imagePathController.dispose();
+    });
   }
 
   void _enableCreatingMode() {

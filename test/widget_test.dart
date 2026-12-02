@@ -295,4 +295,44 @@ void main() {
     expect(find.text('Salar de Uyuni'), findsWidgets);
     expect(find.byKey(const Key('hotspot_1')), findsOneWidget);
   });
+
+  testWidgets('SceneViewer edits scene name and updates AppBar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('edit_scene_button')));
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('edit_scene_name_field')),
+      'Salar Editado',
+    );
+    await tester.tap(find.byKey(const Key('save_scene_edit_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Salar Editado'), findsWidgets);
+    expect(find.text('Cena atualizada com sucesso'), findsAtLeastNWidgets(1));
+
+    await tester.runAsync(() async {
+      final scene = await DatabaseHelper.instance.getSceneById(1);
+      await DatabaseHelper.instance.updateScene(
+        Scene(
+          id: scene!.id,
+          name: 'Salar de Uyuni',
+          imagePath: scene.imagePath,
+          createdAt: scene.createdAt,
+        ),
+      );
+    });
+  });
 }
