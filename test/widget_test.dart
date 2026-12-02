@@ -162,7 +162,13 @@ void main() {
     await tester.pump();
 
     expect(find.byType(MemoryViewerScreen), findsOneWidget);
-    expect(find.text('Novo Ponto de Memória'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(MemoryViewerScreen),
+        matching: find.text('Novo Ponto de Memória'),
+      ),
+      findsOneWidget,
+    );
     expect(memoryContentContaining('Conteúdo do novo hotspot'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('memory_back_button')));

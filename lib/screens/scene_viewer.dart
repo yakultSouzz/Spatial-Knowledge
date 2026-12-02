@@ -29,6 +29,11 @@ class _SceneViewerState extends State<SceneViewer> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: const Text('Salar de Uyuni'),
+        backgroundColor: Colors.black.withValues(alpha: 0.5),
+        elevation: 0,
+      ),
       floatingActionButton: FloatingActionButton(
         key: const Key('add_hotspot_button'),
         backgroundColor: Colors.amber,
@@ -44,7 +49,9 @@ class _SceneViewerState extends State<SceneViewer> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Erro ao carregar a cena: ${snapshot.error}'));
+            return Center(
+              child: Text('Erro ao carregar a cena: ${snapshot.error}'),
+            );
           }
           if (!snapshot.hasData) {
             return const Center(child: Text('Nenhuma cena encontrada.'));
@@ -61,16 +68,16 @@ class _SceneViewerState extends State<SceneViewer> {
                       behavior: HitTestBehavior.opaque,
                       onTapDown: isCreatingMode
                           ? (details) => _handleImageTap(
-                                details,
-                                constraints,
-                                sceneData.scene,
-                              )
+                              details,
+                              constraints,
+                              sceneData.scene,
+                            )
                           : null,
-                      child: Image.network(
-                        sceneData.scene.imagePath,
+                      child: Image.asset(
+                        'assets/salar.jpg',
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const SizedBox.expand(),
+                        width: double.infinity,
+                        height: double.infinity,
                       ),
                     ),
                   ),
@@ -117,13 +124,13 @@ class _SceneViewerState extends State<SceneViewer> {
     final x = constraints.maxWidth == 0
         ? 0.0
         : (details.localPosition.dx / constraints.maxWidth)
-            .clamp(0.0, 1.0)
-            .toDouble();
+              .clamp(0.0, 1.0)
+              .toDouble();
     final y = constraints.maxHeight == 0
         ? 0.0
         : (details.localPosition.dy / constraints.maxHeight)
-            .clamp(0.0, 1.0)
-            .toDouble();
+              .clamp(0.0, 1.0)
+              .toDouble();
     _showCreateHotspotDialog(sceneId, x, y);
   }
 
@@ -242,9 +249,9 @@ class _SceneViewerState extends State<SceneViewer> {
       isCreatingMode = false;
       _sceneDataFuture = _loadSceneData();
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Hotspot criado com sucesso')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Hotspot criado com sucesso')));
   }
 
   Widget _buildHotspot(
@@ -263,20 +270,41 @@ class _SceneViewerState extends State<SceneViewer> {
         onLongPress: hotspot.id == null
             ? null
             : () => _confirmDeleteHotspot(hotspot.id!),
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.amber.withValues(alpha: 0.5),
-            border: Border.all(color: Colors.amber, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.amber.withValues(alpha: 0.6),
-                blurRadius: 12,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.amber.withValues(alpha: 0.5),
+                border: Border.all(color: Colors.amber, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.amber.withValues(alpha: 0.6),
+                    blurRadius: 12,
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              constraints: const BoxConstraints(maxWidth: 140),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                hotspot.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -311,8 +339,9 @@ class _SceneViewerState extends State<SceneViewer> {
       return;
     }
 
-    final memory =
-        await DatabaseHelper.instance.getMemoryByHotspotId(hotspotId);
+    final memory = await DatabaseHelper.instance.getMemoryByHotspotId(
+      hotspotId,
+    );
     await DatabaseHelper.instance.deleteHotspot(hotspotId);
     final memoryId = memory?.id;
     if (memoryId != null) {
@@ -324,14 +353,14 @@ class _SceneViewerState extends State<SceneViewer> {
     setState(() {
       _sceneDataFuture = _loadSceneData();
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Ponto excluído')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Ponto excluído')));
   }
 
   Future<void> _openMemory(BuildContext context, int hotspotId) async {
-    final memory =
-        await DatabaseHelper.instance.getMemoryByHotspotId(hotspotId);
+    final memory = await DatabaseHelper.instance.getMemoryByHotspotId(
+      hotspotId,
+    );
     if (!context.mounted) {
       return;
     }
