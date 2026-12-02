@@ -164,5 +164,42 @@ void main() {
     expect(find.byType(MemoryViewerScreen), findsOneWidget);
     expect(find.text('Novo Ponto de Memória'), findsOneWidget);
     expect(memoryContentContaining('Conteúdo do novo hotspot'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('memory_back_button')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const Key('hotspot_4')), findsOneWidget);
+
+    await tester.longPress(find.byKey(const Key('hotspot_4')));
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.text('Deseja excluir este ponto e sua memória associada?'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('confirm_delete_hotspot_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const Key('hotspot_4')), findsNothing);
+
+    await tester.runAsync(() async {
+      final hotspots = await DatabaseHelper.instance.getHotspotsForScene(1);
+      expect(hotspots.any((hotspot) => hotspot.id == 4), isFalse);
+      final memories = await DatabaseHelper.instance.getAllMemories();
+      expect(
+        memories.any((memory) => memory.title == 'Novo Ponto de Memória'),
+        isFalse,
+      );
+    });
   });
 }

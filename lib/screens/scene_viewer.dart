@@ -260,6 +260,9 @@ class _SceneViewerState extends State<SceneViewer> {
         onTap: hotspot.id == null
             ? null
             : () => _openMemory(context, hotspot.id!),
+        onLongPress: hotspot.id == null
+            ? null
+            : () => _confirmDeleteHotspot(hotspot.id!),
         child: Container(
           width: 28,
           height: 28,
@@ -276,6 +279,53 @@ class _SceneViewerState extends State<SceneViewer> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _confirmDeleteHotspot(int hotspotId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Excluir ponto'),
+          content: const Text(
+            'Deseja excluir este ponto e sua memória associada?',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_delete_hotspot_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_hotspot_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) {
+      return;
+    }
+
+    final memory =
+        await DatabaseHelper.instance.getMemoryByHotspotId(hotspotId);
+    await DatabaseHelper.instance.deleteHotspot(hotspotId);
+    final memoryId = memory?.id;
+    if (memoryId != null) {
+      await DatabaseHelper.instance.deleteMemory(memoryId);
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _sceneDataFuture = _loadSceneData();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Ponto excluído')),
     );
   }
 

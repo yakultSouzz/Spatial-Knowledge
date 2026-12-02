@@ -220,6 +220,22 @@ class DatabaseHelper {
     await _database!.insert('associations', association.toMap());
   }
 
+  Future<int> deleteHotspot(int hotspotId) async {
+    return _database!.delete(
+      'hotspots',
+      where: 'id = ?',
+      whereArgs: [hotspotId],
+    );
+  }
+
+  Future<int> deleteMemory(int memoryId) async {
+    return _database!.delete(
+      'memories',
+      where: 'id = ?',
+      whereArgs: [memoryId],
+    );
+  }
+
   String _escapeSqlLiteral(String value) {
     return value.replaceAll("'", "''");
   }
