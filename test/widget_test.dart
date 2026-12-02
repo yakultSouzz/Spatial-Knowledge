@@ -191,10 +191,21 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byKey(const Key('hotspot_4')), findsOneWidget);
     expect(find.byKey(const Key('add_hotspot_button')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('hotspot_4')));
+    late int createdHotspotId;
+    await tester.runAsync(() async {
+      final hotspots = await DatabaseHelper.instance.getHotspotsForScene(1);
+      createdHotspotId = hotspots
+          .firstWhere((hotspot) => hotspot.label == 'Novo Ponto de Memória')
+          .id!;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(Key('hotspot_$createdHotspotId')), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('hotspot_$createdHotspotId')));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -215,9 +226,9 @@ void main() {
     await tester.tap(find.byKey(const Key('memory_back_button')));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-    expect(find.byKey(const Key('hotspot_4')), findsOneWidget);
+    expect(find.byKey(Key('hotspot_$createdHotspotId')), findsOneWidget);
 
-    await tester.longPress(find.byKey(const Key('hotspot_4')));
+    await tester.longPress(find.byKey(Key('hotspot_$createdHotspotId')));
     await tester.pump();
 
     expect(find.byType(AlertDialog), findsOneWidget);
@@ -237,16 +248,51 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byKey(const Key('hotspot_4')), findsNothing);
+    expect(find.byKey(Key('hotspot_$createdHotspotId')), findsNothing);
 
     await tester.runAsync(() async {
       final hotspots = await DatabaseHelper.instance.getHotspotsForScene(1);
-      expect(hotspots.any((hotspot) => hotspot.id == 4), isFalse);
+      expect(hotspots.any((hotspot) => hotspot.id == createdHotspotId), isFalse);
       final memories = await DatabaseHelper.instance.getAllMemories();
       expect(
         memories.any((memory) => memory.title == 'Novo Ponto de Memória'),
         isFalse,
       );
     });
+  });
+
+  testWidgets('SceneViewer navigates to another scene through portal hotspot',
+      (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const Key('hotspot_4')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hotspot_4')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.byType(SceneViewer), findsWidgets);
+    expect(find.text('Cidade Flutuante'), findsWidgets);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.text('Salar de Uyuni'), findsWidgets);
+    expect(find.byKey(const Key('hotspot_1')), findsOneWidget);
   });
 }

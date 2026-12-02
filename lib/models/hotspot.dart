@@ -5,6 +5,7 @@ class Hotspot {
   final double yCoord;
   final String type;
   final String label;
+  final int? targetSceneId;
 
   Hotspot({
     this.id,
@@ -13,6 +14,7 @@ class Hotspot {
     required this.yCoord,
     required this.type,
     required this.label,
+    this.targetSceneId,
   });
 
   factory Hotspot.fromMap(Map<String, dynamic> map) {
@@ -23,6 +25,7 @@ class Hotspot {
       yCoord: (map['y_coord'] as num).toDouble(),
       type: map['type'] as String,
       label: map['label'] as String,
+      targetSceneId: map['targetSceneId'] as int?,
     );
   }
 
@@ -34,6 +37,7 @@ class Hotspot {
       'y_coord': yCoord,
       'type': type,
       'label': label,
+      'targetSceneId': targetSceneId,
     };
   }
 }

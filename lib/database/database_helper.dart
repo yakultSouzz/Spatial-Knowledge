@@ -27,9 +27,10 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 1,
+        version: 2,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       );
     }
 
@@ -37,9 +38,10 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 1,
+        version: 2,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       );
     }
 
@@ -47,14 +49,23 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 1,
+      version: 2,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
   Future<void> _onConfigure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN targetSceneId INTEGER',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -74,6 +85,7 @@ class DatabaseHelper {
         y_coord REAL NOT NULL,
         type TEXT NOT NULL,
         label TEXT NOT NULL,
+        targetSceneId INTEGER,
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
       )
     ''');
@@ -120,6 +132,19 @@ class DatabaseHelper {
     return rows.map((row) => Scene.fromMap(row)).toList();
   }
 
+  Future<Scene?> getSceneById(int sceneId) async {
+    final rows = await _database!.query(
+      'scenes',
+      where: 'id = ?',
+      whereArgs: [sceneId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return Scene.fromMap(rows.first);
+  }
+
   Future<List<Hotspot>> getHotspotsForScene(int sceneId) async {
     final rows = await _database!.query('hotspots', orderBy: 'id ASC');
     return rows
@@ -130,89 +155,133 @@ class DatabaseHelper {
 
   Future<void> seedDatabase() async {
     final rows = await _database!.query('scenes', limit: 1);
-    if (rows.isNotEmpty) {
+    final now = DateTime.now();
+
+    if (rows.isEmpty) {
+      await insertScene(
+        Scene(
+          id: 1,
+          name: 'Salar de Uyuni',
+          imagePath: 'assets/salar.jpg',
+          createdAt: now,
+        ),
+      );
+      await insertHotspot(
+        Hotspot(
+          id: 1,
+          sceneId: 1,
+          xCoord: 0.30,
+          yCoord: 0.40,
+          type: 'orientation',
+          label: 'Marco de Orientação',
+        ),
+      );
+      await insertHotspot(
+        Hotspot(
+          id: 2,
+          sceneId: 1,
+          xCoord: 0.70,
+          yCoord: 0.60,
+          type: 'formation',
+          label: 'Formação de Sal',
+        ),
+      );
+      await insertHotspot(
+        Hotspot(
+          id: 3,
+          sceneId: 1,
+          xCoord: 0.50,
+          yCoord: 0.80,
+          type: 'island',
+          label: 'Ilha Distante',
+        ),
+      );
+
+      await insertMemory(
+        Memory(
+          id: 1,
+          title: 'O EIXO (Propósito)',
+          contentMarkdown: 'Tornar-se um polímata. O maior inventor do século 21. Usar o Universo Mental para superar a autossabotagem e alinhar a vontade com o infinito.',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await insertMemory(
+        Memory(
+          id: 2,
+          title: 'Raziel (Alter Ego)',
+          contentMarkdown: 'O \'Batman Effect\'. A pupila roxo-prata. A versão sem desvantagens. O mistério de Deus.',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await insertMemory(
+        Memory(
+          id: 3,
+          title: 'Método de Loci',
+          contentMarkdown: 'O Salar de Uyuni como espelho. A navegação por portas sensoriais. O hiperfoco como ferramenta.',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      await insertAssociation(
+        Association(hotspotId: 1, memoryId: 1, relationType: 'reference'),
+      );
+      await insertAssociation(
+        Association(hotspotId: 2, memoryId: 2, relationType: 'reference'),
+      );
+      await insertAssociation(
+        Association(hotspotId: 3, memoryId: 3, relationType: 'reference'),
+      );
+    } else {
       await _database!.update('scenes', {
         'image_path': 'assets/salar.jpg',
       }, where: "id = 1 AND image_path LIKE 'http%'");
-      return;
     }
 
-    final now = DateTime.now();
-    await insertScene(
+    final citySceneId = await _ensureCityScene(now);
+    await _ensurePortalHotspot(citySceneId);
+  }
+
+  Future<int> _ensureCityScene(DateTime now) async {
+    final rows = await _database!.query(
+      'scenes',
+      where: 'name = ?',
+      whereArgs: ['Cidade Flutuante'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return rows.first['id'] as int;
+    }
+    return insertScene(
       Scene(
-        id: 1,
-        name: 'Salar de Uyuni',
-        imagePath: 'assets/salar.jpg',
+        name: 'Cidade Flutuante',
+        imagePath: 'assets/cidade.jpg',
         createdAt: now,
       ),
     );
-    await insertHotspot(
-      Hotspot(
-        id: 1,
-        sceneId: 1,
-        xCoord: 0.30,
-        yCoord: 0.40,
-        type: 'orientation',
-        label: 'Marco de Orientação',
-      ),
-    );
-    await insertHotspot(
-      Hotspot(
-        id: 2,
-        sceneId: 1,
-        xCoord: 0.70,
-        yCoord: 0.60,
-        type: 'formation',
-        label: 'Formação de Sal',
-      ),
-    );
-    await insertHotspot(
-      Hotspot(
-        id: 3,
-        sceneId: 1,
-        xCoord: 0.50,
-        yCoord: 0.80,
-        type: 'island',
-        label: 'Ilha Distante',
-      ),
-    );
+  }
 
-    await insertMemory(
-      Memory(
-        id: 1,
-        title: 'O EIXO (Propósito)',
-        contentMarkdown: 'Tornar-se um polímata. O maior inventor do século 21. Usar o Universo Mental para superar a autossabotagem e alinhar a vontade com o infinito.',
-        createdAt: now,
-        updatedAt: now,
+  Future<void> _ensurePortalHotspot(int targetSceneId) async {
+    final rows = await _database!.query(
+      'hotspots',
+      where: "scene_id = ? AND type = 'portal'",
+      whereArgs: [1],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return;
+    }
+    await insertHotspot(
+      Hotspot(
+        sceneId: 1,
+        xCoord: 0.8,
+        yCoord: 0.2,
+        type: 'portal',
+        label: 'Portal para Cidade',
+        targetSceneId: targetSceneId,
       ),
-    );
-    await insertMemory(
-      Memory(
-        id: 2,
-        title: 'Raziel (Alter Ego)',
-        contentMarkdown: 'O \'Batman Effect\'. A pupila roxo-prata. A versão sem desvantagens. O mistério de Deus.',
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
-    await insertMemory(
-      Memory(
-        id: 3,
-        title: 'Método de Loci',
-        contentMarkdown: 'O Salar de Uyuni como espelho. A navegação por portas sensoriais. O hiperfoco como ferramenta.',
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
-
-    await insertAssociation(
-      Association(hotspotId: 1, memoryId: 1, relationType: 'reference'),
-    );
-    await insertAssociation(
-      Association(hotspotId: 2, memoryId: 2, relationType: 'reference'),
-    );
-    await insertAssociation(
-      Association(hotspotId: 3, memoryId: 3, relationType: 'reference'),
     );
   }
 
