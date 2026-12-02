@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
@@ -7,6 +9,7 @@ import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/services/file_service.dart';
 
 class SceneViewer extends StatefulWidget {
   const SceneViewer({super.key, required this.scene});
@@ -94,19 +97,7 @@ class _SceneViewerState extends State<SceneViewer> {
                                   sceneData.scene,
                                 )
                               : null,
-                          child: sceneData.scene.imagePath.startsWith('http')
-                              ? Image.network(
-                                  sceneData.scene.imagePath,
-                                  fit: BoxFit.cover,
-                                  width: double.infinity,
-                                  height: double.infinity,
-                                )
-                              : Image.asset(
-                                  sceneData.scene.imagePath,
-                                  fit: BoxFit.cover,
-                                  width: double.infinity,
-                                  height: double.infinity,
-                                ),
+                          child: _buildSceneImage(sceneData.scene.imagePath),
                         ),
                       ),
                       ...sceneData.hotspots.map(
@@ -135,6 +126,31 @@ class _SceneViewerState extends State<SceneViewer> {
     return _SceneData(currentScene, hotspots);
   }
 
+  Widget _buildSceneImage(String imagePath) {
+    if (imagePath.startsWith('http')) {
+      return Image.network(
+        imagePath,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+      );
+    }
+    if (imagePath.startsWith('/')) {
+      return Image.file(
+        File(imagePath),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+      );
+    }
+    return Image.asset(
+      imagePath,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+    );
+  }
+
   void _showEditSceneDialog() {
     final nameController = TextEditingController(text: _scene.name);
     final imagePathController = TextEditingController(text: _scene.imagePath);
@@ -158,8 +174,27 @@ class _SceneViewerState extends State<SceneViewer> {
                 TextField(
                   key: const Key('edit_scene_image_field'),
                   controller: imagePathController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Caminho da Imagem',
+                    suffixIcon: IconButton(
+                      key: const Key('pick_scene_image_button'),
+                      icon: const Icon(Icons.photo_library),
+                      tooltip: 'Escolher da Galeria',
+                      onPressed: () async {
+                        final picker = ImagePicker();
+                        final picked = await picker.pickImage(
+                          source: ImageSource.gallery,
+                        );
+                        if (picked == null) {
+                          return;
+                        }
+                        final savedPath =
+                            await FileService().saveImagePermanently(
+                          picked.path,
+                        );
+                        imagePathController.text = savedPath;
+                      },
+                    ),
                   ),
                 ),
               ],

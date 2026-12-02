@@ -185,13 +185,11 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('save_hotspot_button')));
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await Future<void>.delayed(const Duration(milliseconds: 800));
     });
-    await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byKey(const Key('add_hotspot_button')), findsOneWidget);
