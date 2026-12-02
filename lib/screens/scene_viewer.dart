@@ -72,38 +72,50 @@ class _SceneViewerState extends State<SceneViewer> {
           final sceneData = snapshot.data!;
           return LayoutBuilder(
             builder: (context, constraints) {
-              return Stack(
-                children: [
-                  Positioned.fill(
-                    child: GestureDetector(
-                      key: const Key('image_tap_area'),
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: isCreatingMode
-                          ? (details) => _handleImageTap(
-                              details,
-                              constraints,
-                              sceneData.scene,
-                            )
-                          : null,
-                      child: sceneData.scene.imagePath.startsWith('http')
-                          ? Image.network(
-                              sceneData.scene.imagePath,
-                              fit: BoxFit.cover,
-                              width: double.infinity,
-                              height: double.infinity,
-                            )
-                          : Image.asset(
-                              sceneData.scene.imagePath,
-                              fit: BoxFit.cover,
-                              width: double.infinity,
-                              height: double.infinity,
-                            ),
-                    ),
+              return InteractiveViewer(
+                key: const Key('scene_interactive_viewer'),
+                minScale: 1.0,
+                maxScale: 5.0,
+                panEnabled: !isCreatingMode,
+                scaleEnabled: !isCreatingMode,
+                child: SizedBox(
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          key: const Key('image_tap_area'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: isCreatingMode
+                              ? (details) => _handleImageTap(
+                                  details,
+                                  constraints,
+                                  sceneData.scene,
+                                )
+                              : null,
+                          child: sceneData.scene.imagePath.startsWith('http')
+                              ? Image.network(
+                                  sceneData.scene.imagePath,
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                )
+                              : Image.asset(
+                                  sceneData.scene.imagePath,
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                ),
+                        ),
+                      ),
+                      ...sceneData.hotspots.map(
+                        (hotspot) =>
+                            _buildHotspot(context, hotspot, constraints),
+                      ),
+                    ],
                   ),
-                  ...sceneData.hotspots.map(
-                    (hotspot) => _buildHotspot(context, hotspot, constraints),
-                  ),
-                ],
+                ),
               );
             },
           );

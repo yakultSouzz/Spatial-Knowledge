@@ -72,6 +72,7 @@ void main() {
     });
     await tester.pump();
 
+    expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.byKey(const Key('hotspot_1')), findsOneWidget);
     expect(find.byKey(const Key('hotspot_2')), findsOneWidget);
     expect(find.byKey(const Key('hotspot_3')), findsOneWidget);
