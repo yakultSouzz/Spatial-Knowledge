@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
-import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/screens/scene_list_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +17,7 @@ class SkeApp extends StatelessWidget {
     return MaterialApp(
       title: 'Spatial Knowledge Explorer',
       theme: ThemeData.dark(),
-      home: const SceneViewer(),
+      home: const SceneListScreen(),
     );
   }
 }

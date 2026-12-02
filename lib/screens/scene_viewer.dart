@@ -9,7 +9,9 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
 
 class SceneViewer extends StatefulWidget {
-  const SceneViewer({super.key});
+  const SceneViewer({super.key, required this.scene});
+
+  final Scene scene;
 
   @override
   State<SceneViewer> createState() => _SceneViewerState();
@@ -30,7 +32,7 @@ class _SceneViewerState extends State<SceneViewer> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Salar de Uyuni'),
+        title: Text(widget.scene.name),
         backgroundColor: Colors.black.withValues(alpha: 0.5),
         elevation: 0,
       ),
@@ -73,12 +75,19 @@ class _SceneViewerState extends State<SceneViewer> {
                               sceneData.scene,
                             )
                           : null,
-                      child: Image.asset(
-                        'assets/salar.jpg',
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: double.infinity,
-                      ),
+                      child: sceneData.scene.imagePath.startsWith('http')
+                          ? Image.network(
+                              sceneData.scene.imagePath,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                            )
+                          : Image.asset(
+                              sceneData.scene.imagePath,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                            ),
                     ),
                   ),
                   ...sceneData.hotspots.map(
@@ -95,11 +104,12 @@ class _SceneViewerState extends State<SceneViewer> {
 
   Future<_SceneData> _loadSceneData() async {
     final helper = DatabaseHelper.instance;
-    final scene = await helper.getFirstScene();
-    if (scene == null || scene.id == null) {
-      throw StateError('Nenhuma cena encontrada no banco de dados.');
+    final scene = widget.scene;
+    final sceneId = scene.id;
+    if (sceneId == null) {
+      throw StateError('A cena selecionada não possui um ID válido.');
     }
-    final hotspots = await helper.getHotspotsForScene(scene.id!);
+    final hotspots = await helper.getHotspotsForScene(sceneId);
     return _SceneData(scene, hotspots);
   }
 

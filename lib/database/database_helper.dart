@@ -98,8 +98,9 @@ class DatabaseHelper {
     ''');
   }
 
-  Future<void> insertScene(Scene scene) async {
-    await _database!.insert('scenes', scene.toMap());
+  Future<int> insertScene(Scene scene) async {
+    final db = await database;
+    return db.insert('scenes', scene.toMap());
   }
 
   Future<int> insertHotspot(Hotspot hotspot) async {
@@ -114,6 +115,11 @@ class DatabaseHelper {
     return Scene.fromMap(rows.first);
   }
 
+  Future<List<Scene>> getAllScenes() async {
+    final rows = await _database!.query('scenes', orderBy: 'id ASC');
+    return rows.map((row) => Scene.fromMap(row)).toList();
+  }
+
   Future<List<Hotspot>> getHotspotsForScene(int sceneId) async {
     final rows = await _database!.query('hotspots', orderBy: 'id ASC');
     return rows
@@ -125,6 +131,9 @@ class DatabaseHelper {
   Future<void> seedDatabase() async {
     final rows = await _database!.query('scenes', limit: 1);
     if (rows.isNotEmpty) {
+      await _database!.update('scenes', {
+        'image_path': 'assets/salar.jpg',
+      }, where: "id = 1 AND image_path LIKE 'http%'");
       return;
     }
 
@@ -133,8 +142,7 @@ class DatabaseHelper {
       Scene(
         id: 1,
         name: 'Salar de Uyuni',
-        imagePath:
-            'https://images.unsplash.com/photo-1580619305218-8423a7ef79b4?q=80&w=1200&auto=format&fit=crop',
+        imagePath: 'assets/salar.jpg',
         createdAt: now,
       ),
     );
@@ -173,8 +181,7 @@ class DatabaseHelper {
       Memory(
         id: 1,
         title: 'O EIXO (Propósito)',
-        contentMarkdown:
-            'Tornar-se um polímata. O maior inventor do século 21. Usar o Universo Mental para superar a autossabotagem e alinhar a vontade com o infinito.',
+        contentMarkdown: 'Tornar-se um polímata. O maior inventor do século 21. Usar o Universo Mental para superar a autossabotagem e alinhar a vontade com o infinito.',
         createdAt: now,
         updatedAt: now,
       ),
@@ -183,8 +190,7 @@ class DatabaseHelper {
       Memory(
         id: 2,
         title: 'Raziel (Alter Ego)',
-        contentMarkdown:
-            'O \'Batman Effect\'. A pupila roxo-prata. A versão sem desvantagens. O mistério de Deus.',
+        contentMarkdown: 'O \'Batman Effect\'. A pupila roxo-prata. A versão sem desvantagens. O mistério de Deus.',
         createdAt: now,
         updatedAt: now,
       ),
@@ -193,8 +199,7 @@ class DatabaseHelper {
       Memory(
         id: 3,
         title: 'Método de Loci',
-        contentMarkdown:
-            'O Salar de Uyuni como espelho. A navegação por portas sensoriais. O hiperfoco como ferramenta.',
+        contentMarkdown: 'O Salar de Uyuni como espelho. A navegação por portas sensoriais. O hiperfoco como ferramenta.',
         createdAt: now,
         updatedAt: now,
       ),

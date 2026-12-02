@@ -1,0 +1,189 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/scene.dart';
+import 'package:ske/screens/scene_viewer.dart';
+
+class SceneListScreen extends StatefulWidget {
+  const SceneListScreen({super.key});
+
+  @override
+  State<SceneListScreen> createState() => _SceneListScreenState();
+}
+
+class _SceneListScreenState extends State<SceneListScreen> {
+  late Future<List<Scene>> _scenesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _scenesFuture = DatabaseHelper.instance.getAllScenes();
+  }
+
+  void _reloadScenes() {
+    setState(() {
+      _scenesFuture = DatabaseHelper.instance.getAllScenes();
+    });
+  }
+
+  Future<void> _openScene(Scene scene) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (context) => SceneViewer(scene: scene)),
+    );
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+  }
+
+  void _showCreateSceneDialog() {
+    final nameController = TextEditingController();
+    final imageController = TextEditingController();
+    showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Nova cena'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const Key('new_scene_name_field'),
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome da Nova Cena',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new_scene_image_field'),
+                  controller: imageController,
+                  decoration: const InputDecoration(
+                    labelText: 'URL da Imagem de Fundo',
+                    hintText: 'https://... ou assets/salar.jpg',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_scene_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_scene_button'),
+              onPressed: () => _createScene(
+                dialogContext,
+                nameController.text.trim(),
+                imageController.text.trim(),
+              ),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      nameController.dispose();
+      imageController.dispose();
+    });
+  }
+
+  Future<void> _createScene(
+    BuildContext dialogContext,
+    String name,
+    String imagePath,
+  ) async {
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(
+        dialogContext,
+      ).showSnackBar(const SnackBar(content: Text('Informe o nome da cena')));
+      return;
+    }
+
+    await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: name,
+        imagePath: imagePath.isEmpty ? 'assets/salar.jpg' : imagePath,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    if (!dialogContext.mounted) {
+      return;
+    }
+    Navigator.of(dialogContext).pop();
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Cena criada com sucesso')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: const Text('Universo Mental'),
+        backgroundColor: Colors.black,
+        elevation: 0,
+      ),
+      floatingActionButton: FloatingActionButton(
+        key: const Key('add_scene_button'),
+        backgroundColor: Colors.amber,
+        foregroundColor: Colors.black,
+        tooltip: 'Adicionar cena',
+        onPressed: _showCreateSceneDialog,
+        child: const Icon(Icons.add),
+      ),
+      body: FutureBuilder<List<Scene>>(
+        future: _scenesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Text('Erro ao carregar cenas: ${snapshot.error}'),
+            );
+          }
+
+          final scenes = snapshot.data ?? const <Scene>[];
+          if (scenes.isEmpty) {
+            return const Center(child: Text('Nenhuma cena encontrada.'));
+          }
+
+          return ListView.separated(
+            key: const Key('scene_list'),
+            padding: const EdgeInsets.all(16),
+            itemCount: scenes.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final scene = scenes[index];
+              return Card(
+                color: const Color(0xFF1E1E1E),
+                child: ListTile(
+                  key: Key('scene_tile_${scene.id}'),
+                  leading: const Icon(Icons.public, color: Colors.amber),
+                  title: Text(scene.name),
+                  subtitle: Text(
+                    scene.imagePath,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openScene(scene),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}

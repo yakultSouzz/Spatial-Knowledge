@@ -4,7 +4,9 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -15,17 +17,56 @@ Finder memoryContentContaining(String text) {
 }
 
 void main() {
+  late Scene salarScene;
+
   setUpAll(() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
     await DatabaseHelper.instance.seedDatabase();
+    final scenes = await DatabaseHelper.instance.getAllScenes();
+    salarScene = scenes.first;
+  });
+
+  testWidgets('navigates from scene list to viewer and back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.text('Universo Mental'), findsOneWidget);
+    expect(find.byKey(const Key('scene_tile_1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('scene_tile_1')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.byType(SceneViewer), findsOneWidget);
+    expect(find.text('Salar de Uyuni'), findsWidgets);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byType(SceneListScreen), findsOneWidget);
+    expect(find.byKey(const Key('scene_tile_1')), findsOneWidget);
   });
 
   testWidgets('SceneViewer edits and persists rich text memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SceneViewer()));
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -110,7 +151,7 @@ void main() {
   testWidgets('SceneViewer creates hotspot with associated memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SceneViewer()));
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
