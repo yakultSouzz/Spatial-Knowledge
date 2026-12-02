@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
@@ -31,7 +32,7 @@ void main() {
   testWidgets('navigates from scene list to viewer and back', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
+    await tester.pumpWidget(const MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneListScreen()));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -66,7 +67,7 @@ void main() {
   testWidgets('SceneViewer edits and persists rich text memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -95,6 +96,7 @@ void main() {
 
     expect(find.byKey(const Key('memory_title_field')), findsOneWidget);
     expect(find.byKey(const Key('memory_save_button')), findsOneWidget);
+    expect(find.byType(QuillSimpleToolbar), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('memory_title_field')),
@@ -154,7 +156,7 @@ void main() {
   testWidgets('SceneViewer creates hotspot with associated memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -272,7 +274,7 @@ void main() {
       (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -306,7 +308,7 @@ void main() {
   testWidgets('SceneViewer edits scene name and updates AppBar', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });

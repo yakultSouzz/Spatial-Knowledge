@@ -1,9 +1,11 @@
 import 'dart:convert';
-
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/services/file_service.dart';
 
 class MemoryViewerScreen extends StatefulWidget {
   const MemoryViewerScreen({super.key, required this.memory});
@@ -91,18 +93,51 @@ class _MemoryViewerScreenState extends State<MemoryViewerScreen> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: QuillEditor.basic(
-          key: const Key('memory_editor'),
-          controller: _controller,
-          focusNode: _focusNode,
-          scrollController: _scrollController,
-          config: QuillEditorConfig(
-            expands: true,
-            padding: const EdgeInsets.all(16),
+      body: Column(
+        children: [
+          if (isEditing)
+            TooltipVisibility(
+              visible: false,
+              child: QuillSimpleToolbar(
+                controller: _controller,
+                config: QuillSimpleToolbarConfig(
+                  embedButtons: FlutterQuillEmbeds.toolbarButtons(
+                    imageButtonOptions: QuillToolbarImageButtonOptions(
+                      imageButtonConfig: QuillToolbarImageConfig(
+                        onRequestPickImage: (context) async {
+                          final picked = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                          );
+                          if (picked == null) {
+                            return null;
+                          }
+                          return FileService().saveImagePermanently(picked.path);
+                        },
+                      ),
+                    ),
+                    videoButtonOptions: null,
+                    cameraButtonOptions: null,
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: QuillEditor.basic(
+                key: const Key('memory_editor'),
+                controller: _controller,
+                focusNode: _focusNode,
+                scrollController: _scrollController,
+                config: QuillEditorConfig(
+                  expands: true,
+                  padding: const EdgeInsets.all(16),
+                  embedBuilders: FlutterQuillEmbeds.defaultEditorBuilders(),
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
