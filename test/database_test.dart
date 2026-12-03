@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
@@ -154,5 +157,28 @@ void main() {
     expect(savedHotspot.yCoord, closeTo(0.9, 0.0001));
     expect(savedHotspot.scale, closeTo(2.5, 0.0001));
     expect(savedHotspot.rotation, closeTo(1.1, 0.0001));
+  });
+
+  test('exports database to json file with expected keys', () async {
+    final tempDir = await Directory.systemTemp.createTemp('ske_export_test_');
+    final path = await DatabaseHelper.instance.exportDatabaseToJson(
+      directory: tempDir,
+    );
+    final file = File(path);
+
+    expect(await file.exists(), isTrue);
+    final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    expect(decoded.keys, containsAll(<String>[
+      'version',
+      'exportedAt',
+      'scenes',
+      'hotspots',
+      'memories',
+      'associations',
+    ]));
+    expect(decoded['scenes'], isA<List<dynamic>>());
+    expect(decoded['hotspots'], isA<List<dynamic>>());
+    expect(decoded['memories'], isA<List<dynamic>>());
+    expect(decoded['associations'], isA<List<dynamic>>());
   });
 }

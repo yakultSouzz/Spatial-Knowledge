@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/scene_viewer.dart';
@@ -124,6 +125,49 @@ class _SceneListScreenState extends State<SceneListScreen> {
         .showSnackBar(const SnackBar(content: Text('Cena criada com sucesso')));
   }
 
+  Future<void> _confirmExportBackup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('export_backup_dialog'),
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Exportar backup'),
+          content: const Text(
+            'O backup inclui todas as cenas, objetos e memórias. Imagens da galeria não serão incluídas neste arquivo, apenas os textos e caminhos.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_export_backup_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_export_backup_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Exportar'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    try {
+      final path = await DatabaseHelper.instance.exportDatabaseToJson();
+      await Share.shareXFiles([XFile(path)], text: 'Backup do SKE');
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao exportar backup: $e')),
+      );
+    }
+  }
+
   Future<void> _confirmDeleteScene(Scene scene) async {
     final sceneId = scene.id;
     if (sceneId == null) {
@@ -175,6 +219,14 @@ class _SceneListScreenState extends State<SceneListScreen> {
         title: const Text('Universo Mental'),
         backgroundColor: Colors.black,
         elevation: 0,
+        actions: [
+          IconButton(
+            key: const Key('export_backup_button'),
+            icon: const Icon(Icons.share),
+            tooltip: 'Exportar backup',
+            onPressed: _confirmExportBackup,
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         key: const Key('add_scene_button'),

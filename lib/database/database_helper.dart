@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
@@ -429,5 +431,30 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query('memories', orderBy: 'id ASC');
     return rows.map((row) => Memory.fromMap(row)).toList();
+  }
+
+  Future<String> exportDatabaseToJson({Directory? directory}) async {
+    final db = await database;
+    final scenes = await db.query('scenes', orderBy: 'id ASC');
+    final hotspots = await db.query('hotspots', orderBy: 'id ASC');
+    final memories = await db.query('memories', orderBy: 'id ASC');
+    final associations = await db.query(
+      'associations',
+      orderBy: 'hotspot_id ASC, memory_id ASC',
+    );
+
+    final backup = <String, dynamic>{
+      'version': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'scenes': scenes,
+      'hotspots': hotspots,
+      'memories': memories,
+      'associations': associations,
+    };
+
+    final dir = directory ?? await getTemporaryDirectory();
+    final file = File(p.join(dir.path, 'ske_backup.json'));
+    await file.writeAsString(jsonEncode(backup));
+    return file.path;
   }
 }

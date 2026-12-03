@@ -39,6 +39,7 @@ dependencies:
   image_picker: ^1.1.2
   panorama_viewer: ^3.0.0
   sensors_plus: ^6.1.1
+  share_plus: ^10.1.4
   material_ui: ^1.1.0
 
   # The following adds the Cupertino Icons font to your application.
