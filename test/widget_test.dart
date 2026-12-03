@@ -361,4 +361,51 @@ void main() {
       expect(scene!.is360, isTrue);
     });
   });
+
+  testWidgets('SceneListScreen deletes scene on long press', (
+    WidgetTester tester,
+  ) async {
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Cena para excluir na UI',
+          imagePath: 'assets/salar.jpg',
+          createdAt: DateTime.now(),
+        ),
+      );
+    });
+
+    await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: [FlutterQuillLocalizations.delegate],
+      home: SceneListScreen(),
+    ));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byKey(Key('scene_tile_$sceneId')), findsOneWidget);
+
+    await tester.longPress(find.byKey(Key('scene_tile_$sceneId')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('delete_scene_dialog')), findsOneWidget);
+    expect(
+      find.text(
+        "Deseja excluir a cena 'Cena para excluir na UI'? Todos os pontos de interesse e portais desta cena serão removidos.",
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('confirm_delete_scene_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
+    expect(find.text('Cena excluída'), findsOneWidget);
+  });
 }

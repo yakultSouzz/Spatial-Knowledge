@@ -124,6 +124,49 @@ class _SceneListScreenState extends State<SceneListScreen> {
         .showSnackBar(const SnackBar(content: Text('Cena criada com sucesso')));
   }
 
+  Future<void> _confirmDeleteScene(Scene scene) async {
+    final sceneId = scene.id;
+    if (sceneId == null) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('delete_scene_dialog'),
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Excluir cena'),
+          content: Text(
+            "Deseja excluir a cena '${scene.name}'? Todos os pontos de interesse e portais desta cena serão removidos.",
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_delete_scene_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_scene_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    await DatabaseHelper.instance.deleteScene(sceneId);
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Cena excluída')));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -155,7 +198,9 @@ class _SceneListScreenState extends State<SceneListScreen> {
 
           final scenes = snapshot.data ?? const <Scene>[];
           if (scenes.isEmpty) {
-            return const Center(child: Text('Nenhuma cena encontrada.'));
+            return const Center(
+              child: Text('Nenhuma cena criada. Clique no + para começar'),
+            );
           }
 
           return ListView.separated(
@@ -178,6 +223,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _openScene(scene),
+                  onLongPress: () => _confirmDeleteScene(scene),
                 ),
               );
             },

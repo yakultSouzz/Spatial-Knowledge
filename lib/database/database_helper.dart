@@ -318,6 +318,27 @@ class DatabaseHelper {
     await _database!.insert('associations', association.toMap());
   }
 
+  Future<int> deleteScene(int sceneId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      await txn.delete(
+        'associations',
+        where: 'hotspot_id IN (SELECT id FROM hotspots WHERE scene_id = ?)',
+        whereArgs: [sceneId],
+      );
+      await txn.delete(
+        'hotspots',
+        where: 'scene_id = ?',
+        whereArgs: [sceneId],
+      );
+      return txn.delete(
+        'scenes',
+        where: 'id = ?',
+        whereArgs: [sceneId],
+      );
+    });
+  }
+
   Future<int> deleteHotspot(int hotspotId) async {
     return _database!.delete(
       'hotspots',
