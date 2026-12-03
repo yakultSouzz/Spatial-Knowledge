@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:panorama_viewer/panorama_viewer.dart' hide Hotspot;
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
@@ -26,6 +28,10 @@ class _SceneViewerState extends State<SceneViewer> {
   late Scene _scene;
   bool isCreatingMode = false;
   bool isBuilderMode = false;
+  bool _isParallaxEnabled = true;
+  double _tiltX = 0.0;
+  double _tiltY = 0.0;
+  StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
   List<Hotspot> _hotspots = <Hotspot>[];
   int? _activeHotspotId;
   double? _gestureStartScale;
@@ -36,6 +42,62 @@ class _SceneViewerState extends State<SceneViewer> {
     super.initState();
     _scene = widget.scene;
     _sceneDataFuture = _loadSceneData();
+    _startParallaxListener();
+  }
+
+  @override
+  void dispose() {
+    _stopParallaxListener();
+    super.dispose();
+  }
+
+  Offset get _parallaxOffset {
+    if (!_isParallaxEnabled || isBuilderMode) {
+      return Offset.zero;
+    }
+    return Offset(_tiltX * 20, _tiltY * 20);
+  }
+
+  void _startParallaxListener() {
+    _stopParallaxListener();
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      return;
+    }
+    try {
+      _accelerometerSubscription = accelerometerEventStream().listen((
+        AccelerometerEvent event,
+      ) {
+        if (!mounted || !_isParallaxEnabled || isBuilderMode) {
+          return;
+        }
+        setState(() {
+          _tiltX = event.x.clamp(-0.1, 0.1).toDouble();
+          _tiltY = event.y.clamp(-0.1, 0.1).toDouble();
+        });
+      }, onError: (Object _) {});
+    } catch (_) {
+      _accelerometerSubscription = null;
+    }
+  }
+
+  void _stopParallaxListener() {
+    _accelerometerSubscription?.cancel();
+    _accelerometerSubscription = null;
+  }
+
+  void _toggleParallax() {
+    setState(() {
+      _isParallaxEnabled = !_isParallaxEnabled;
+      if (!_isParallaxEnabled) {
+        _tiltX = 0.0;
+        _tiltY = 0.0;
+      }
+    });
+    if (_isParallaxEnabled) {
+      _startParallaxListener();
+    } else {
+      _stopParallaxListener();
+    }
   }
 
   @override
@@ -47,6 +109,17 @@ class _SceneViewerState extends State<SceneViewer> {
         backgroundColor: Colors.black.withValues(alpha: 0.5),
         elevation: 0,
         actions: [
+          IconButton(
+            key: const Key('parallax_toggle_button'),
+            icon: Icon(
+              Icons.threed_rotation,
+              color: _isParallaxEnabled ? Colors.amber : null,
+            ),
+            tooltip: _isParallaxEnabled
+                ? 'Desativar efeito 2.5D'
+                : 'Ativar efeito 2.5D',
+            onPressed: _toggleParallax,
+          ),
           IconButton(
             key: const Key('builder_mode_button'),
             icon: Icon(
@@ -150,7 +223,10 @@ class _SceneViewerState extends State<SceneViewer> {
                                   sceneData.scene,
                                 )
                               : null,
-                          child: _buildSceneImage(sceneData.scene.imagePath),
+                          child: Transform.translate(
+                            offset: _parallaxOffset,
+                            child: _buildSceneImage(sceneData.scene.imagePath),
+                          ),
                         ),
                       ),
                       ...sceneData.hotspots.map(
@@ -192,8 +268,17 @@ class _SceneViewerState extends State<SceneViewer> {
       isBuilderMode = !isBuilderMode;
       if (isBuilderMode) {
         isCreatingMode = false;
+        _tiltX = 0.0;
+        _tiltY = 0.0;
       }
     });
+    if (_isParallaxEnabled) {
+      if (isBuilderMode) {
+        _stopParallaxListener();
+      } else {
+        _startParallaxListener();
+      }
+    }
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -330,7 +415,10 @@ class _SceneViewerState extends State<SceneViewer> {
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, _, _) => const Center(
-          child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+          child: Text(
+            'Imagem não encontrada',
+            style: TextStyle(color: Colors.white),
+          ),
         ),
       );
     }
@@ -341,7 +429,10 @@ class _SceneViewerState extends State<SceneViewer> {
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, _, _) => const Center(
-          child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+          child: Text(
+            'Imagem não encontrada',
+            style: TextStyle(color: Colors.white),
+          ),
         ),
       );
     }
@@ -351,7 +442,10 @@ class _SceneViewerState extends State<SceneViewer> {
       width: double.infinity,
       height: double.infinity,
       errorBuilder: (_, _, _) => const Center(
-        child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+        child: Text(
+          'Imagem não encontrada',
+          style: TextStyle(color: Colors.white),
+        ),
       ),
     );
   }
@@ -395,8 +489,9 @@ class _SceneViewerState extends State<SceneViewer> {
                     TextField(
                       key: const Key('edit_scene_name_field'),
                       controller: nameController,
-                      decoration:
-                          const InputDecoration(labelText: 'Nome da Cena'),
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da Cena',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -416,10 +511,8 @@ class _SceneViewerState extends State<SceneViewer> {
                             if (picked == null) {
                               return;
                             }
-                            final savedPath =
-                                await FileService().saveImagePermanently(
-                              picked.path,
-                            );
+                            final savedPath = await FileService()
+                                .saveImagePermanently(picked.path);
                             imagePathController.text = savedPath;
                           },
                         ),
@@ -431,8 +524,7 @@ class _SceneViewerState extends State<SceneViewer> {
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Modo 360° (Panorama)'),
                       value: is360,
-                      onChanged: (value) =>
-                          setDialogState(() => is360 = value),
+                      onChanged: (value) => setDialogState(() => is360 = value),
                     ),
                   ],
                 ),
@@ -449,9 +541,7 @@ class _SceneViewerState extends State<SceneViewer> {
                     final imagePath = imagePathController.text.trim();
                     if (name.isEmpty || imagePath.isEmpty) {
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        const SnackBar(
-                          content: Text('Preencha nome e imagem'),
-                        ),
+                        const SnackBar(content: Text('Preencha nome e imagem')),
                       );
                       return;
                     }
@@ -545,7 +635,9 @@ class _SceneViewerState extends State<SceneViewer> {
                     .toList();
                 if (selectedType == 'portal' &&
                     selectedTargetSceneId != null &&
-                    !availableScenes.any((s) => s.id == selectedTargetSceneId)) {
+                    !availableScenes.any(
+                      (s) => s.id == selectedTargetSceneId,
+                    )) {
                   selectedTargetSceneId = null;
                 }
                 return AlertDialog(
@@ -568,8 +660,9 @@ class _SceneViewerState extends State<SceneViewer> {
                           DropdownButtonFormField<String>(
                             key: const Key('new_hotspot_type_dropdown'),
                             initialValue: selectedType,
-                            decoration:
-                                const InputDecoration(labelText: 'Tipo'),
+                            decoration: const InputDecoration(
+                              labelText: 'Tipo',
+                            ),
                             items: const [
                               DropdownMenuItem(
                                 key: Key('memory_type_option'),
@@ -638,10 +731,8 @@ class _SceneViewerState extends State<SceneViewer> {
                               if (picked == null) {
                                 return;
                               }
-                              final savedPath =
-                                  await FileService().saveImagePermanently(
-                                picked.path,
-                              );
+                              final savedPath = await FileService()
+                                  .saveImagePermanently(picked.path);
                               if (!dialogContext.mounted) {
                                 return;
                               }
@@ -677,8 +768,7 @@ class _SceneViewerState extends State<SceneViewer> {
                           if (selectedTargetSceneId == null) {
                             ScaffoldMessenger.of(dialogContext).showSnackBar(
                               const SnackBar(
-                                content:
-                                    Text('Selecione a cena de destino'),
+                                content: Text('Selecione a cena de destino'),
                               ),
                             );
                             return;
@@ -837,9 +927,7 @@ class _SceneViewerState extends State<SceneViewer> {
   }
 
   Widget _build360HotspotChip(BuildContext context, Hotspot hotspot) {
-    final chipKey = Key(
-      'hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}',
-    );
+    final chipKey = Key('hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}');
     final onPressed = hotspot.id == null && hotspot.targetSceneId == null
         ? null
         : () => _handleHotspotTap(context, hotspot);
@@ -854,10 +942,7 @@ class _SceneViewerState extends State<SceneViewer> {
           color: Colors.black,
         ),
         backgroundColor: Colors.amber,
-        label: Text(
-          hotspot.label,
-          style: const TextStyle(color: Colors.black),
-        ),
+        label: Text(hotspot.label, style: const TextStyle(color: Colors.black)),
         onPressed: onPressed,
       );
     }
@@ -888,9 +973,7 @@ class _SceneViewerState extends State<SceneViewer> {
 
   Widget _buildCustomHotspotIcon(Hotspot hotspot) {
     final customIconPath = hotspot.customIconPath!;
-    final iconKey = Key(
-      'hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}',
-    );
+    final iconKey = Key('hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}');
     final fallback = _PulsingHotspotIcon(
       isPortal: hotspot.targetSceneId != null || hotspot.type == 'portal',
     );
@@ -933,55 +1016,58 @@ class _SceneViewerState extends State<SceneViewer> {
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
-      child: Transform.rotate(
-        angle: hotspot.rotation,
-        child: Transform.scale(
-          scale: hotspot.scale,
-          child: GestureDetector(
-            key: Key('hotspot_${hotspot.id}'),
-            onTap: isBuilderMode
-                ? null
-                : hotspot.id == null && hotspot.targetSceneId == null
-                ? null
-                : () => _handleHotspotTap(context, hotspot),
-            onLongPress: isBuilderMode || hotspot.id == null
-                ? null
-                : () => _confirmDeleteHotspot(hotspot.id!),
-            onScaleStart: isBuilderMode
-                ? (_) => _onHotspotScaleStart(hotspot)
-                : null,
-            onScaleUpdate: isBuilderMode
-                ? (details) =>
-                      _onHotspotScaleUpdate(details, hotspot, constraints)
-                : null,
-            onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (hotspot.customIconPath != null)
-                  _buildCustomHotspotIcon(hotspot)
-                else
-                  _PulsingHotspotIcon(isPortal: isPortal),
-                const SizedBox(height: 4),
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 140),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+      child: Transform.translate(
+        offset: _parallaxOffset,
+        child: Transform.rotate(
+          angle: hotspot.rotation,
+          child: Transform.scale(
+            scale: hotspot.scale,
+            child: GestureDetector(
+              key: Key('hotspot_${hotspot.id}'),
+              onTap: isBuilderMode
+                  ? null
+                  : hotspot.id == null && hotspot.targetSceneId == null
+                  ? null
+                  : () => _handleHotspotTap(context, hotspot),
+              onLongPress: isBuilderMode || hotspot.id == null
+                  ? null
+                  : () => _confirmDeleteHotspot(hotspot.id!),
+              onScaleStart: isBuilderMode
+                  ? (_) => _onHotspotScaleStart(hotspot)
+                  : null,
+              onScaleUpdate: isBuilderMode
+                  ? (details) =>
+                        _onHotspotScaleUpdate(details, hotspot, constraints)
+                  : null,
+              onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (hotspot.customIconPath != null)
+                    _buildCustomHotspotIcon(hotspot)
+                  else
+                    _PulsingHotspotIcon(isPortal: isPortal),
+                  const SizedBox(height: 4),
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      hotspot.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    hotspot.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1108,9 +1194,10 @@ class _PulsingHotspotIconState extends State<_PulsingHotspotIcon>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
-    _scale = Tween<double>(begin: 0.95, end: 1.08).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
+    _scale = Tween<double>(
+      begin: 0.95,
+      end: 1.08,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
   }
 
   @override

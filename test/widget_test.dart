@@ -32,7 +32,12 @@ void main() {
   testWidgets('navigates from scene list to viewer and back', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneListScreen()));
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -67,7 +72,12 @@ void main() {
   testWidgets('SceneViewer edits and persists rich text memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -156,7 +166,12 @@ void main() {
   testWidgets('SceneViewer creates hotspot with associated memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -262,7 +277,10 @@ void main() {
 
     await tester.runAsync(() async {
       final hotspots = await DatabaseHelper.instance.getHotspotsForScene(1);
-      expect(hotspots.any((hotspot) => hotspot.id == createdHotspotId), isFalse);
+      expect(
+        hotspots.any((hotspot) => hotspot.id == createdHotspotId),
+        isFalse,
+      );
       final memories = await DatabaseHelper.instance.getAllMemories();
       expect(
         memories.any((memory) => memory.title == 'Novo Ponto de Memória'),
@@ -271,11 +289,15 @@ void main() {
     });
   });
 
-  testWidgets('SceneViewer navigates to another scene through portal hotspot',
-      (
+  testWidgets('SceneViewer navigates to another scene through portal hotspot', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -309,7 +331,12 @@ void main() {
   testWidgets('SceneViewer edits scene name and updates AppBar', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -378,10 +405,12 @@ void main() {
       );
     });
 
-    await tester.pumpWidget(const MaterialApp(
-      localizationsDelegates: [FlutterQuillLocalizations.delegate],
-      home: SceneListScreen(),
-    ));
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -431,10 +460,12 @@ void main() {
       );
     });
 
-    await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: [FlutterQuillLocalizations.delegate],
-      home: SceneViewer(scene: salarScene),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -458,10 +489,12 @@ void main() {
   });
 
   testWidgets('SceneViewer toggles builder mode', (WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: [FlutterQuillLocalizations.delegate],
-      home: SceneViewer(scene: salarScene),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -499,6 +532,45 @@ void main() {
     expect(viewer.scaleEnabled, isTrue);
   });
 
+  testWidgets('SceneViewer toggles parallax effect', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: salarScene),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    final button = find.byKey(const Key('parallax_toggle_button'));
+    expect(button, findsOneWidget);
+
+    var icon = tester.widget<Icon>(
+      find.descendant(of: button, matching: find.byType(Icon)),
+    );
+    expect(icon.color, Colors.amber);
+
+    await tester.tap(button);
+    await tester.pump();
+
+    icon = tester.widget<Icon>(
+      find.descendant(of: button, matching: find.byType(Icon)),
+    );
+    expect(icon.color, isNot(Colors.amber));
+
+    await tester.tap(button);
+    await tester.pump();
+
+    icon = tester.widget<Icon>(
+      find.descendant(of: button, matching: find.byType(Icon)),
+    );
+    expect(icon.color, Colors.amber);
+  });
+
   testWidgets('builder mode drag persists hotspot position', (
     WidgetTester tester,
   ) async {
@@ -522,15 +594,16 @@ void main() {
         ),
       );
       testScene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
-      original = (await DatabaseHelper.instance.getHotspotsForScene(
-        sceneId,
-      )).single;
+      original = (await DatabaseHelper.instance.getHotspotsForScene(sceneId))
+          .single;
     });
 
-    await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: [FlutterQuillLocalizations.delegate],
-      home: SceneViewer(scene: testScene),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneViewer(scene: testScene),
+      ),
+    );
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -551,9 +624,8 @@ void main() {
 
     late Hotspot saved;
     await tester.runAsync(() async {
-      saved = (await DatabaseHelper.instance.getHotspotsForScene(
-        testScene.id!,
-      )).single;
+      saved = (await DatabaseHelper.instance.getHotspotsForScene(testScene.id!))
+          .single;
       await DatabaseHelper.instance.deleteScene(testScene.id!);
     });
 
