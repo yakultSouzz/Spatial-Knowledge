@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:panorama/panorama.dart' as panorama;
+import 'package:panorama_viewer/panorama_viewer.dart' hide Hotspot;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
@@ -78,7 +78,7 @@ class _SceneViewerState extends State<SceneViewer> {
             return Stack(
               children: [
                 Positioned.fill(
-                  child: panorama.Panorama(
+                  child: PanoramaViewer(
                     key: const Key('scene_panorama'),
                     child: _buildPanoramaImageWidget(sceneData.scene.imagePath),
                   ),
