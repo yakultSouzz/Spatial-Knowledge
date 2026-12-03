@@ -4,6 +4,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/scene_list_screen.dart';
@@ -175,6 +176,7 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.byKey(const Key('new_memory_title_field')), findsOneWidget);
     expect(find.byKey(const Key('new_memory_content_field')), findsOneWidget);
+    expect(find.byKey(const Key('add_hotspot_icon_button')), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('new_memory_title_field')),
@@ -407,5 +409,40 @@ void main() {
 
     expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
     expect(find.text('Cena excluída'), findsOneWidget);
+  });
+
+  testWidgets('SceneViewer renders custom hotspot icon image', (
+    WidgetTester tester,
+  ) async {
+    late int hotspotId;
+    await tester.runAsync(() async {
+      hotspotId = await DatabaseHelper.instance.insertHotspot(
+        Hotspot(
+          sceneId: 1,
+          xCoord: 0.2,
+          yCoord: 0.2,
+          type: 'orientation',
+          label: 'Baú',
+          customIconPath: '/tmp/icone_bau_fake.png',
+        ),
+      );
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: [FlutterQuillLocalizations.delegate],
+      home: SceneViewer(scene: salarScene),
+    ));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    final iconFinder = find.byKey(Key('hotspot_icon_$hotspotId'));
+    expect(iconFinder, findsOneWidget);
+    expect(tester.widget<Image>(iconFinder), isA<Image>());
+
+    await tester.runAsync(() async {
+      await DatabaseHelper.instance.deleteHotspot(hotspotId);
+    });
   });
 }

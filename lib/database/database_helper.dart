@@ -27,7 +27,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 3,
+        version: 4,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -38,7 +38,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 3,
+        version: 4,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -49,7 +49,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 3,
+      version: 4,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -69,6 +69,11 @@ class DatabaseHelper {
     if (oldVersion < 3) {
       await db.execute(
         'ALTER TABLE scenes ADD COLUMN is360 INTEGER DEFAULT 0',
+      );
+    }
+    if (oldVersion < 4) {
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN customIconPath TEXT',
       );
     }
   }
@@ -92,6 +97,7 @@ class DatabaseHelper {
         type TEXT NOT NULL,
         label TEXT NOT NULL,
         targetSceneId INTEGER,
+        customIconPath TEXT,
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
       )
     ''');

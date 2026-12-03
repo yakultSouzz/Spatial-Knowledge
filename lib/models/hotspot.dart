@@ -6,6 +6,7 @@ class Hotspot {
   final String type;
   final String label;
   final int? targetSceneId;
+  final String? customIconPath;
 
   Hotspot({
     this.id,
@@ -15,6 +16,7 @@ class Hotspot {
     required this.type,
     required this.label,
     this.targetSceneId,
+    this.customIconPath,
   });
 
   factory Hotspot.fromMap(Map<String, dynamic> map) {
@@ -26,6 +28,7 @@ class Hotspot {
       type: map['type'] as String,
       label: map['label'] as String,
       targetSceneId: map['targetSceneId'] as int?,
+      customIconPath: map['customIconPath'] as String?,
     );
   }
 
@@ -38,6 +41,7 @@ class Hotspot {
       'type': type,
       'label': label,
       'targetSceneId': targetSceneId,
+      'customIconPath': customIconPath,
     };
   }
 }

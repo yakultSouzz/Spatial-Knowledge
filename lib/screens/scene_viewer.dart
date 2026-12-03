@@ -99,28 +99,8 @@ class _SceneViewerState extends State<SceneViewer> {
                         runSpacing: 8,
                         children: sceneData.hotspots
                             .map(
-                              (hotspot) => ActionChip(
-                                key: Key(
-                                  'hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}',
-                                ),
-                                avatar: Icon(
-                                  hotspot.targetSceneId != null ||
-                                          hotspot.type == 'portal'
-                                      ? Icons.door_front_door
-                                      : Icons.menu_book,
-                                  size: 16,
-                                  color: Colors.black,
-                                ),
-                                backgroundColor: Colors.amber,
-                                label: Text(
-                                  hotspot.label,
-                                  style: const TextStyle(color: Colors.black),
-                                ),
-                                onPressed: hotspot.id == null &&
-                                        hotspot.targetSceneId == null
-                                    ? null
-                                    : () => _handleHotspotTap(context, hotspot),
-                              ),
+                              (hotspot) =>
+                                  _build360HotspotChip(context, hotspot),
                             )
                             .toList(),
                       ),
@@ -390,6 +370,7 @@ class _SceneViewerState extends State<SceneViewer> {
     final contentController = TextEditingController();
     var selectedType = 'memory';
     int? selectedTargetSceneId;
+    String? selectedCustomIconPath;
     showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -485,6 +466,40 @@ class _SceneViewerState extends State<SceneViewer> {
                               },
                             ),
                           ],
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const Key('add_hotspot_icon_button'),
+                            icon: const Icon(Icons.image),
+                            label: const Text('Adicionar Imagem (PNG)'),
+                            onPressed: () async {
+                              final picked = await ImagePicker().pickImage(
+                                source: ImageSource.gallery,
+                              );
+                              if (picked == null) {
+                                return;
+                              }
+                              final savedPath =
+                                  await FileService().saveImagePermanently(
+                                picked.path,
+                              );
+                              if (!dialogContext.mounted) {
+                                return;
+                              }
+                              setDialogState(
+                                () => selectedCustomIconPath = savedPath,
+                              );
+                            },
+                          ),
+                          if (selectedCustomIconPath != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              selectedCustomIconPath!,
+                              key: const Key('selected_hotspot_icon_path'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -515,6 +530,7 @@ class _SceneViewerState extends State<SceneViewer> {
                             y,
                             titleController.text.trim(),
                             selectedTargetSceneId!,
+                            selectedCustomIconPath,
                           );
                           return;
                         }
@@ -525,6 +541,7 @@ class _SceneViewerState extends State<SceneViewer> {
                           y,
                           titleController.text.trim(),
                           contentController.text.trim(),
+                          selectedCustomIconPath,
                         );
                       },
                       child: const Text('Salvar'),
@@ -549,6 +566,7 @@ class _SceneViewerState extends State<SceneViewer> {
     double y,
     String title,
     int targetSceneId,
+    String? customIconPath,
   ) async {
     if (title.isEmpty) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -576,6 +594,7 @@ class _SceneViewerState extends State<SceneViewer> {
         type: 'portal',
         label: title,
         targetSceneId: targetSceneId,
+        customIconPath: customIconPath,
       ),
     );
 
@@ -602,6 +621,7 @@ class _SceneViewerState extends State<SceneViewer> {
     double y,
     String title,
     String content,
+    String? customIconPath,
   ) async {
     if (title.isEmpty) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -629,6 +649,7 @@ class _SceneViewerState extends State<SceneViewer> {
         yCoord: y,
         type: 'memory',
         label: title,
+        customIconPath: customIconPath,
       ),
     );
     await DatabaseHelper.instance.insertAssociation(
@@ -655,6 +676,94 @@ class _SceneViewerState extends State<SceneViewer> {
     ).showSnackBar(const SnackBar(content: Text('Hotspot criado com sucesso')));
   }
 
+  Widget _build360HotspotChip(BuildContext context, Hotspot hotspot) {
+    final chipKey = Key(
+      'hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}',
+    );
+    final onPressed = hotspot.id == null && hotspot.targetSceneId == null
+        ? null
+        : () => _handleHotspotTap(context, hotspot);
+    if (hotspot.customIconPath == null) {
+      return ActionChip(
+        key: chipKey,
+        avatar: Icon(
+          hotspot.targetSceneId != null || hotspot.type == 'portal'
+              ? Icons.door_front_door
+              : Icons.menu_book,
+          size: 16,
+          color: Colors.black,
+        ),
+        backgroundColor: Colors.amber,
+        label: Text(
+          hotspot.label,
+          style: const TextStyle(color: Colors.black),
+        ),
+        onPressed: onPressed,
+      );
+    }
+    return InkWell(
+      key: chipKey,
+      onTap: onPressed,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildCustomHotspotIcon(hotspot),
+            const SizedBox(height: 4),
+            Text(
+              hotspot.label,
+              style: const TextStyle(color: Colors.white, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomHotspotIcon(Hotspot hotspot) {
+    final customIconPath = hotspot.customIconPath!;
+    final iconKey = Key(
+      'hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}',
+    );
+    final fallback = _PulsingHotspotIcon(
+      isPortal: hotspot.targetSceneId != null || hotspot.type == 'portal',
+    );
+    if (customIconPath.startsWith('http')) {
+      return Image.network(
+        customIconPath,
+        key: iconKey,
+        width: 50,
+        height: 50,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+    if (customIconPath.startsWith('/')) {
+      return Image.file(
+        File(customIconPath),
+        key: iconKey,
+        width: 50,
+        height: 50,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+    return Image.asset(
+      customIconPath,
+      key: iconKey,
+      width: 50,
+      height: 50,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+
   Widget _buildHotspot(
     BuildContext context,
     Hotspot hotspot,
@@ -676,7 +785,10 @@ class _SceneViewerState extends State<SceneViewer> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _PulsingHotspotIcon(isPortal: isPortal),
+            if (hotspot.customIconPath != null)
+              _buildCustomHotspotIcon(hotspot)
+            else
+              _PulsingHotspotIcon(isPortal: isPortal),
             const SizedBox(height: 4),
             Container(
               constraints: const BoxConstraints(maxWidth: 140),
