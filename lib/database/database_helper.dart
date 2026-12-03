@@ -163,6 +163,25 @@ class DatabaseHelper {
     return _database!.insert('hotspots', hotspot.toMap());
   }
 
+  Future<int> updateHotspot(Hotspot hotspot) async {
+    final id = hotspot.id;
+    if (id == null) {
+      return 0;
+    }
+    final db = await database;
+    return db.update(
+      'hotspots',
+      {
+        'x_coord': hotspot.xCoord,
+        'y_coord': hotspot.yCoord,
+        'scale': hotspot.scale,
+        'rotation': hotspot.rotation,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<Scene?> getFirstScene() async {
     final rows = await _database!.query('scenes', limit: 1);
     if (rows.isEmpty) {

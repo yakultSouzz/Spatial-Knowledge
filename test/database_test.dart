@@ -110,4 +110,49 @@ void main() {
     expect(savedHotspot.rotation, closeTo(0.5, 0.0001));
     expect(savedHotspot.zIndex, 3);
   });
+
+  test('updates hotspot spatial properties', () async {
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Cena para atualizar hotspot',
+        imagePath: 'assets/salar.jpg',
+        createdAt: DateTime.now(),
+      ),
+    );
+    final hotspotId = await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: 0.1,
+        yCoord: 0.1,
+        type: 'formation',
+        label: 'Objeto móvel',
+      ),
+    );
+
+    final updated = await DatabaseHelper.instance.updateHotspot(
+      Hotspot(
+        id: hotspotId,
+        sceneId: sceneId,
+        xCoord: 0.8,
+        yCoord: 0.9,
+        type: 'formation',
+        label: 'Objeto móvel',
+        scale: 2.5,
+        rotation: 1.1,
+        zIndex: 4,
+      ),
+    );
+    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(
+      sceneId,
+    );
+    final savedHotspot = hotspots.singleWhere(
+      (hotspot) => hotspot.id == hotspotId,
+    );
+
+    expect(updated, 1);
+    expect(savedHotspot.xCoord, closeTo(0.8, 0.0001));
+    expect(savedHotspot.yCoord, closeTo(0.9, 0.0001));
+    expect(savedHotspot.scale, closeTo(2.5, 0.0001));
+    expect(savedHotspot.rotation, closeTo(1.1, 0.0001));
+  });
 }

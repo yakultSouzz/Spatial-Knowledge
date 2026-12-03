@@ -25,6 +25,11 @@ class _SceneViewerState extends State<SceneViewer> {
   late Future<_SceneData> _sceneDataFuture;
   late Scene _scene;
   bool isCreatingMode = false;
+  bool isBuilderMode = false;
+  List<Hotspot> _hotspots = <Hotspot>[];
+  int? _activeHotspotId;
+  double? _gestureStartScale;
+  double? _gestureStartRotation;
 
   @override
   void initState() {
@@ -42,6 +47,17 @@ class _SceneViewerState extends State<SceneViewer> {
         backgroundColor: Colors.black.withValues(alpha: 0.5),
         elevation: 0,
         actions: [
+          IconButton(
+            key: const Key('builder_mode_button'),
+            icon: Icon(
+              Icons.dashboard_customize,
+              color: isBuilderMode ? Colors.amber : null,
+            ),
+            tooltip: isBuilderMode
+                ? 'Sair do Modo Construtor'
+                : 'Modo Construtor',
+            onPressed: _toggleBuilderMode,
+          ),
           IconButton(
             key: const Key('edit_scene_button'),
             icon: const Icon(Icons.edit),
@@ -116,8 +132,8 @@ class _SceneViewerState extends State<SceneViewer> {
                 key: const Key('scene_interactive_viewer'),
                 minScale: 1.0,
                 maxScale: 5.0,
-                panEnabled: !isCreatingMode,
-                scaleEnabled: !isCreatingMode,
+                panEnabled: !isCreatingMode && !isBuilderMode,
+                scaleEnabled: !isCreatingMode && !isBuilderMode,
                 child: SizedBox(
                   width: constraints.maxWidth,
                   height: constraints.maxHeight,
@@ -166,8 +182,144 @@ class _SceneViewerState extends State<SceneViewer> {
       }
       return (a.id ?? 0).compareTo(b.id ?? 0);
     });
+    _hotspots = hotspots;
     final currentScene = await helper.getSceneById(sceneId) ?? _scene;
     return _SceneData(currentScene, hotspots);
+  }
+
+  void _toggleBuilderMode() {
+    setState(() {
+      isBuilderMode = !isBuilderMode;
+      if (isBuilderMode) {
+        isCreatingMode = false;
+      }
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          isBuilderMode
+              ? 'Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado'
+              : 'Modo Construtor desativado',
+        ),
+      ),
+    );
+  }
+
+  Hotspot? _hotspotById(int? hotspotId) {
+    if (hotspotId == null) {
+      return null;
+    }
+    for (final hotspot in _hotspots) {
+      if (hotspot.id == hotspotId) {
+        return hotspot;
+      }
+    }
+    return null;
+  }
+
+  Hotspot _withSpatial(
+    Hotspot hotspot, {
+    double? xCoord,
+    double? yCoord,
+    double? scale,
+    double? rotation,
+  }) {
+    return Hotspot(
+      id: hotspot.id,
+      sceneId: hotspot.sceneId,
+      xCoord: xCoord ?? hotspot.xCoord,
+      yCoord: yCoord ?? hotspot.yCoord,
+      type: hotspot.type,
+      label: hotspot.label,
+      targetSceneId: hotspot.targetSceneId,
+      customIconPath: hotspot.customIconPath,
+      scale: scale ?? hotspot.scale,
+      rotation: rotation ?? hotspot.rotation,
+      zIndex: hotspot.zIndex,
+    );
+  }
+
+  void _updateHotspotLocally(Hotspot updated) {
+    final index = _hotspots.indexWhere((hotspot) => hotspot.id == updated.id);
+    if (index == -1) {
+      return;
+    }
+    setState(() {
+      _hotspots[index] = updated;
+      _hotspots.sort((a, b) {
+        final byLayer = a.zIndex.compareTo(b.zIndex);
+        if (byLayer != 0) {
+          return byLayer;
+        }
+        return (a.id ?? 0).compareTo(b.id ?? 0);
+      });
+    });
+  }
+
+  void _onHotspotScaleStart(Hotspot hotspot) {
+    final current = _hotspotById(hotspot.id) ?? hotspot;
+    if (current.id == null) {
+      return;
+    }
+    _activeHotspotId = current.id;
+    _gestureStartScale = current.scale;
+    _gestureStartRotation = current.rotation;
+  }
+
+  void _onHotspotScaleUpdate(
+    ScaleUpdateDetails details,
+    Hotspot hotspot,
+    BoxConstraints constraints,
+  ) {
+    if (!isBuilderMode) {
+      return;
+    }
+    final current = _hotspotById(hotspot.id);
+    if (current == null) {
+      return;
+    }
+    if (details.pointerCount == 1) {
+      final width = constraints.maxWidth;
+      final height = constraints.maxHeight;
+      if (width <= 0 || height <= 0) {
+        return;
+      }
+      final nextX = (current.xCoord + details.focalPointDelta.dx / width)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      final nextY = (current.yCoord + details.focalPointDelta.dy / height)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      _updateHotspotLocally(
+        _withSpatial(current, xCoord: nextX, yCoord: nextY),
+      );
+      return;
+    }
+    if (details.pointerCount == 2) {
+      final baseScale = _gestureStartScale ?? current.scale;
+      final baseRotation = _gestureStartRotation ?? current.rotation;
+      _updateHotspotLocally(
+        _withSpatial(
+          current,
+          scale: (baseScale * details.scale).clamp(0.1, 10.0).toDouble(),
+          rotation: baseRotation + details.rotation,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onHotspotScaleEnd() async {
+    final hotspotId = _activeHotspotId;
+    _activeHotspotId = null;
+    _gestureStartScale = null;
+    _gestureStartRotation = null;
+    final hotspot = _hotspotById(hotspotId);
+    if (hotspot == null || hotspot.id == null) {
+      return;
+    }
+    await DatabaseHelper.instance.updateHotspot(hotspot);
   }
 
   Widget _buildSceneImage(String imagePath) {
@@ -344,6 +496,7 @@ class _SceneViewerState extends State<SceneViewer> {
   void _enableCreatingMode() {
     setState(() {
       isCreatingMode = true;
+      isBuilderMode = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Toque na imagem para adicionar um ponto')),
@@ -786,12 +939,22 @@ class _SceneViewerState extends State<SceneViewer> {
           scale: hotspot.scale,
           child: GestureDetector(
             key: Key('hotspot_${hotspot.id}'),
-            onTap: hotspot.id == null && hotspot.targetSceneId == null
+            onTap: isBuilderMode
+                ? null
+                : hotspot.id == null && hotspot.targetSceneId == null
                 ? null
                 : () => _handleHotspotTap(context, hotspot),
-            onLongPress: hotspot.id == null
+            onLongPress: isBuilderMode || hotspot.id == null
                 ? null
                 : () => _confirmDeleteHotspot(hotspot.id!),
+            onScaleStart: isBuilderMode
+                ? (_) => _onHotspotScaleStart(hotspot)
+                : null,
+            onScaleUpdate: isBuilderMode
+                ? (details) =>
+                      _onHotspotScaleUpdate(details, hotspot, constraints)
+                : null,
+            onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,

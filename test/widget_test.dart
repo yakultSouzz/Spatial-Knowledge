@@ -456,4 +456,108 @@ void main() {
       await DatabaseHelper.instance.deleteHotspot(hotspotId);
     });
   });
+
+  testWidgets('SceneViewer toggles builder mode', (WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: [FlutterQuillLocalizations.delegate],
+      home: SceneViewer(scene: salarScene),
+    ));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    var viewer = tester.widget<InteractiveViewer>(
+      find.byKey(const Key('scene_interactive_viewer')),
+    );
+    expect(viewer.panEnabled, isTrue);
+    expect(viewer.scaleEnabled, isTrue);
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    viewer = tester.widget<InteractiveViewer>(
+      find.byKey(const Key('scene_interactive_viewer')),
+    );
+    expect(viewer.panEnabled, isFalse);
+    expect(viewer.scaleEnabled, isFalse);
+    expect(
+      find.text(
+        'Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await tester.pump();
+
+    viewer = tester.widget<InteractiveViewer>(
+      find.byKey(const Key('scene_interactive_viewer')),
+    );
+    expect(viewer.panEnabled, isTrue);
+    expect(viewer.scaleEnabled, isTrue);
+  });
+
+  testWidgets('builder mode drag persists hotspot position', (
+    WidgetTester tester,
+  ) async {
+    late Scene testScene;
+    late Hotspot original;
+    await tester.runAsync(() async {
+      final sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Cena de blocagem',
+          imagePath: 'assets/salar.jpg',
+          createdAt: DateTime.now(),
+        ),
+      );
+      await DatabaseHelper.instance.insertHotspot(
+        Hotspot(
+          sceneId: sceneId,
+          xCoord: 0.5,
+          yCoord: 0.5,
+          type: 'formation',
+          label: 'Objeto arrastável',
+        ),
+      );
+      testScene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
+      original = (await DatabaseHelper.instance.getHotspotsForScene(
+        sceneId,
+      )).single;
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: [FlutterQuillLocalizations.delegate],
+      home: SceneViewer(scene: testScene),
+    ));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await tester.pump();
+
+    await tester.drag(
+      find.byKey(Key('hotspot_${original.id}')),
+      const Offset(60, 40),
+    );
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+
+    late Hotspot saved;
+    await tester.runAsync(() async {
+      saved = (await DatabaseHelper.instance.getHotspotsForScene(
+        testScene.id!,
+      )).single;
+      await DatabaseHelper.instance.deleteScene(testScene.id!);
+    });
+
+    expect(saved.xCoord, greaterThan(original.xCoord));
+    expect(saved.yCoord, greaterThan(original.yCoord));
+  });
 }
