@@ -368,26 +368,8 @@ void main() {
           name: 'Salar de Uyuni',
           imagePath: scene.imagePath,
           createdAt: scene.createdAt,
-          is360: scene.is360,
         ),
       );
-    });
-  });
-
-  testWidgets('Scene model persists is360 flag', (WidgetTester tester) async {
-    await tester.runAsync(() async {
-      final now = DateTime.now();
-      final id = await DatabaseHelper.instance.insertScene(
-        Scene(
-          name: 'Cena 360 DB',
-          imagePath: 'assets/salar.jpg',
-          createdAt: now,
-          is360: true,
-        ),
-      );
-      final scene = await DatabaseHelper.instance.getSceneById(id);
-      expect(scene, isNotNull);
-      expect(scene!.is360, isTrue);
     });
   });
 

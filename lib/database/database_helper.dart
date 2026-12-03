@@ -154,7 +154,6 @@ class DatabaseHelper {
       {
         'name': scene.name,
         'image_path': scene.imagePath,
-        'is360': scene.is360 ? 1 : 0,
       },
       where: 'id = ?',
       whereArgs: [id],

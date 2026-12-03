@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:panorama_viewer/panorama_viewer.dart' hide Hotspot;
+
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
@@ -163,42 +163,6 @@ class _SceneViewerState extends State<SceneViewer> {
           }
 
           final sceneData = snapshot.data!;
-          if (sceneData.scene.is360) {
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: PanoramaViewer(
-                    key: const Key('scene_panorama'),
-                    child: _buildPanoramaImageWidget(sceneData.scene.imagePath),
-                  ),
-                ),
-                if (sceneData.hotspots.isNotEmpty)
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 16,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: sceneData.hotspots
-                            .map(
-                              (hotspot) =>
-                                  _build360HotspotChip(context, hotspot),
-                            )
-                            .toList(),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          }
-
           return LayoutBuilder(
             builder: (context, constraints) {
               return InteractiveViewer(
@@ -450,29 +414,11 @@ class _SceneViewerState extends State<SceneViewer> {
     );
   }
 
-  Image _buildPanoramaImageWidget(String imagePath) {
-    if (imagePath.startsWith('http')) {
-      return Image.network(
-        imagePath,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      );
-    }
-    if (imagePath.startsWith('/')) {
-      return Image.file(
-        File(imagePath),
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      );
-    }
-    return Image.asset(
-      imagePath,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-    );
-  }
+
 
   void _showEditSceneDialog() {
     final nameController = TextEditingController(text: _scene.name);
     final imagePathController = TextEditingController(text: _scene.imagePath);
-    var is360 = _scene.is360;
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -518,14 +464,7 @@ class _SceneViewerState extends State<SceneViewer> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      key: const Key('edit_scene_is360_switch'),
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Modo 360° (Panorama)'),
-                      value: is360,
-                      onChanged: (value) => setDialogState(() => is360 = value),
-                    ),
+
                   ],
                 ),
               ),
@@ -550,7 +489,6 @@ class _SceneViewerState extends State<SceneViewer> {
                       name: name,
                       imagePath: imagePath,
                       createdAt: _scene.createdAt,
-                      is360: is360,
                     );
                     await DatabaseHelper.instance.updateScene(updatedScene);
                     if (!dialogContext.mounted) {
@@ -926,50 +864,7 @@ class _SceneViewerState extends State<SceneViewer> {
     ).showSnackBar(const SnackBar(content: Text('Hotspot criado com sucesso')));
   }
 
-  Widget _build360HotspotChip(BuildContext context, Hotspot hotspot) {
-    final chipKey = Key('hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}');
-    final onPressed = hotspot.id == null && hotspot.targetSceneId == null
-        ? null
-        : () => _handleHotspotTap(context, hotspot);
-    if (hotspot.customIconPath == null) {
-      return ActionChip(
-        key: chipKey,
-        avatar: Icon(
-          hotspot.targetSceneId != null || hotspot.type == 'portal'
-              ? Icons.door_front_door
-              : Icons.menu_book,
-          size: 16,
-          color: Colors.black,
-        ),
-        backgroundColor: Colors.amber,
-        label: Text(hotspot.label, style: const TextStyle(color: Colors.black)),
-        onPressed: onPressed,
-      );
-    }
-    return InkWell(
-      key: chipKey,
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildCustomHotspotIcon(hotspot),
-            const SizedBox(height: 4),
-            Text(
-              hotspot.label,
-              style: const TextStyle(color: Colors.white, fontSize: 11),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 
   Widget _buildCustomHotspotIcon(Hotspot hotspot) {
     final customIconPath = hotspot.customIconPath!;
