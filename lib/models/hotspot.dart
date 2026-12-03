@@ -7,6 +7,9 @@ class Hotspot {
   final String label;
   final int? targetSceneId;
   final String? customIconPath;
+  final double scale;
+  final double rotation;
+  final int zIndex;
 
   Hotspot({
     this.id,
@@ -17,6 +20,9 @@ class Hotspot {
     required this.label,
     this.targetSceneId,
     this.customIconPath,
+    this.scale = 1.0,
+    this.rotation = 0.0,
+    this.zIndex = 0,
   });
 
   factory Hotspot.fromMap(Map<String, dynamic> map) {
@@ -29,6 +35,9 @@ class Hotspot {
       label: map['label'] as String,
       targetSceneId: map['targetSceneId'] as int?,
       customIconPath: map['customIconPath'] as String?,
+      scale: (map['scale'] as num?)?.toDouble() ?? 1.0,
+      rotation: (map['rotation'] as num?)?.toDouble() ?? 0.0,
+      zIndex: (map['zIndex'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -42,6 +51,9 @@ class Hotspot {
       'label': label,
       'targetSceneId': targetSceneId,
       'customIconPath': customIconPath,
+      'scale': scale,
+      'rotation': rotation,
+      'zIndex': zIndex,
     };
   }
 }

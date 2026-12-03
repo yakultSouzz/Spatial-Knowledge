@@ -77,4 +77,37 @@ void main() {
     final memories = await DatabaseHelper.instance.getAllMemories();
     expect(memories.any((memory) => memory.id == memoryId), isTrue);
   });
+
+  test('persists hotspot spatial properties', () async {
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Cena com propriedades espaciais',
+        imagePath: 'assets/salar.jpg',
+        createdAt: DateTime.now(),
+      ),
+    );
+    final hotspotId = await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: 0.2,
+        yCoord: 0.4,
+        type: 'formation',
+        label: 'Objeto em camada',
+        scale: 1.75,
+        rotation: 0.5,
+        zIndex: 3,
+      ),
+    );
+
+    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(
+      sceneId,
+    );
+    final savedHotspot = hotspots.singleWhere(
+      (hotspot) => hotspot.id == hotspotId,
+    );
+
+    expect(savedHotspot.scale, closeTo(1.75, 0.0001));
+    expect(savedHotspot.rotation, closeTo(0.5, 0.0001));
+    expect(savedHotspot.zIndex, 3);
+  });
 }

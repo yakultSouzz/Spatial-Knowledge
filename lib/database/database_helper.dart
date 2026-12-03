@@ -27,7 +27,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 4,
+        version: 5,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -38,7 +38,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 4,
+        version: 5,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -49,7 +49,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 4,
+      version: 5,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -76,6 +76,17 @@ class DatabaseHelper {
         'ALTER TABLE hotspots ADD COLUMN customIconPath TEXT',
       );
     }
+    if (oldVersion < 5) {
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN scale REAL DEFAULT 1.0',
+      );
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN rotation REAL DEFAULT 0.0',
+      );
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN zIndex INTEGER DEFAULT 0',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -98,6 +109,9 @@ class DatabaseHelper {
         label TEXT NOT NULL,
         targetSceneId INTEGER,
         customIconPath TEXT,
+        scale REAL DEFAULT 1.0,
+        rotation REAL DEFAULT 0.0,
+        zIndex INTEGER DEFAULT 0,
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
       )
     ''');

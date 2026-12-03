@@ -159,6 +159,13 @@ class _SceneViewerState extends State<SceneViewer> {
       throw StateError('A cena selecionada não possui um ID válido.');
     }
     final hotspots = await helper.getHotspotsForScene(sceneId);
+    hotspots.sort((a, b) {
+      final byLayer = a.zIndex.compareTo(b.zIndex);
+      if (byLayer != 0) {
+        return byLayer;
+      }
+      return (a.id ?? 0).compareTo(b.id ?? 0);
+    });
     final currentScene = await helper.getSceneById(sceneId) ?? _scene;
     return _SceneData(currentScene, hotspots);
   }
@@ -773,38 +780,47 @@ class _SceneViewerState extends State<SceneViewer> {
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
-      child: GestureDetector(
-        key: Key('hotspot_${hotspot.id}'),
-        onTap: hotspot.id == null && hotspot.targetSceneId == null
-            ? null
-            : () => _handleHotspotTap(context, hotspot),
-        onLongPress: hotspot.id == null
-            ? null
-            : () => _confirmDeleteHotspot(hotspot.id!),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (hotspot.customIconPath != null)
-              _buildCustomHotspotIcon(hotspot)
-            else
-              _PulsingHotspotIcon(isPortal: isPortal),
-            const SizedBox(height: 4),
-            Container(
-              constraints: const BoxConstraints(maxWidth: 140),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                hotspot.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 11),
-              ),
+      child: Transform.rotate(
+        angle: hotspot.rotation,
+        child: Transform.scale(
+          scale: hotspot.scale,
+          child: GestureDetector(
+            key: Key('hotspot_${hotspot.id}'),
+            onTap: hotspot.id == null && hotspot.targetSceneId == null
+                ? null
+                : () => _handleHotspotTap(context, hotspot),
+            onLongPress: hotspot.id == null
+                ? null
+                : () => _confirmDeleteHotspot(hotspot.id!),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (hotspot.customIconPath != null)
+                  _buildCustomHotspotIcon(hotspot)
+                else
+                  _PulsingHotspotIcon(isPortal: isPortal),
+                const SizedBox(height: 4),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    hotspot.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

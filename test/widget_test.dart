@@ -424,6 +424,9 @@ void main() {
           type: 'orientation',
           label: 'Baú',
           customIconPath: '/tmp/icone_bau_fake.png',
+          scale: 1.4,
+          rotation: 0.3,
+          zIndex: 2,
         ),
       );
     });
@@ -440,6 +443,14 @@ void main() {
     final iconFinder = find.byKey(Key('hotspot_icon_$hotspotId'));
     expect(iconFinder, findsOneWidget);
     expect(tester.widget<Image>(iconFinder), isA<Image>());
+
+    await tester.tap(find.byKey(Key('hotspot_$hotspotId')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+
+    expect(find.text('Nenhuma memória associada'), findsOneWidget);
 
     await tester.runAsync(() async {
       await DatabaseHelper.instance.deleteHotspot(hotspotId);
