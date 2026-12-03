@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
@@ -32,7 +31,7 @@ void main() {
   testWidgets('navigates from scene list to viewer and back', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneListScreen()));
+    await tester.pumpWidget(const MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneListScreen()));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -67,7 +66,7 @@ void main() {
   testWidgets('SceneViewer edits and persists rich text memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -156,7 +155,7 @@ void main() {
   testWidgets('SceneViewer creates hotspot with associated memory', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -274,7 +273,7 @@ void main() {
       (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -308,7 +307,7 @@ void main() {
   testWidgets('SceneViewer edits scene name and updates AppBar', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(MaterialApp(localizationsDelegates: const [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
+    await tester.pumpWidget(MaterialApp(localizationsDelegates: [FlutterQuillLocalizations.delegate], home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -340,8 +339,26 @@ void main() {
           name: 'Salar de Uyuni',
           imagePath: scene.imagePath,
           createdAt: scene.createdAt,
+          is360: scene.is360,
         ),
       );
+    });
+  });
+
+  testWidgets('Scene model persists is360 flag', (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      final id = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Cena 360 DB',
+          imagePath: 'assets/salar.jpg',
+          createdAt: now,
+          is360: true,
+        ),
+      );
+      final scene = await DatabaseHelper.instance.getSceneById(id);
+      expect(scene, isNotNull);
+      expect(scene!.is360, isTrue);
     });
   });
 }

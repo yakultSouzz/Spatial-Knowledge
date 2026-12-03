@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:panorama/panorama.dart' as panorama;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
@@ -73,6 +74,62 @@ class _SceneViewerState extends State<SceneViewer> {
           }
 
           final sceneData = snapshot.data!;
+          if (sceneData.scene.is360) {
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: panorama.Panorama(
+                    key: const Key('scene_panorama'),
+                    child: _buildPanoramaImageWidget(sceneData.scene.imagePath),
+                  ),
+                ),
+                if (sceneData.hotspots.isNotEmpty)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 16,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: sceneData.hotspots
+                            .map(
+                              (hotspot) => ActionChip(
+                                key: Key(
+                                  'hotspot_chip_${hotspot.id ?? hotspot.label.hashCode}',
+                                ),
+                                avatar: Icon(
+                                  hotspot.targetSceneId != null ||
+                                          hotspot.type == 'portal'
+                                      ? Icons.door_front_door
+                                      : Icons.menu_book,
+                                  size: 16,
+                                  color: Colors.black,
+                                ),
+                                backgroundColor: Colors.amber,
+                                label: Text(
+                                  hotspot.label,
+                                  style: const TextStyle(color: Colors.black),
+                                ),
+                                onPressed: hotspot.id == null &&
+                                        hotspot.targetSceneId == null
+                                    ? null
+                                    : () => _handleHotspotTap(context, hotspot),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }
+
           return LayoutBuilder(
             builder: (context, constraints) {
               return InteractiveViewer(
@@ -133,6 +190,9 @@ class _SceneViewerState extends State<SceneViewer> {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        errorBuilder: (_, _, _) => const Center(
+          child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+        ),
       );
     }
     if (imagePath.startsWith('/')) {
@@ -141,6 +201,9 @@ class _SceneViewerState extends State<SceneViewer> {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        errorBuilder: (_, _, _) => const Center(
+          child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+        ),
       );
     }
     return Image.asset(
@@ -148,99 +211,141 @@ class _SceneViewerState extends State<SceneViewer> {
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
+      errorBuilder: (_, _, _) => const Center(
+        child: Text('Imagem não encontrada', style: TextStyle(color: Colors.white)),
+      ),
+    );
+  }
+
+  Image _buildPanoramaImageWidget(String imagePath) {
+    if (imagePath.startsWith('http')) {
+      return Image.network(
+        imagePath,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    if (imagePath.startsWith('/')) {
+      return Image.file(
+        File(imagePath),
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    return Image.asset(
+      imagePath,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
   }
 
   void _showEditSceneDialog() {
     final nameController = TextEditingController(text: _scene.name);
     final imagePathController = TextEditingController(text: _scene.imagePath);
+    var is360 = _scene.is360;
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Editar Cena'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('edit_scene_name_field'),
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Nome da Cena'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('edit_scene_image_field'),
-                  controller: imagePathController,
-                  decoration: InputDecoration(
-                    labelText: 'Caminho da Imagem',
-                    suffixIcon: IconButton(
-                      key: const Key('pick_scene_image_button'),
-                      icon: const Icon(Icons.photo_library),
-                      tooltip: 'Escolher da Galeria',
-                      onPressed: () async {
-                        final picker = ImagePicker();
-                        final picked = await picker.pickImage(
-                          source: ImageSource.gallery,
-                        );
-                        if (picked == null) {
-                          return;
-                        }
-                        final savedPath =
-                            await FileService().saveImagePermanently(
-                          picked.path,
-                        );
-                        imagePathController.text = savedPath;
-                      },
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1E1E1E),
+              title: const Text('Editar Cena'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      key: const Key('edit_scene_name_field'),
+                      controller: nameController,
+                      decoration:
+                          const InputDecoration(labelText: 'Nome da Cena'),
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('edit_scene_image_field'),
+                      controller: imagePathController,
+                      decoration: InputDecoration(
+                        labelText: 'Caminho da Imagem',
+                        suffixIcon: IconButton(
+                          key: const Key('pick_scene_image_button'),
+                          icon: const Icon(Icons.photo_library),
+                          tooltip: 'Escolher da Galeria',
+                          onPressed: () async {
+                            final picker = ImagePicker();
+                            final picked = await picker.pickImage(
+                              source: ImageSource.gallery,
+                            );
+                            if (picked == null) {
+                              return;
+                            }
+                            final savedPath =
+                                await FileService().saveImagePermanently(
+                              picked.path,
+                            );
+                            imagePathController.text = savedPath;
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('edit_scene_is360_switch'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Modo 360° (Panorama)'),
+                      value: is360,
+                      onChanged: (value) =>
+                          setDialogState(() => is360 = value),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_scene_edit_button'),
+                  onPressed: () async {
+                    final name = nameController.text.trim();
+                    final imagePath = imagePathController.text.trim();
+                    if (name.isEmpty || imagePath.isEmpty) {
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        const SnackBar(
+                          content: Text('Preencha nome e imagem'),
+                        ),
+                      );
+                      return;
+                    }
+                    final updatedScene = Scene(
+                      id: _scene.id,
+                      name: name,
+                      imagePath: imagePath,
+                      createdAt: _scene.createdAt,
+                      is360: is360,
+                    );
+                    await DatabaseHelper.instance.updateScene(updatedScene);
+                    if (!dialogContext.mounted) {
+                      return;
+                    }
+                    Navigator.of(dialogContext).pop();
+                    if (!mounted) {
+                      return;
+                    }
+                    setState(() {
+                      _scene = updatedScene;
+                      _sceneDataFuture = _loadSceneData();
+                    });
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Cena atualizada com sucesso'),
+                      ),
+                    );
+                  },
+                  child: const Text('Salvar'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              key: const Key('save_scene_edit_button'),
-              onPressed: () async {
-                final name = nameController.text.trim();
-                final imagePath = imagePathController.text.trim();
-                if (name.isEmpty || imagePath.isEmpty) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(content: Text('Preencha nome e imagem')),
-                  );
-                  return;
-                }
-                final updatedScene = Scene(
-                  id: _scene.id,
-                  name: name,
-                  imagePath: imagePath,
-                  createdAt: _scene.createdAt,
-                );
-                await DatabaseHelper.instance.updateScene(updatedScene);
-                if (!dialogContext.mounted) {
-                  return;
-                }
-                Navigator.of(dialogContext).pop();
-                if (!mounted) {
-                  return;
-                }
-                setState(() {
-                  _scene = updatedScene;
-                  _sceneDataFuture = _loadSceneData();
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Cena atualizada com sucesso')),
-                );
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
+            );
+          },
         );
       },
     ).whenComplete(() {

@@ -27,7 +27,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 2,
+        version: 3,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -38,7 +38,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 2,
+        version: 3,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -49,7 +49,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 2,
+      version: 3,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -66,6 +66,11 @@ class DatabaseHelper {
         'ALTER TABLE hotspots ADD COLUMN targetSceneId INTEGER',
       );
     }
+    if (oldVersion < 3) {
+      await db.execute(
+        'ALTER TABLE scenes ADD COLUMN is360 INTEGER DEFAULT 0',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -74,7 +79,8 @@ class DatabaseHelper {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         image_path TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        is360 INTEGER DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -126,6 +132,7 @@ class DatabaseHelper {
       {
         'name': scene.name,
         'image_path': scene.imagePath,
+        'is360': scene.is360 ? 1 : 0,
       },
       where: 'id = ?',
       whereArgs: [id],
