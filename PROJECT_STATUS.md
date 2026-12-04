@@ -1,7 +1,7 @@
 # PROJECT STATUS
 
-- Fase Atual: 7 (CONCLUÍDA - Ciclo 01 encerrado)
-- Ciclo: 01 (Interação 57/80 - Encerrado)
+- Fase Atual: 8 (Ciclo 02 — em andamento)
+- Ciclo: 02 (em andamento)
 - Ambiente: Validado (Termux/PRoot aarch64)
 - CI/CD: GitHub Actions (build release APK)
 
@@ -31,3 +31,17 @@
 
 ## Próximo Ciclo
 - Iniciar Ciclo 02: Importação de Backup, refinamento do Modo Construtor, internacionalização/temas e planejamento do Zoom Fractal.
+
+## Ciclo 02 — Em andamento
+- **Fase 2 do Roadmap: Em andamento**
+- [x] Auditoria inicial (commit da1d6dd)
+- [x] Saneamento do ROADMAP (360° removido, Import e Moldes promovidos)
+- [x] Dump de arquivos críticos
+- [x] Plano de arquitetura do ImportService
+- [x] Dependência file_picker adicionada
+- [x] ImportService implementado (parse + preview + execute)
+- [x] replaceAllData no DatabaseHelper
+- [x] UI de importação (botão + dialog de preview)
+- [x] 28 testes verdes (17 antigos + 10 import + 1 UI)
+- [x] CI verde em 98cc3c6 (fix compileSdk 36 app + subprojetos)
+- [ ] Moldes Geométricos de Perspectiva (em andamento)
