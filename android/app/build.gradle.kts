@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.eduardo.ske"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     lint {
