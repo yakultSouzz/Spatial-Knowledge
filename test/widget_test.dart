@@ -574,6 +574,66 @@ void main() {
     expect(find.text('Cidade Flutuante'), findsOneWidget);
   });
 
+  testWidgets('SceneListScreen shows empty state and creates first scene', (
+    WidgetTester tester,
+  ) async {
+    await tester.runAsync(() async {
+      final scenes = await DatabaseHelper.instance.getAllScenes();
+      for (final scene in scenes) {
+        final id = scene.id;
+        if (id != null) {
+          await DatabaseHelper.instance.deleteScene(id);
+        }
+      }
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Seu Universo Mental está vazio'), findsOneWidget);
+    expect(find.byKey(const Key('empty_create_scene_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('empty_create_scene_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(
+      find.byKey(const Key('new_scene_name_field')),
+      'Primeira Cena',
+    );
+    await tester.tap(find.byKey(const Key('save_scene_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Primeira Cena'), findsWidgets);
+
+    await tester.runAsync(() async {
+      final scenes = await DatabaseHelper.instance.getAllScenes();
+      for (final scene in scenes) {
+        final id = scene.id;
+        if (id != null) {
+          await DatabaseHelper.instance.deleteScene(id);
+        }
+      }
+      final id = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Salar de Uyuni',
+          imagePath: 'assets/salar.jpg',
+          createdAt: DateTime.now(),
+        ),
+      );
+      salarScene = (await DatabaseHelper.instance.getSceneById(id))!;
+    });
+  });
+
   testWidgets('builder mode drag persists hotspot position', (
     WidgetTester tester,
   ) async {

@@ -98,9 +98,11 @@ class _SceneListScreenState extends State<SceneListScreen> {
           ],
         );
       },
-    ).whenComplete(() {
-      nameController.dispose();
-      imageController.dispose();
+    ).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameController.dispose();
+        imageController.dispose();
+      });
     });
   }
 
@@ -267,8 +269,42 @@ class _SceneListScreenState extends State<SceneListScreen> {
 
           final scenes = snapshot.data ?? const <Scene>[];
           if (scenes.isEmpty) {
-            return const Center(
-              child: Text('Nenhuma cena criada. Clique no + para começar'),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.public_off,
+                      size: 72,
+                      color: Colors.amber,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Seu Universo Mental está vazio',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Crie sua primeira cena para começar a construir seu mundo.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton.icon(
+                      key: const Key('empty_create_scene_button'),
+                      onPressed: _showCreateSceneDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Criar Minha Primeira Cena'),
+                    ),
+                  ],
+                ),
+              ),
             );
           }
 

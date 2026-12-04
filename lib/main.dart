@@ -5,7 +5,6 @@ import 'package:ske/screens/scene_list_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DatabaseHelper.instance.initDb();
-  await DatabaseHelper.instance.seedDatabase();
   runApp(const SkeApp());
 }
 

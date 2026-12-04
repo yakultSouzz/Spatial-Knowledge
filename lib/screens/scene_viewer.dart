@@ -661,7 +661,11 @@ class _SceneViewerState extends State<SceneViewer> {
                           OutlinedButton.icon(
                             key: const Key('add_hotspot_icon_button'),
                             icon: const Icon(Icons.image),
-                            label: const Text('Adicionar Imagem (PNG)'),
+                            label: Text(
+                              selectedType == 'portal'
+                                  ? 'Imagem do Caminho (opcional)'
+                                  : 'Adicionar Imagem (PNG)',
+                            ),
                             onPressed: () async {
                               final picked = await ImagePicker().pickImage(
                                 source: ImageSource.gallery,
@@ -1120,7 +1124,7 @@ class _PulsingHotspotIconState extends State<_PulsingHotspotIcon>
           ],
         ),
         child: Icon(
-          widget.isPortal ? Icons.door_front_door : Icons.menu_book,
+          widget.isPortal ? Icons.arrow_forward : Icons.menu_book,
           size: 16,
           color: Colors.black,
         ),
