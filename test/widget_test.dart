@@ -553,6 +553,27 @@ void main() {
     expect(icon.color, Colors.amber);
   });
 
+  testWidgets('UniverseMapScreen opens and shows scene names', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('open_universe_map_button')));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Mapa do Universo'), findsOneWidget);
+    expect(find.text('Salar de Uyuni'), findsOneWidget);
+    expect(find.text('Cidade Flutuante'), findsOneWidget);
+  });
+
   testWidgets('builder mode drag persists hotspot position', (
     WidgetTester tester,
   ) async {

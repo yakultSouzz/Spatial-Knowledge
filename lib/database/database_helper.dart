@@ -432,6 +432,16 @@ class DatabaseHelper {
     return rows.map((row) => Memory.fromMap(row)).toList();
   }
 
+  Future<List<Hotspot>> getAllPortals() async {
+    final db = await database;
+    final rows = await db.query(
+      'hotspots',
+      where: 'targetSceneId IS NOT NULL',
+      orderBy: 'id ASC',
+    );
+    return rows.map((row) => Hotspot.fromMap(row)).toList();
+  }
+
   Future<String> exportDatabaseToJson({Directory? directory}) async {
     final db = await database;
     final scenes = await db.query('scenes', orderBy: 'id ASC');

@@ -3,6 +3,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/screens/universe_map_screen.dart';
 
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
@@ -29,6 +30,16 @@ class _SceneListScreenState extends State<SceneListScreen> {
   Future<void> _openScene(Scene scene) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (context) => SceneViewer(scene: scene)),
+    );
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+  }
+
+  Future<void> _openUniverseMap() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (context) => const UniverseMapScreen()),
     );
     if (!mounted) {
       return;
@@ -220,6 +231,12 @@ class _SceneListScreenState extends State<SceneListScreen> {
         backgroundColor: Colors.black,
         elevation: 0,
         actions: [
+          IconButton(
+            key: const Key('open_universe_map_button'),
+            icon: const Icon(Icons.hub),
+            tooltip: 'Mapa do Universo',
+            onPressed: _openUniverseMap,
+          ),
           IconButton(
             key: const Key('export_backup_button'),
             icon: const Icon(Icons.share),
