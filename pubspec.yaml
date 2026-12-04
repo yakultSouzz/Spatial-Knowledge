@@ -37,6 +37,7 @@ dependencies:
   flutter_quill_extensions: ^11.0.0
   path: ^1.9.0
   image_picker: ^1.1.2
+  file_picker: ^8.0.0
   sensors_plus: ^6.1.1
   share_plus: ^10.1.4
   material_ui: ^1.1.0
