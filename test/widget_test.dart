@@ -692,4 +692,16 @@ void main() {
     expect(saved.xCoord, greaterThan(original.xCoord));
     expect(saved.yCoord, greaterThan(original.yCoord));
   });
+
+  testWidgets('botão de importar backup existe na AppBar', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: SceneListScreen()),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('import_backup_button')), findsOneWidget);
+  });
 }

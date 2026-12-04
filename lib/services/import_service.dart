@@ -1,0 +1,295 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:ske/database/database_helper.dart';
+
+class ImportException implements Exception {
+  final String message;
+  const ImportException(this.message);
+
+  @override
+  String toString() => 'ImportException: $message';
+}
+
+class BackupPreview {
+  final int backupVersion;
+  final DateTime? exportedAt;
+  final int sceneCount;
+  final int hotspotCount;
+  final int memoryCount;
+  final int associationCount;
+  final int missingSceneImages;
+  final int missingHotspotImages;
+  final List<String> warnings;
+
+  const BackupPreview({
+    required this.backupVersion,
+    required this.exportedAt,
+    required this.sceneCount,
+    required this.hotspotCount,
+    required this.memoryCount,
+    required this.associationCount,
+    required this.missingSceneImages,
+    required this.missingHotspotImages,
+    required this.warnings,
+  });
+}
+
+class ParsedBackup {
+  final BackupPreview preview;
+  final List<Map<String, dynamic>> scenes;
+  final List<Map<String, dynamic>> hotspots;
+  final List<Map<String, dynamic>> memories;
+  final List<Map<String, dynamic>> associations;
+
+  const ParsedBackup({
+    required this.preview,
+    required this.scenes,
+    required this.hotspots,
+    required this.memories,
+    required this.associations,
+  });
+}
+
+class ImportResult {
+  final int importedScenes;
+  final int importedHotspots;
+  final int importedMemories;
+  final int importedAssociations;
+
+  const ImportResult({
+    required this.importedScenes,
+    required this.importedHotspots,
+    required this.importedMemories,
+    required this.importedAssociations,
+  });
+}
+
+class ImportService {
+  static const String _placeholderSceneImage = 'assets/salar.jpg';
+
+  static const Set<String> _sceneColumns = {
+    'id',
+    'name',
+    'image_path',
+    'created_at',
+    'is360',
+  };
+
+  static const Set<String> _hotspotColumns = {
+    'id',
+    'scene_id',
+    'x_coord',
+    'y_coord',
+    'type',
+    'label',
+    'targetSceneId',
+    'customIconPath',
+    'scale',
+    'rotation',
+    'zIndex',
+  };
+
+  static const Set<String> _memoryColumns = {
+    'id',
+    'title',
+    'content_markdown',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _associationColumns = {
+    'hotspot_id',
+    'memory_id',
+    'relation_type',
+  };
+
+  Future<ParsedBackup> parse(String jsonContent) async {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(jsonContent);
+    } on FormatException catch (e) {
+      throw ImportException('JSON inválido: ${e.message}');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const ImportException('Backup deve ser um objeto JSON');
+    }
+    final version = decoded['version'];
+    if (version is! int) {
+      throw const ImportException('Campo "version" ausente ou inválido');
+    }
+    if (version != 1) {
+      throw ImportException('Versão de backup incompatível: $version');
+    }
+
+    final scenes = _readList(decoded, 'scenes', _sceneColumns);
+    final hotspots = _readList(decoded, 'hotspots', _hotspotColumns);
+    final memories = _readList(decoded, 'memories', _memoryColumns);
+    final associations = _readList(decoded, 'associations', _associationColumns);
+
+    _validatePkUniqueness(scenes, 'id', 'scenes');
+    _validatePkUniqueness(hotspots, 'id', 'hotspots');
+    _validatePkUniqueness(memories, 'id', 'memories');
+
+    final sceneIds = scenes.map((r) => r['id'] as int).toSet();
+    final hotspotIds = hotspots.map((r) => r['id'] as int).toSet();
+    final memoryIds = memories.map((r) => r['id'] as int).toSet();
+
+    for (final h in hotspots) {
+      final sid = h['scene_id'];
+      if (sid is! int || !sceneIds.contains(sid)) {
+        throw ImportException(
+          'Hotspot id=${h['id']} referencia scene_id inválido: $sid',
+        );
+      }
+      final tid = h['targetSceneId'];
+      if (tid != null && (tid is! int || !sceneIds.contains(tid))) {
+        throw ImportException(
+          'Hotspot id=${h['id']} referencia targetSceneId inexistente: $tid',
+        );
+      }
+    }
+    for (final a in associations) {
+      final hid = a['hotspot_id'];
+      final mid = a['memory_id'];
+      if (hid is! int || !hotspotIds.contains(hid)) {
+        throw ImportException(
+          'Association referencia hotspot_id inexistente: $hid',
+        );
+      }
+      if (mid is! int || !memoryIds.contains(mid)) {
+        throw ImportException(
+          'Association referencia memory_id inexistente: $mid',
+        );
+      }
+    }
+
+    var missingSceneImages = 0;
+    var missingHotspotImages = 0;
+    final warnings = <String>[];
+
+    final preparedScenes = scenes.map((row) {
+      final path = row['image_path'] as String;
+      if (!_isAssetOrUri(path) && !File(path).existsSync()) {
+        missingSceneImages++;
+        return <String, dynamic>{...row, 'image_path': _placeholderSceneImage};
+      }
+      return row;
+    }).toList();
+
+    final preparedHotspots = hotspots.map((row) {
+      final path = row['customIconPath'] as String?;
+      if (path != null &&
+          path.isNotEmpty &&
+          !_isAssetOrUri(path) &&
+          !File(path).existsSync()) {
+        missingHotspotImages++;
+        return <String, dynamic>{...row, 'customIconPath': null};
+      }
+      return row;
+    }).toList();
+
+    if (missingSceneImages > 0) {
+      warnings.add(
+        '$missingSceneImages imagem(ns) de cena ausente(s) — usando placeholder.',
+      );
+    }
+    if (missingHotspotImages > 0) {
+      warnings.add(
+        '$missingHotspotImages ícone(s) de objeto ausente(s) — usando placeholder.',
+      );
+    }
+
+    DateTime? exportedAt;
+    final rawExp = decoded['exportedAt'];
+    if (rawExp is String) {
+      try {
+        exportedAt = DateTime.parse(rawExp);
+      } catch (_) {
+        // campo opcional — ignora se inválido
+      }
+    }
+
+    return ParsedBackup(
+      preview: BackupPreview(
+        backupVersion: version,
+        exportedAt: exportedAt,
+        sceneCount: scenes.length,
+        hotspotCount: hotspots.length,
+        memoryCount: memories.length,
+        associationCount: associations.length,
+        missingSceneImages: missingSceneImages,
+        missingHotspotImages: missingHotspotImages,
+        warnings: warnings,
+      ),
+      scenes: preparedScenes,
+      hotspots: preparedHotspots,
+      memories: memories,
+      associations: associations,
+    );
+  }
+
+  Future<ImportResult> execute(ParsedBackup backup) async {
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: backup.scenes,
+      hotspots: backup.hotspots,
+      memories: backup.memories,
+      associations: backup.associations,
+    );
+    return ImportResult(
+      importedScenes: backup.scenes.length,
+      importedHotspots: backup.hotspots.length,
+      importedMemories: backup.memories.length,
+      importedAssociations: backup.associations.length,
+    );
+  }
+
+  List<Map<String, dynamic>> _readList(
+    Map<String, dynamic> root,
+    String key,
+    Set<String> allowedColumns,
+  ) {
+    final value = root[key];
+    if (value is! List) {
+      throw ImportException('Campo "$key" ausente ou não é uma lista');
+    }
+    final result = <Map<String, dynamic>>[];
+    for (var i = 0; i < value.length; i++) {
+      final row = value[i];
+      if (row is! Map) {
+        throw ImportException('$key[$i] não é um objeto');
+      }
+      final map = Map<String, dynamic>.from(row);
+      for (final col in map.keys) {
+        if (!allowedColumns.contains(col)) {
+          throw ImportException('$key[$i] tem coluna desconhecida: $col');
+        }
+      }
+      result.add(map);
+    }
+    return result;
+  }
+
+  void _validatePkUniqueness(
+    List<Map<String, dynamic>> rows,
+    String pkColumn,
+    String table,
+  ) {
+    final seen = <int>{};
+    for (final r in rows) {
+      final id = r[pkColumn];
+      if (id is! int) {
+        throw ImportException('$table com PK inválido: $id');
+      }
+      if (!seen.add(id)) {
+        throw ImportException('$table tem PK duplicada: $id');
+      }
+    }
+  }
+
+  bool _isAssetOrUri(String path) {
+    return path.startsWith('assets/') ||
+        path.startsWith('http://') ||
+        path.startsWith('https://');
+  }
+}

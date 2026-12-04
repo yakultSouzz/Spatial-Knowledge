@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -6,6 +9,7 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/file_service.dart';
+import 'package:ske/services/import_service.dart';
 
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
@@ -209,6 +213,116 @@ class _SceneListScreenState extends State<SceneListScreen> {
     }
   }
 
+  Future<void> _confirmImportBackup() async {
+    try {
+      final pickResult = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (pickResult == null || pickResult.files.isEmpty) {
+        return;
+      }
+      final path = pickResult.files.single.path;
+      if (path == null) {
+        return;
+      }
+      final content = await File(path).readAsString();
+      final parsed = await ImportService().parse(content);
+
+      if (!mounted) {
+        return;
+      }
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            key: const Key('import_backup_preview_dialog'),
+            backgroundColor: const Color(0xFF1E1E1E),
+            title: const Text('Importar backup'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Substituir todo o universo por:\n'
+                    '• ${parsed.preview.sceneCount} cena(s)\n'
+                    '• ${parsed.preview.hotspotCount} objeto(s)\n'
+                    '• ${parsed.preview.memoryCount} memória(s)\n'
+                    '• ${parsed.preview.associationCount} associação(ões)',
+                  ),
+                  if (parsed.preview.exportedAt != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Exportado em: '
+                      '${parsed.preview.exportedAt!.toIso8601String()}',
+                    ),
+                  ],
+                  if (parsed.preview.warnings.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    ...parsed.preview.warnings.map(
+                      (w) => Text(
+                        'Atenção: $w',
+                        style: const TextStyle(color: Colors.amber),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Essa operação apaga os dados atuais. '
+                    'Não pode ser desfeita.',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                key: const Key('cancel_import_backup_button'),
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                key: const Key('confirm_import_backup_button'),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Substituir Tudo'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (confirmed != true || !mounted) {
+        return;
+      }
+
+      await ImportService().execute(parsed);
+
+      if (!mounted) {
+        return;
+      }
+      _reloadScenes();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Universo substituído com sucesso')),
+      );
+    } on ImportException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha na importação: ${e.message}')),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro inesperado ao importar: $e')),
+      );
+    }
+  }
+
   Future<void> _confirmDeleteScene(Scene scene) async {
     final sceneId = scene.id;
     if (sceneId == null) {
@@ -272,6 +386,12 @@ class _SceneListScreenState extends State<SceneListScreen> {
             icon: const Icon(Icons.share),
             tooltip: 'Exportar backup',
             onPressed: _confirmExportBackup,
+          ),
+          IconButton(
+            key: const Key('import_backup_button'),
+            icon: const Icon(Icons.file_download),
+            tooltip: 'Importar backup',
+            onPressed: _confirmImportBackup,
           ),
         ],
       ),

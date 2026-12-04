@@ -387,6 +387,33 @@ class DatabaseHelper {
     );
   }
 
+  Future<void> replaceAllData({
+    required List<Map<String, dynamic>> scenes,
+    required List<Map<String, dynamic>> hotspots,
+    required List<Map<String, dynamic>> memories,
+    required List<Map<String, dynamic>> associations,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('associations');
+      await txn.delete('hotspots');
+      await txn.delete('memories');
+      await txn.delete('scenes');
+      for (final row in scenes) {
+        await txn.insert('scenes', row);
+      }
+      for (final row in memories) {
+        await txn.insert('memories', row);
+      }
+      for (final row in hotspots) {
+        await txn.insert('hotspots', row);
+      }
+      for (final row in associations) {
+        await txn.insert('associations', row);
+      }
+    });
+  }
+
   Future<int> deleteMemory(int memoryId) async {
     return _database!.delete(
       'memories',
