@@ -1,9 +1,11 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/universe_map_screen.dart';
+import 'package:ske/services/file_service.dart';
 
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
@@ -49,59 +51,83 @@ class _SceneListScreenState extends State<SceneListScreen> {
 
   void _showCreateSceneDialog() {
     final nameController = TextEditingController();
-    final imageController = TextEditingController();
+    String? selectedImagePath;
     showDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Nova cena'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('new_scene_name_field'),
-                  controller: nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nome da Nova Cena',
-                  ),
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1E1E1E),
+              title: const Text('Nova cena'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      key: const Key('new_scene_name_field'),
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da Nova Cena',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      key: const Key('pick_new_scene_image_button'),
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('Escolher Imagem da Galeria'),
+                      onPressed: () async {
+                        final picked = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                        );
+                        if (picked == null) {
+                          return;
+                        }
+                        final savedPath = await FileService()
+                            .saveImagePermanently(picked.path);
+                        if (!dialogContext.mounted) {
+                          return;
+                        }
+                        setDialogState(() => selectedImagePath = savedPath);
+                      },
+                    ),
+                    if (selectedImagePath != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        selectedImagePath!,
+                        key: const Key('new_scene_image_path'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('new_scene_image_field'),
-                  controller: imageController,
-                  decoration: const InputDecoration(
-                    labelText: 'URL da Imagem de Fundo',
-                    hintText: 'https://... ou assets/salar.jpg',
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('cancel_scene_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_scene_button'),
+                  onPressed: () => _createScene(
+                    dialogContext,
+                    nameController.text.trim(),
+                    selectedImagePath,
                   ),
+                  child: const Text('Salvar'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: const Key('cancel_scene_button'),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              key: const Key('save_scene_button'),
-              onPressed: () => _createScene(
-                dialogContext,
-                nameController.text.trim(),
-                imageController.text.trim(),
-              ),
-              child: const Text('Salvar'),
-            ),
-          ],
+            );
+          },
         );
       },
     ).then((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         nameController.dispose();
-        imageController.dispose();
       });
     });
   }
@@ -109,7 +135,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
   Future<void> _createScene(
     BuildContext dialogContext,
     String name,
-    String imagePath,
+    String? imagePath,
   ) async {
     if (name.isEmpty) {
       ScaffoldMessenger.of(
@@ -121,7 +147,9 @@ class _SceneListScreenState extends State<SceneListScreen> {
     await DatabaseHelper.instance.insertScene(
       Scene(
         name: name,
-        imagePath: imagePath.isEmpty ? 'assets/salar.jpg' : imagePath,
+        imagePath: imagePath?.isNotEmpty == true
+            ? imagePath!
+            : 'assets/salar.jpg',
         createdAt: DateTime.now(),
       ),
     );

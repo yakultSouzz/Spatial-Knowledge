@@ -587,6 +587,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
+    expect(find.byKey(const Key('new_scene_image_field')), findsNothing);
+    expect(
+      find.byKey(const Key('pick_new_scene_image_button')),
+      findsOneWidget,
+    );
+    expect(find.text('Escolher Imagem da Galeria'), findsOneWidget);
+
     await tester.enterText(
       find.byKey(const Key('new_scene_name_field')),
       'Primeira Cena',
@@ -600,6 +607,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Primeira Cena'), findsWidgets);
+    await tester.runAsync(() async {
+      final createdScenes = await DatabaseHelper.instance.getAllScenes();
+      expect(createdScenes.single.imagePath, 'assets/salar.jpg');
+    });
 
     await tester.runAsync(() async {
       final scenes = await DatabaseHelper.instance.getAllScenes();
