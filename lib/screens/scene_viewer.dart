@@ -165,40 +165,34 @@ class _SceneViewerState extends State<SceneViewer> {
           final sceneData = snapshot.data!;
           return LayoutBuilder(
             builder: (context, constraints) {
-              return InteractiveViewer(
+              return SizedBox(
                 key: const Key('scene_interactive_viewer'),
-                minScale: 1.0,
-                maxScale: 5.0,
-                panEnabled: !isCreatingMode && !isBuilderMode,
-                scaleEnabled: !isCreatingMode && !isBuilderMode,
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: GestureDetector(
-                          key: const Key('image_tap_area'),
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: isCreatingMode
-                              ? (details) => _handleImageTap(
-                                  details,
-                                  constraints,
-                                  sceneData.scene,
-                                )
-                              : null,
-                          child: Transform.translate(
-                            offset: _parallaxOffset,
-                            child: _buildSceneImage(sceneData.scene.imagePath),
-                          ),
+                width: constraints.maxWidth,
+                height: constraints.maxHeight,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const Key('image_tap_area'),
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: isCreatingMode
+                            ? (details) => _handleImageTap(
+                                details,
+                                constraints,
+                                sceneData.scene,
+                              )
+                            : null,
+                        child: Transform.translate(
+                          offset: _parallaxOffset,
+                          child: _buildSceneImage(sceneData.scene.imagePath),
                         ),
                       ),
-                      ...sceneData.hotspots.map(
-                        (hotspot) =>
-                            _buildHotspot(context, hotspot, constraints),
-                      ),
-                    ],
-                  ),
+                    ),
+                    ...sceneData.hotspots.map(
+                      (hotspot) =>
+                          _buildHotspot(context, hotspot, constraints),
+                    ),
+                  ],
                 ),
               );
             },
@@ -870,14 +864,33 @@ class _SceneViewerState extends State<SceneViewer> {
 
 
 
-  Widget _buildCustomHotspotIcon(Hotspot hotspot) {
-    final customIconPath = hotspot.customIconPath!;
-    final iconKey = Key('hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}');
-    final fallback = _PulsingHotspotIcon(
-      isPortal: hotspot.targetSceneId != null || hotspot.type == 'portal',
-    );
-    if (customIconPath.startsWith('http')) {
-      return Image.network(
+  Widget _buildHotspotIcon(Hotspot hotspot, {required bool isBuilder}) {
+    final isPortal = hotspot.targetSceneId != null || hotspot.type == 'portal';
+    if (hotspot.customIconPath != null) {
+      final customIconPath = hotspot.customIconPath!;
+      final iconKey = Key('hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}');
+      final fallback = _HotspotMarker(isPortal: isPortal, pulse: isBuilder);
+      if (customIconPath.startsWith('http')) {
+        return Image.network(
+          customIconPath,
+          key: iconKey,
+          width: 50,
+          height: 50,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      }
+      if (customIconPath.startsWith('/')) {
+        return Image.file(
+          File(customIconPath),
+          key: iconKey,
+          width: 50,
+          height: 50,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      }
+      return Image.asset(
         customIconPath,
         key: iconKey,
         width: 50,
@@ -886,24 +899,7 @@ class _SceneViewerState extends State<SceneViewer> {
         errorBuilder: (_, _, _) => fallback,
       );
     }
-    if (customIconPath.startsWith('/')) {
-      return Image.file(
-        File(customIconPath),
-        key: iconKey,
-        width: 50,
-        height: 50,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => fallback,
-      );
-    }
-    return Image.asset(
-      customIconPath,
-      key: iconKey,
-      width: 50,
-      height: 50,
-      fit: BoxFit.contain,
-      errorBuilder: (_, _, _) => fallback,
-    );
+    return _HotspotMarker(isPortal: isPortal, pulse: isBuilder);
   }
 
   Widget _buildHotspot(
@@ -911,7 +907,6 @@ class _SceneViewerState extends State<SceneViewer> {
     Hotspot hotspot,
     BoxConstraints constraints,
   ) {
-    final isPortal = hotspot.targetSceneId != null || hotspot.type == 'portal';
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
@@ -943,10 +938,7 @@ class _SceneViewerState extends State<SceneViewer> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  if (hotspot.customIconPath != null)
-                    _buildCustomHotspotIcon(hotspot)
-                  else
-                    _PulsingHotspotIcon(isPortal: isPortal),
+                  _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
                   const SizedBox(height: 4),
                   Container(
                     constraints: const BoxConstraints(maxWidth: 140),
@@ -1037,8 +1029,13 @@ class _SceneViewerState extends State<SceneViewer> {
         return;
       }
       await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => SceneViewer(scene: targetScene),
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 500),
+          reverseTransitionDuration: const Duration(milliseconds: 500),
+          pageBuilder: (_, _, _) => SceneViewer(scene: targetScene),
+          transitionsBuilder: (_, animation, _, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
         ),
       );
       return;
@@ -1072,16 +1069,51 @@ class _SceneViewerState extends State<SceneViewer> {
   }
 }
 
-class _PulsingHotspotIcon extends StatefulWidget {
-  const _PulsingHotspotIcon({required this.isPortal});
+class _HotspotMarker extends StatelessWidget {
+  const _HotspotMarker({required this.isPortal, required this.pulse});
 
   final bool isPortal;
+  final bool pulse;
 
   @override
-  State<_PulsingHotspotIcon> createState() => _PulsingHotspotIconState();
+  Widget build(BuildContext context) {
+    final icon = Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.amber.withValues(alpha: pulse ? 0.45 : 0.30),
+        border: Border.all(color: Colors.amber, width: 2),
+        boxShadow: pulse
+            ? [
+                BoxShadow(
+                  color: Colors.amber.withValues(alpha: 0.55),
+                  blurRadius: 10,
+                ),
+              ]
+            : null,
+      ),
+      child: Icon(
+        isPortal ? Icons.arrow_forward : Icons.menu_book,
+        size: 16,
+        color: Colors.black,
+      ),
+    );
+    if (!pulse) return icon;
+    return _Pulsing(child: icon);
+  }
 }
 
-class _PulsingHotspotIconState extends State<_PulsingHotspotIcon>
+class _Pulsing extends StatefulWidget {
+  const _Pulsing({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Pulsing> createState() => _PulsingState();
+}
+
+class _PulsingState extends State<_Pulsing>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _scale;
@@ -1107,29 +1139,7 @@ class _PulsingHotspotIconState extends State<_PulsingHotspotIcon>
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTransition(
-      scale: _scale,
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.amber.withValues(alpha: 0.45),
-          border: Border.all(color: Colors.amber, width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.amber.withValues(alpha: 0.55),
-              blurRadius: 10,
-            ),
-          ],
-        ),
-        child: Icon(
-          widget.isPortal ? Icons.arrow_forward : Icons.menu_book,
-          size: 16,
-          color: Colors.black,
-        ),
-      ),
-    );
+    return ScaleTransition(scale: _scale, child: widget.child);
   }
 }
 
