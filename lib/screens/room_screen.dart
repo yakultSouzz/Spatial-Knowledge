@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Protótipo: quarto de 3 x 3 m em primeira pessoa.
-/// Arrastar anda e vira; tocar de perto abre a memória do lugar.
-/// As memórias vivem só enquanto o app está aberto.
+/// Molde de ambiente em primeira pessoa, com medidas ajustáveis.
+/// Cada peça começa vazia, com uma cor. Tocar de perto abre a memória dela.
+/// Medidas e memórias vivem só enquanto o app está aberto.
 class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key});
 
@@ -12,11 +12,11 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-const double _half = 1.5;
-const double _height = 2.7;
 const double _eye = 1.5;
 const double _near = 0.05;
 const double _reach = 1.8;
+const double _margin = 0.25;
+const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
 
 class _V {
   const _V(this.x, this.y, this.z);
@@ -25,23 +25,37 @@ class _V {
   final double z;
 }
 
-/// Retângulo colorido em coordenadas locais (metros).
-class _Part {
-  const _Part(this.u, this.v, this.w, this.h, this.color);
-  final double u;
-  final double v;
-  final double w;
-  final double h;
-  final Color color;
+/// Medidas do ambiente, em metros.
+class _Dims {
+  const _Dims(this.width, this.length, this.height);
+  final double width;
+  final double length;
+  final double height;
+
+  String get label => '${_fmt(width)} × ${_fmt(length)} × ${_fmt(height)} m';
 }
 
-class _Surface {
-  const _Surface(this.name, this.origin, this.du, this.dv, this.parts);
+String _fmt(double v) => v == v.roundToDouble()
+    ? '${v.round()}'
+    : v.toStringAsFixed(1).replaceAll('.', ',');
+
+const Map<String, _Dims> _presets = {
+  'Quarto': _Dims(3, 3, 2.7),
+  'Garagem': _Dims(3, 6, 2.5),
+  'Salão': _Dims(10, 15, 4),
+};
+
+/// Peça plana do molde. [du] e [dv] são direções unitárias.
+class _Piece {
+  const _Piece(
+      this.name, this.color, this.origin, this.du, this.dv, this.w, this.h);
   final String name;
+  final Color color;
   final _V origin;
   final _V du;
   final _V dv;
-  final List<_Part> parts;
+  final double w;
+  final double h;
 
   _V at(double u, double v) => _V(
         origin.x + du.x * u + dv.x * v,
@@ -50,13 +64,25 @@ class _Surface {
       );
 }
 
-/// Objeto "em pé" que sempre fica de frente para quem olha.
-class _Thing {
-  const _Thing(this.name, this.x, this.z, this.parts);
-  final String name;
-  final double x;
-  final double z;
-  final List<_Part> parts; // u é medido a partir do centro
+/// A ordem importa: o toque em _tap usa os mesmos índices.
+List<_Piece> _buildPieces(_Dims d) {
+  final x = d.width / 2;
+  final z = d.length / 2;
+  const up = _V(0, 1, 0);
+  return [
+    _Piece('Parede da frente', const Color(0xFF9DB4A8), _V(-x, 0, -z),
+        const _V(1, 0, 0), up, d.width, d.height),
+    _Piece('Parede da direita', const Color(0xFFC4A08C), _V(x, 0, -z),
+        const _V(0, 0, 1), up, d.length, d.height),
+    _Piece('Parede de trás', const Color(0xFFA5A1BC), _V(x, 0, z),
+        const _V(-1, 0, 0), up, d.width, d.height),
+    _Piece('Parede da esquerda', const Color(0xFFCDBB8C), _V(-x, 0, z),
+        const _V(0, 0, -1), up, d.length, d.height),
+    _Piece('Chão', const Color(0xFF8F6A4C), _V(-x, 0, z), const _V(1, 0, 0),
+        const _V(0, 0, -1), d.width, d.length),
+    _Piece('Teto', const Color(0xFFD9D5CA), _V(-x, d.height, -z),
+        const _V(1, 0, 0), const _V(0, 0, 1), d.width, d.length),
+  ];
 }
 
 class _Camera {
@@ -66,100 +92,53 @@ class _Camera {
   final double yaw;
 }
 
+_Camera _startFor(_Dims d) => _Camera(0, d.length / 2 - _margin, 0);
+
 double _focal(Size s) =>
     math.max(0.88, (s.width / s.height) / math.tan(35 * math.pi / 180)) *
     s.height /
     2;
 
-const _wood = Color(0xFF4A3528);
-const _trim = Color(0xFFE9E2D3);
-
-List<_Surface> _buildSurfaces() {
-  const up = _V(0, 1, 0);
-  const base = _Part(0, 0, 3, 0.14, _trim);
-  return [
-    const _Surface('Parede do quadro', _V(-_half, 0, -_half), _V(1, 0, 0), up, [
-      _Part(0, 0, 3, _height, Color(0xFF7D9A8C)),
-      base,
-      _Part(0.95, 1.2, 1.1, 0.8, _wood),
-      _Part(1.02, 1.55, 0.96, 0.38, Color(0xFFF0C36A)),
-      _Part(1.02, 1.27, 0.96, 0.28, Color(0xFFC4603F)),
-    ]),
-    const _Surface('Parede da janela', _V(_half, 0, -_half), _V(0, 0, 1), up, [
-      _Part(0, 0, 3, _height, Color(0xFFB8876B)),
-      base,
-      _Part(0.9, 0.9, 1.2, 1.15, _trim),
-      _Part(0.96, 0.96, 0.51, 1.03, Color(0xFF8FC3E8)),
-      _Part(1.53, 0.96, 0.51, 1.03, Color(0xFF8FC3E8)),
-    ]),
-    const _Surface('Parede da porta', _V(_half, 0, _half), _V(-1, 0, 0), up, [
-      _Part(0, 0, 3, _height, Color(0xFF8A86A8)),
-      base,
-      _Part(1.05, 0, 0.9, 2.05, Color(0xFF5A3D2B)),
-      _Part(1.78, 1.0, 0.09, 0.09, Color(0xFFE0B04A)),
-    ]),
-    const _Surface('Parede da estante', _V(-_half, 0, _half), _V(0, 0, -1), up, [
-      _Part(0, 0, 3, _height, Color(0xFFC9B178)),
-      base,
-      _Part(0.55, 1.1, 1.9, 0.07, _wood),
-      _Part(0.55, 1.65, 1.9, 0.07, _wood),
-      _Part(0.7, 1.17, 0.13, 0.34, Color(0xFF8C3B3B)),
-      _Part(0.87, 1.17, 0.13, 0.28, Color(0xFF2F5D73)),
-      _Part(1.04, 1.17, 0.13, 0.36, Color(0xFF4D6B3C)),
-      _Part(1.5, 1.72, 0.13, 0.33, Color(0xFF2F5D73)),
-      _Part(1.67, 1.72, 0.13, 0.27, Color(0xFF8C3B3B)),
-    ]),
-    _Surface('Chão', const _V(-_half, 0, _half), const _V(1, 0, 0),
-        const _V(0, 0, -1), [
-      for (var i = 0; i < 8; i++)
-        _Part(i * 0.375, 0, 0.36, 3,
-            i.isEven ? const Color(0xFF996B46) : const Color(0xFF8A5F3D)),
-    ]),
-    const _Surface(
-        'Teto', _V(-_half, _height, -_half), _V(1, 0, 0), _V(0, 0, 1), [
-      _Part(0, 0, 3, 3, Color(0xFFD9D5CA)),
-      _Part(1.2, 1.2, 0.6, 0.6, Color(0xFFFFF6CF)),
-    ]),
-  ];
-}
-
-const List<_Thing> _things = [
-  _Thing('Planta', -1.0, -1.0, [
-    _Part(-0.18, 0, 0.36, 0.34, Color(0xFFA8532F)),
-    _Part(-0.03, 0.34, 0.06, 0.55, Color(0xFF3F7A45)),
-    _Part(-0.28, 0.55, 0.26, 0.2, Color(0xFF3F7A45)),
-    _Part(0.02, 0.68, 0.26, 0.2, Color(0xFF3F7A45)),
-    _Part(-0.12, 0.88, 0.24, 0.24, Color(0xFF4D8C53)),
-  ]),
-  _Thing('Mesa', 0.8, -0.7, [
-    _Part(-0.45, 0.56, 0.9, 0.09, Color(0xFF6B4328)),
-    _Part(-0.39, 0, 0.08, 0.56, Color(0xFF55351F)),
-    _Part(0.31, 0, 0.08, 0.56, Color(0xFF55351F)),
-    _Part(-0.08, 0.65, 0.16, 0.12, Color(0xFF2F5D73)),
-  ]),
-];
-
 class _RoomScreenState extends State<RoomScreen> {
   static final Map<String, List<String>> _memories = {};
+  static _Dims _saved = const _Dims(3, 3, 2.7);
 
-  final List<_Surface> _surfaces = _buildSurfaces();
-  _Camera _cam = const _Camera(0, 1.25, 0);
-  String _hint = 'Arraste para andar. Chegue perto e toque em algo.';
+  _Dims _dims = _saved;
+  late List<_Piece> _pieces = _buildPieces(_dims);
+  late _Camera _cam = _startFor(_dims);
+  String _hint = _idle;
 
   void _move(double forward, double side, [double turn = 0]) {
     setState(() {
+      _hint = _idle;
       final yaw = _cam.yaw + turn;
       final s = math.sin(yaw);
       final c = math.cos(yaw);
+      final limX = _dims.width / 2 - _margin;
+      final limZ = _dims.length / 2 - _margin;
       _cam = _Camera(
-        (_cam.x + s * forward + c * side).clamp(-1.25, 1.25),
-        (_cam.z - c * forward + s * side).clamp(-1.25, 1.25),
+        (_cam.x + s * forward + c * side).clamp(-limX, limX),
+        (_cam.z - c * forward + s * side).clamp(-limZ, limZ),
         yaw,
       );
     });
   }
 
-  /// Raio do toque: nome do objeto ou superfície mais próxima.
+  Future<void> _editDims() async {
+    final result = await showDialog<_Dims>(
+      context: context,
+      builder: (_) => _DimsDialog(initial: _dims),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _dims = _saved = result;
+      _pieces = _buildPieces(result);
+      _cam = _startFor(result);
+      _hint = _idle;
+    });
+  }
+
+  /// Raio do toque: peça mais próxima.
   void _tap(Offset p, Size size) {
     final f = _focal(size);
     final a = (p.dx - size.width / 2) / f;
@@ -168,55 +147,35 @@ class _RoomScreenState extends State<RoomScreen> {
     final c = math.cos(_cam.yaw);
     final dx = c * a + s;
     final dz = s * a - c;
+    final x = _dims.width / 2;
+    final z = _dims.length / 2;
 
     var best = double.infinity;
-    String? name;
-    void plane(double d, double origin, double pos, String n) {
+    int? index;
+    void plane(double d, double origin, double pos, int i) {
       if (d == 0) return;
       final t = (pos - origin) / d;
       if (t > 0 && t < best) {
         best = t;
-        name = n;
+        index = i;
       }
     }
 
-    // mesma ordem de _buildSurfaces
-    plane(dz, _cam.z, -_half, _surfaces[0].name);
-    plane(dx, _cam.x, _half, _surfaces[1].name);
-    plane(dz, _cam.z, _half, _surfaces[2].name);
-    plane(dx, _cam.x, -_half, _surfaces[3].name);
-    plane(dy, _eye, 0, _surfaces[4].name);
-    plane(dy, _eye, _height, _surfaces[5].name);
+    plane(dz, _cam.z, -z, 0);
+    plane(dx, _cam.x, x, 1);
+    plane(dz, _cam.z, z, 2);
+    plane(dx, _cam.x, -x, 3);
+    plane(dy, _eye, 0, 4);
+    plane(dy, _eye, _dims.height, 5);
 
-    for (final o in _things) {
-      var nx = _cam.x - o.x;
-      var nz = _cam.z - o.z;
-      final n = math.sqrt(nx * nx + nz * nz);
-      if (n == 0) continue;
-      nx /= n;
-      nz /= n;
-      final den = dx * nx + dz * nz;
-      if (den == 0) continue;
-      final t = ((o.x - _cam.x) * nx + (o.z - _cam.z) * nz) / den;
-      if (t <= 0 || t >= best) continue;
-      final u =
-          (_cam.x + dx * t - o.x) * nz - (_cam.z + dz * t - o.z) * nx;
-      final v = _eye + dy * t;
-      final hit = o.parts.any(
-          (r) => u >= r.u && u <= r.u + r.w && v >= r.v && v <= r.v + r.h);
-      if (hit) {
-        best = t;
-        name = o.name;
-      }
-    }
-
-    final target = name;
-    if (target == null) return;
+    final hit = index;
+    if (hit == null) return;
+    final name = _pieces[hit].name;
     if (best * math.sqrt(dx * dx + dz * dz) > _reach) {
-      setState(() => _hint = 'Chegue mais perto: ${target.toLowerCase()}.');
+      setState(() => _hint = 'Chegue mais perto: ${name.toLowerCase()}.');
       return;
     }
-    _openMemory(target);
+    _openMemory(name);
   }
 
   Future<void> _openMemory(String name) async {
@@ -242,7 +201,7 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Quarto (protótipo)')),
+      appBar: AppBar(title: const Text('Molde (protótipo)')),
       body: SafeArea(
         child: Column(
           children: [
@@ -264,7 +223,7 @@ class _RoomScreenState extends State<RoomScreen> {
                     child: ClipRect(
                       child: CustomPaint(
                         size: size,
-                        painter: _RoomPainter(_surfaces, _cam),
+                        painter: _RoomPainter(_pieces, _cam),
                       ),
                     ),
                   );
@@ -277,6 +236,10 @@ class _RoomScreenState extends State<RoomScreen> {
                 TextButton(
                   onPressed: () => _move(0, -0.25),
                   child: const Text('◀ Passo'),
+                ),
+                TextButton(
+                  onPressed: _editDims,
+                  child: Text(_dims.label),
                 ),
                 TextButton(
                   onPressed: () => _move(0, 0.25),
@@ -351,10 +314,86 @@ class _MemoryDialogState extends State<_MemoryDialog> {
   }
 }
 
-class _RoomPainter extends CustomPainter {
-  _RoomPainter(this.surfaces, this.cam);
+class _DimsDialog extends StatefulWidget {
+  const _DimsDialog({required this.initial});
 
-  final List<_Surface> surfaces;
+  final _Dims initial;
+
+  @override
+  State<_DimsDialog> createState() => _DimsDialogState();
+}
+
+class _DimsDialogState extends State<_DimsDialog> {
+  late _Dims _value = widget.initial;
+
+  Widget _slider(String label, double value, double min, double max,
+      double step, ValueChanged<double> onChanged) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label: ${_fmt(value)} m'),
+        Slider(
+          value: value,
+          min: min,
+          max: max,
+          divisions: ((max - min) / step).round(),
+          onChanged: (v) => onChanged((v * 10).round() / 10),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Medidas'),
+      scrollable: true,
+      content: SizedBox(
+        width: 300,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final e in _presets.entries)
+                  ActionChip(
+                    label: Text(e.key),
+                    onPressed: () => setState(() => _value = e.value),
+                  ),
+              ],
+            ),
+            _slider('Largura', _value.width, 2, 20, 0.5, (v) {
+              setState(
+                  () => _value = _Dims(v, _value.length, _value.height));
+            }),
+            _slider('Comprimento', _value.length, 2, 20, 0.5, (v) {
+              setState(() => _value = _Dims(_value.width, v, _value.height));
+            }),
+            _slider('Altura', _value.height, 2, 6, 0.1, (v) {
+              setState(() => _value = _Dims(_value.width, _value.length, v));
+            }),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _value),
+          child: const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RoomPainter extends CustomPainter {
+  _RoomPainter(this.pieces, this.cam);
+
+  final List<_Piece> pieces;
   final _Camera cam;
 
   /// Mundo -> câmera (x: direita, y: cima, z: frente).
@@ -366,70 +405,77 @@ class _RoomPainter extends CustomPainter {
     return _V(dx * c + dz * s, p.y - _eye, dx * s - dz * c);
   }
 
-  void _polygon(Canvas canvas, Size size, List<_V> world, Color color) {
+  /// Ponto onde o segmento cruza o plano de corte.
+  _V _cut(_V a, _V b) {
+    final t = (_near - a.z) / (b.z - a.z);
+    return _V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, _near);
+  }
+
+  Offset _project(_V p, Size size, double f) =>
+      Offset(size.width / 2 + p.x / p.z * f, size.height / 2 - p.y / p.z * f);
+
+  void _fill(Canvas canvas, Size size, double f, List<_V> world, Paint paint) {
     final pts = world.map(_view).toList();
-    // Corta o que está atrás de quem olha.
     final clipped = <_V>[];
     for (var i = 0; i < pts.length; i++) {
       final a = pts[i];
       final b = pts[(i + 1) % pts.length];
-      final aIn = a.z >= _near;
-      final bIn = b.z >= _near;
-      if (aIn) clipped.add(a);
-      if (aIn != bIn) {
-        final t = (_near - a.z) / (b.z - a.z);
-        clipped.add(
-            _V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, _near));
-      }
+      if (a.z >= _near) clipped.add(a);
+      if ((a.z >= _near) != (b.z >= _near)) clipped.add(_cut(a, b));
     }
     if (clipped.length < 3) return;
-    final f = _focal(size);
-    final path = Path()
-      ..addPolygon([
-        for (final p in clipped)
-          Offset(size.width / 2 + p.x / p.z * f,
-              size.height / 2 - p.y / p.z * f),
-      ], true);
-    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawPath(
+      Path()
+        ..addPolygon([for (final p in clipped) _project(p, size, f)], true),
+      paint,
+    );
+  }
+
+  void _line(
+      Canvas canvas, Size size, double f, _V from, _V to, Paint paint) {
+    var a = _view(from);
+    var b = _view(to);
+    if (a.z < _near && b.z < _near) return;
+    if (a.z < _near) a = _cut(a, b);
+    if (b.z < _near) b = _cut(b, a);
+    canvas.drawLine(_project(a, size, f), _project(b, size, f), paint);
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    for (final s in surfaces) {
-      for (final r in s.parts) {
-        _polygon(canvas, size, [
-          s.at(r.u, r.v),
-          s.at(r.u + r.w, r.v),
-          s.at(r.u + r.w, r.v + r.h),
-          s.at(r.u, r.v + r.h),
-        ], r.color);
+    final f = _focal(size);
+    for (final p in pieces) {
+      _fill(
+        canvas,
+        size,
+        f,
+        [p.at(0, 0), p.at(p.w, 0), p.at(p.w, p.h), p.at(0, p.h)],
+        Paint()..color = p.color,
+      );
+      // Malha de 1 m, como numa planta, para dar noção de escala.
+      final grid = Paint()
+        ..color = Color.lerp(p.color, Colors.black, 0.18)!
+        ..strokeWidth = 1;
+      final edge = Paint()
+        ..color = Color.lerp(p.color, Colors.black, 0.4)!
+        ..strokeWidth = 2;
+      for (var u = 1; u < p.w; u++) {
+        _line(canvas, size, f, p.at(u.toDouble(), 0),
+            p.at(u.toDouble(), p.h), grid);
       }
-    }
-    // Objetos: do mais longe para o mais perto.
-    double dist(_Thing o) =>
-        (o.x - cam.x) * (o.x - cam.x) + (o.z - cam.z) * (o.z - cam.z);
-    final ordered = [..._things]..sort((a, b) => dist(b).compareTo(dist(a)));
-    for (final o in ordered) {
-      final nx = cam.x - o.x;
-      final nz = cam.z - o.z;
-      final n = math.sqrt(nx * nx + nz * nz);
-      if (n == 0) continue;
-      final rx = nz / n;
-      final rz = -nx / n;
-      _V at(double u, double v) => _V(o.x + rx * u, v, o.z + rz * u);
-      for (final r in o.parts) {
-        _polygon(canvas, size, [
-          at(r.u, r.v),
-          at(r.u + r.w, r.v),
-          at(r.u + r.w, r.v + r.h),
-          at(r.u, r.v + r.h),
-        ], r.color);
+      for (var v = 1; v < p.h; v++) {
+        _line(canvas, size, f, p.at(0, v.toDouble()),
+            p.at(p.w, v.toDouble()), grid);
       }
+      _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
+      _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
+      _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
+      _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
     }
   }
 
   @override
   bool shouldRepaint(covariant _RoomPainter oldDelegate) =>
-      oldDelegate.cam != cam;
+      oldDelegate.cam != cam || oldDelegate.pieces != pieces;
 }

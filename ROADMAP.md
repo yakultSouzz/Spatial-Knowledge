@@ -12,7 +12,7 @@
 ## Fase 2B: Molde de ambiente (Próximo)
 - [ ] Melhorar o molde em que se anda
 - [ ] Peças como quadros vazios: chão, parede, teto, coluna e outras
-- [ ] Medidas e formato configuráveis
+- [~] Medidas e formato configuráveis (medidas feitas, formato não)
 - [ ] Imagem por peça
 - [ ] Recorte de qualquer imagem
 - [ ] Salvar ambientes e memórias

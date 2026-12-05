@@ -31,4 +31,5 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 ## Perguntas em aberto
 - Como o usuário escolhe medidas e formato do ambiente?
 - Como montar ambientes abertos (salar) com o mesmo molde das salas fechadas?
+- Como colocar colunas e divisórias: andando e tocando no chão, ou pela planta vista de cima?
 - Colunas e outras peças com volume: quais entram primeiro?

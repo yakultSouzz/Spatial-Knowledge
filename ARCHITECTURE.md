@@ -63,11 +63,11 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 
 `lib/screens/room_screen.dart`:
 - Desenho em `CustomPaint`/Canvas (sem modelo 3D).
-- Quarto 3 x 3 m (`_half = 1.5`), altura 2.7 m, olho a 1.5 m.
-- Superfícies (`_Surface`) compostas por retângulos coloridos (`_Part`) em coordenadas locais.
-- Objetos (`_Thing`) ficam de frente para a câmera (billboard simples).
+- Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores e memórias só em memória do app.
+- Seis peças planas (`_Piece`) com cor própria e malha de 1 m para escala: frente, direita, trás, esquerda, chão e teto.
+- Sem objetos de exemplo; o molde começa vazio.
 - Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral.
-- Toque usa raio/projeção para identificar superfície/objeto; distância máxima `_reach = 1.8` m.
+- Toque usa raio/projeção para identificar a peça; distância máxima `_reach = 1.8` m.
 - Memórias ficam apenas em memória do app (`static Map<String, List<String>>`), não no banco.
 
 ## Overlay de perspectiva
