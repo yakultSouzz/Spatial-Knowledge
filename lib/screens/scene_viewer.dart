@@ -13,6 +13,7 @@ import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/services/file_service.dart';
+import 'package:ske/widgets/perspective_guides_overlay.dart';
 
 class SceneViewer extends StatefulWidget {
   const SceneViewer({super.key, required this.scene});
@@ -29,6 +30,7 @@ class _SceneViewerState extends State<SceneViewer> {
   bool isCreatingMode = false;
   bool isBuilderMode = false;
   bool _isParallaxEnabled = true;
+  int _guidesMode = 0;
   double _tiltX = 0.0;
   double _tiltY = 0.0;
   StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
@@ -100,6 +102,12 @@ class _SceneViewerState extends State<SceneViewer> {
     }
   }
 
+  void _cycleGuidesMode() {
+    setState(() {
+      _guidesMode = (_guidesMode + 1) % 4;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -131,6 +139,22 @@ class _SceneViewerState extends State<SceneViewer> {
                 : 'Modo Construtor',
             onPressed: _toggleBuilderMode,
           ),
+          if (isBuilderMode)
+            IconButton(
+              key: const Key('perspective_guides_button'),
+              icon: Icon(
+                Icons.grid_4x4,
+                color: _guidesMode > 0 ? Colors.amber : null,
+              ),
+              tooltip: _guidesMode == 0
+                  ? 'Guias: desligado (toque para 1 ponto)'
+                  : _guidesMode == 1
+                      ? 'Guias: 1 ponto (toque para 2)'
+                      : _guidesMode == 2
+                          ? 'Guias: 2 pontos (toque para 3)'
+                          : 'Guias: 3 pontos (toque para desligar)',
+              onPressed: _cycleGuidesMode,
+            ),
           IconButton(
             key: const Key('edit_scene_button'),
             icon: const Icon(Icons.edit),
@@ -186,6 +210,11 @@ class _SceneViewerState extends State<SceneViewer> {
                           offset: _parallaxOffset,
                           child: _buildSceneImage(sceneData.scene.imagePath),
                         ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: PerspectiveGuidesOverlay(
+                        mode: isBuilderMode ? _guidesMode : 0,
                       ),
                     ),
                     ...sceneData.hotspots.map(

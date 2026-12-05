@@ -704,4 +704,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('import_backup_button')), findsOneWidget);
   });
+
+  testWidgets('guias de perspectiva aparecem ao entrar no Modo Construtor',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: SceneViewer(scene: salarScene)),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const Key('perspective_guides_button')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(
+      find.byKey(const Key('perspective_guides_button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('vp_0')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('perspective_guides_button')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('vp_0')), findsOneWidget);
+  });
 }
