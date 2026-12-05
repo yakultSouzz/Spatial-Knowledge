@@ -1,13 +1,90 @@
 # ARCHITECTURE
 
-## Modelo de Dados (SQLite)
-O banco de dados será local e conterá as seguintes tabelas principais:
-1. scenes: id, name, image_path, created_at.
-2. hotspots: id, scene_id, x_coord, y_coord, type, label.
-3. memories: id, title, content_markdown, created_at, updated_at.
-4. associations: hotspot_id, memory_id, relation_type.
+## Modelo de dados (SQLite)
+
+Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
+
+1. `scenes`
+- `id` INTEGER PK AUTOINCREMENT
+- `name` TEXT NOT NULL
+- `image_path` TEXT NOT NULL
+- `created_at` TEXT NOT NULL
+- `is360` INTEGER DEFAULT 0 (legado preservado; não usado no fluxo atual)
+
+2. `hotspots`
+- `id` INTEGER PK AUTOINCREMENT
+- `scene_id` INTEGER NOT NULL FK → `scenes(id)` ON DELETE CASCADE
+- `x_coord` REAL NOT NULL
+- `y_coord` REAL NOT NULL
+- `type` TEXT NOT NULL
+- `label` TEXT NOT NULL
+- `targetSceneId` INTEGER (portal para outra cena)
+- `customIconPath` TEXT
+- `scale` REAL DEFAULT 1.0
+- `rotation` REAL DEFAULT 0.0
+- `zIndex` INTEGER DEFAULT 0
+
+3. `memories`
+- `id` INTEGER PK AUTOINCREMENT
+- `title` TEXT NOT NULL
+- `content_markdown` TEXT NOT NULL (conteúdo do editor; no fluxo atual armazena JSON do Quill Delta)
+- `created_at` TEXT NOT NULL
+- `updated_at` TEXT NOT NULL
+
+4. `associations`
+- `hotspot_id` INTEGER NOT NULL FK → `hotspots(id)` ON DELETE CASCADE
+- `memory_id` INTEGER NOT NULL FK → `memories(id)` ON DELETE CASCADE
+- `relation_type` TEXT NOT NULL
+- PK composta (`hotspot_id`, `memory_id`)
 
 ## Stack
-- UI: Flutter (Material 3).
-- Editor de Texto: Flutter Quill ou AppFlowy Editor (para suportar Markdown e Imagens).
-- Banco: SQLite via pacote sqflite ou drift.
+
+- Flutter/Dart (`sdk: ^3.14.0`)
+- UI: Flutter Material (`material_ui`)
+- Banco local: `sqflite` (+ `sqflite_common_ffi` em testes/dev)
+- Editor rich text: `flutter_quill`, `flutter_quill_extensions`
+- Mídia/arquivos: `image_picker`, `file_picker`, `path_provider`, `path`, `share_plus`
+- Sensores: `sensors_plus` (parallax)
+- Utilitário: `provider` está no `pubspec.yaml` (uso efetivo no app: a confirmar)
+
+## Telas e serviços principais
+
+- `lib/main.dart`: inicialização e entrada do app.
+- `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup, entrada para o protótipo de quarto.
+- `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); parallax por giroscópio; overlay de guias.
+- `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
+- `lib/screens/universe_map_screen.dart`: mapa do universo (graph view).
+- `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
+- `lib/database/database_helper.dart`: CRUD, seed, exportação JSON, `replaceAllData`.
+- `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
+- `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
+
+## Quarto (protótipo)
+
+`lib/screens/room_screen.dart`:
+- Desenho em `CustomPaint`/Canvas (sem modelo 3D).
+- Quarto 3 x 3 m (`_half = 1.5`), altura 2.7 m, olho a 1.5 m.
+- Superfícies (`_Surface`) compostas por retângulos coloridos (`_Part`) em coordenadas locais.
+- Objetos (`_Thing`) ficam de frente para a câmera (billboard simples).
+- Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral.
+- Toque usa raio/projeção para identificar superfície/objeto; distância máxima `_reach = 1.8` m.
+- Memórias ficam apenas em memória do app (`static Map<String, List<String>>`), não no banco.
+
+## Overlay de perspectiva
+
+`lib/widgets/perspective_guides_overlay.dart`:
+- Modos 0/1/2/3 pontos.
+- VPs arrastáveis em memória (não persistem).
+- Desenho por `CustomPainter`; integrado ao Modo Construtor no `SceneViewer`.
+
+## Proposta, ainda não implementada
+
+- Ambiente = medidas + peças; cada peça com tipo, posição, cor padrão, imagem opcional e memória opcional.
+- Peças como quadros vazios (chão/parede/teto/coluna etc.), configuráveis por formato e medida.
+- Aplicação de imagem por peça e recorte de imagens arbitrárias.
+- Persistência do quarto/ambiente e de suas memórias no banco.
+- Portas/transições entre ambientes e remoção do parallax por giroscópio.
+
+## Notas anteriores
+
+- Versão anterior deste documento descrevia apenas o modelo planejado inicial (4 tabelas sem colunas novas) e stack resumida; o conteúdo acima reflete o estado real observado no código em 532e758/85cdebc.

@@ -1,12 +1,17 @@
 # Spatial Knowledge Explorer (SKE)
 
-Um sistema universal de exploração cognitiva espacial. 
-O SKE permite organizar e recuperar conhecimento através da navegação em ambientes visuais estáticos (cenas), substituindo a organização tradicional de arquivos.
+Sistema de exploração cognitiva espacial (método de loci): organizar e recuperar conhecimento andando por ambientes visuais.
 
-## Status do Projeto
-Em fase de concepção e preparação de ambiente.
+## Status
+App Android funcional. Ciclo 02 em andamento, com protótipo de quarto em primeira pessoa.
 
-## Stack Tecnológica (Aprovada)
-- Framework: Flutter (Dart)
-- Banco de Dados: SQLite
-- Armazenamento de Mídia: Local
+## Direção
+Um molde de ambiente em que se anda e que pode ser construído e vestido com imagens. Ver docs/IDEIAS.md.
+
+## Stack
+- Flutter (Dart)
+- SQLite (sqflite)
+- Mídia em armazenamento local
+
+## Documentos
+PROJECT_VISION, ROADMAP, ARCHITECTURE, PROJECT_STATUS, HANDOFF, SECURITY e docs/IDEIAS.md.

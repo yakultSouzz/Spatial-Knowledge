@@ -29,19 +29,22 @@
 - Portais entre cenas via `targetSceneId`
 - CI/CD via GitHub Actions (release APK)
 
-## Próximo Ciclo
-- Iniciar Ciclo 02: Importação de Backup, refinamento do Modo Construtor, internacionalização/temas e planejamento do Zoom Fractal.
-
 ## Ciclo 02 — Em andamento
-- **Fase 2 do Roadmap: Em andamento**
-- [x] Auditoria inicial (commit da1d6dd)
-- [x] Saneamento do ROADMAP (360° removido, Import e Moldes promovidos)
-- [x] Dump de arquivos críticos
-- [x] Plano de arquitetura do ImportService
-- [x] Dependência file_picker adicionada
-- [x] ImportService implementado (parse + preview + execute)
-- [x] replaceAllData no DatabaseHelper
-- [x] UI de importação (botão + dialog de preview)
-- [x] 28 testes verdes (17 antigos + 10 import + 1 UI)
-- [x] CI verde em 98cc3c6 (fix compileSdk 36 app + subprojetos)
-- [ ] Moldes Geométricos de Perspectiva (em andamento)
+- [x] Importação de backup
+- [x] Moldes de perspectiva v1 (f2ca6c6) e v1.1 (532e758)
+- [x] Protótipo de quarto em primeira pessoa (85cdebc), testado no aparelho, CI verde
+- [ ] Molde de ambiente (próximo)
+
+## Observações do teste do quarto
+- Andar, virar e guardar memória funcionaram.
+- Aviso "Chegue mais perto" continua na tela ao andar.
+- Frestas escuras entre as tábuas do chão.
+- Título da lista cortado pelo ícone temporário.
+- Memórias do quarto não são salvas.
+
+## Testes
+35, executados em partes no Termux (a suíte completa pode travar no carregamento).
+
+## Notas anteriores
+- Próximo Ciclo (antes desta atualização): iniciar Ciclo 02 com Importação de Backup, refinamento do Modo Construtor, internacionalização/temas e planejamento do Zoom Fractal.
+- Ciclo 02 (detalhe anterior): auditoria/saneamento/dumps/plano/file_picker/ImportService/replaceAllData/UI import/28 testes verdes/CI verde em 98cc3c6; Moldes Geométricos marcados como em andamento antes da entrega v1/v1.1 e do protótipo de quarto.

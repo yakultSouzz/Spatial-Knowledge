@@ -44,3 +44,9 @@ Sistema Universal de Exploração Cognitiva Espacial.
 1. Ler este arquivo e o PROJECT_STATUS.md.
 2. Solicitar ao OpenCode um report de estado do repositório.
 3. Iniciar o Ciclo 02 pela implementação da Importação de Backup.
+
+## Ciclo 02 — estado para retomada
+- Ler docs/IDEIAS.md, PROJECT_STATUS.md e ROADMAP.md.
+- Direção atual: molde de ambiente navegável em primeira pessoa.
+- Mudança em relação ao Ciclo 01: além do point-and-click, há deslocamento livre no quarto.
+- Importação de backup já entregue (o item em "Próximos Passos" do Ciclo 01 está concluído).
