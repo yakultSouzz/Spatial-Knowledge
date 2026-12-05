@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/file_service.dart';
@@ -392,6 +393,14 @@ class _SceneListScreenState extends State<SceneListScreen> {
             icon: const Icon(Icons.file_download),
             tooltip: 'Importar backup',
             onPressed: _confirmImportBackup,
+          ),
+          IconButton(
+            icon: const Icon(Icons.meeting_room),
+            tooltip: 'Quarto (protótipo)',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const RoomScreen()),
+            ),
           ),
         ],
       ),
