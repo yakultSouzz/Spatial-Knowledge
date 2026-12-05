@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Overlay de guias de perspectiva para o Modo Construtor.
@@ -162,18 +164,24 @@ class _PerspectivePainter extends CustomPainter {
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
 
-    // Radiais para as bordas
+    // Radiais: da parede de fundo até as bordas. A parede é a tela reduzida
+    // em torno do VP, então cada raio a cruza exatamente em backD.
+    const backD = 0.20;
     const nRadials = 8;
     for (var i = 0; i <= nRadials; i++) {
       final t = i / nRadials;
-      canvas.drawLine(vp, Offset(size.width * t, 0), thin);
-      canvas.drawLine(vp, Offset(size.width * t, size.height), thin);
-      canvas.drawLine(vp, Offset(0, size.height * t), thin);
-      canvas.drawLine(vp, Offset(size.width, size.height * t), thin);
+      for (final end in [
+        Offset(size.width * t, 0),
+        Offset(size.width * t, size.height),
+        Offset(0, size.height * t),
+        Offset(size.width, size.height * t),
+      ]) {
+        canvas.drawLine(Offset.lerp(vp, end, backD)!, end, thin);
+      }
     }
 
-    // Progressão de profundidade (piso, teto, paredes)
-    const depths = [0.20, 0.40, 0.60, 0.78, 0.92];
+    // Profundidade em passos iguais (d = 1/z): espaços diminuem ao fundo.
+    const depths = [0.25, 0.333, 0.50];
     for (final d in depths) {
       canvas.drawRect(
         Rect.fromLTRB(
@@ -187,7 +195,6 @@ class _PerspectivePainter extends CustomPainter {
     }
 
     // Contorno da parede de fundo (destacada)
-    const backD = 0.20;
     final back = Rect.fromLTRB(
       vp.dx - vp.dx * backD,
       vp.dy - vp.dy * backD,
@@ -206,7 +213,7 @@ class _PerspectivePainter extends CustomPainter {
       ..color = color.withValues(alpha: 0.30)
       ..strokeWidth = 1.0;
     final secondary = Paint()
-      ..color = secondaryColor.withValues(alpha: 0.30)
+      ..color = secondaryColor.withValues(alpha: 0.45)
       ..strokeWidth = 1.0;
     final horizon = Paint()
       ..color = color.withValues(alpha: 0.65)
@@ -215,23 +222,25 @@ class _PerspectivePainter extends CustomPainter {
     final horizonY = (leftVp.dy + rightVp.dy) / 2;
     canvas.drawLine(Offset(0, horizonY), Offset(size.width, horizonY), horizon);
 
-    // Radiais dos dois VPs para as duas bordas laterais
-    const nRadials = 6;
-    for (var i = 0; i <= nRadials; i++) {
-      final y = size.height * i / nRadials;
-      for (final x in [0.0, size.width]) {
-        canvas.drawLine(leftVp, Offset(x, y), primary);
-        canvas.drawLine(rightVp, Offset(x, y), secondary);
-      }
-    }
+    // Raios em ângulos iguais a partir de cada VP
+    _drawFan(canvas, size, leftVp, primary);
+    _drawFan(canvas, size, rightVp, secondary);
 
-    // Fachadas verticais
-    const depths = [0.20, 0.40, 0.60, 0.78, 0.92];
-    for (final d in depths) {
-      final xL = size.width * 0.5 - size.width * 0.5 * d;
-      canvas.drawLine(Offset(xL, 0), Offset(xL, size.height), primary);
-      final xR = size.width * 0.5 + size.width * 0.5 * d;
-      canvas.drawLine(Offset(xR, 0), Offset(xR, size.height), secondary);
+    // Verticais: poucas e com espaçamento uniforme
+    final vertLeft = Paint()
+      ..color = color.withValues(alpha: 0.20)
+      ..strokeWidth = 1.0;
+    final vertRight = Paint()
+      ..color = secondaryColor.withValues(alpha: 0.30)
+      ..strokeWidth = 1.0;
+    const nVerticals = 6;
+    for (var i = 1; i < nVerticals; i++) {
+      final x = size.width * i / nVerticals;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        i <= nVerticals / 2 ? vertLeft : vertRight,
+      );
     }
   }
 
@@ -245,7 +254,7 @@ class _PerspectivePainter extends CustomPainter {
       ..color = color.withValues(alpha: 0.30)
       ..strokeWidth = 1.0;
     final secondary = Paint()
-      ..color = secondaryColor.withValues(alpha: 0.30)
+      ..color = secondaryColor.withValues(alpha: 0.45)
       ..strokeWidth = 1.0;
     final vert = Paint()
       ..color = color.withValues(alpha: 0.25)
@@ -257,15 +266,9 @@ class _PerspectivePainter extends CustomPainter {
     final horizonY = (leftVp.dy + rightVp.dy) / 2;
     canvas.drawLine(Offset(0, horizonY), Offset(size.width, horizonY), horizon);
 
-    // Radiais dos dois VPs do horizonte
-    const nRadials = 6;
-    for (var i = 0; i <= nRadials; i++) {
-      final y = size.height * i / nRadials;
-      for (final x in [0.0, size.width]) {
-        canvas.drawLine(leftVp, Offset(x, y), primary);
-        canvas.drawLine(rightVp, Offset(x, y), secondary);
-      }
-    }
+    // Raios em ângulos iguais a partir de cada VP do horizonte
+    _drawFan(canvas, size, leftVp, primary);
+    _drawFan(canvas, size, rightVp, secondary);
 
     // Verticais convergindo para o terceiro VP
     const nVerticals = 8;
@@ -274,6 +277,20 @@ class _PerspectivePainter extends CustomPainter {
       final x = size.width * t;
       canvas.drawLine(Offset(x, 0), vertVp, vert);
     }
+  }
+
+  /// Linhas através do VP a cada 15°, recortadas na área da cena.
+  /// O ângulo 0 é omitido porque coincide com o horizonte.
+  void _drawFan(Canvas canvas, Size size, Offset vp, Paint paint) {
+    final reach = size.width + size.height;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (var deg = 15; deg < 180; deg += 15) {
+      final angle = deg * math.pi / 180;
+      final dir = Offset(math.cos(angle), math.sin(angle)) * reach;
+      canvas.drawLine(vp - dir, vp + dir, paint);
+    }
+    canvas.restore();
   }
 
   @override
