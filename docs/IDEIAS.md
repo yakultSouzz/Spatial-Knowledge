@@ -22,6 +22,7 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 - Zoom fractal e contexto aninhado.
 - Distorção de recortes (warping).
 - Presets de céu/ar e água/superfície; perspectiva submarina.
+- Colunas são colocadas pela planta vista de cima (implementado no protótipo).
 
 ## Sugestões ainda não decididas
 - Trajeto ordenado (loci) e modo de recordação.
@@ -31,5 +32,4 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 ## Perguntas em aberto
 - Como o usuário escolhe medidas e formato do ambiente?
 - Como montar ambientes abertos (salar) com o mesmo molde das salas fechadas?
-- Como colocar colunas e divisórias: andando e tocando no chão, ou pela planta vista de cima?
-- Colunas e outras peças com volume: quais entram primeiro?
+- Colunas e outras peças com volume: quais entram primeiro? (coluna já entra pela planta)

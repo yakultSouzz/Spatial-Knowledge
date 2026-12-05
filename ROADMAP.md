@@ -13,6 +13,8 @@
 - [ ] Melhorar o molde em que se anda
 - [ ] Peças como quadros vazios: chão, parede, teto, coluna e outras
 - [~] Medidas e formato configuráveis (medidas feitas, formato não)
+- [x] Colunas pela planta
+- [ ] Divisórias
 - [ ] Imagem por peça
 - [ ] Recorte de qualquer imagem
 - [ ] Salvar ambientes e memórias

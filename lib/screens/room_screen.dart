@@ -8,6 +8,9 @@ import 'package:material_ui/material_ui.dart';
 class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key});
 
+  /// Limpa o que fica guardado enquanto o app está aberto (usado nos testes).
+  static void resetSession() => _RoomScreenState.reset();
+
   @override
   State<RoomScreen> createState() => _RoomScreenState();
 }
@@ -15,7 +18,9 @@ class RoomScreen extends StatefulWidget {
 const double _eye = 1.5;
 const double _near = 0.05;
 const double _reach = 1.8;
-const double _margin = 0.25;
+const double _margin = 0.4;
+const double _colHalf = 0.2;
+const double _colGap = 0.2;
 const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
 
 class _V {
@@ -85,6 +90,21 @@ List<_Piece> _buildPieces(_Dims d) {
   ];
 }
 
+/// Coluna quadrada de 40 cm, do chão ao teto.
+class _Column {
+  const _Column(this.id, this.x, this.z);
+  final int id;
+  final double x;
+  final double z;
+
+  String get name => 'Coluna $id';
+
+  /// Verdadeiro se quem anda não pode ficar neste ponto.
+  bool blocks(double px, double pz) =>
+      (px - x).abs() < _colHalf + _colGap &&
+      (pz - z).abs() < _colHalf + _colGap;
+}
+
 class _Camera {
   const _Camera(this.x, this.z, this.yaw);
   final double x;
@@ -102,11 +122,26 @@ double _focal(Size s) =>
 class _RoomScreenState extends State<RoomScreen> {
   static final Map<String, List<String>> _memories = {};
   static _Dims _saved = const _Dims(3, 3, 2.7);
+  static List<_Column> _savedColumns = const [];
+  static int _nextId = 1;
+
+  static void reset() {
+    _memories.clear();
+    _saved = const _Dims(3, 3, 2.7);
+    _savedColumns = const [];
+    _nextId = 1;
+  }
 
   _Dims _dims = _saved;
   late List<_Piece> _pieces = _buildPieces(_dims);
-  late _Camera _cam = _startFor(_dims);
+  late _Camera _cam = _freeStart(_dims);
   String _hint = _idle;
+  List<_Column> _columns = _savedColumns;
+  bool _plan = false;
+  int? _selected;
+  int? _dragging;
+
+  bool _blocked(double x, double z) => _columns.any((c) => c.blocks(x, z));
 
   void _move(double forward, double side, [double turn = 0]) {
     setState(() {
@@ -116,11 +151,20 @@ class _RoomScreenState extends State<RoomScreen> {
       final c = math.cos(yaw);
       final limX = _dims.width / 2 - _margin;
       final limZ = _dims.length / 2 - _margin;
-      _cam = _Camera(
-        (_cam.x + s * forward + c * side).clamp(-limX, limX),
-        (_cam.z - c * forward + s * side).clamp(-limZ, limZ),
-        yaw,
-      );
+      var nx = (_cam.x + s * forward + c * side).clamp(-limX, limX);
+      var nz = (_cam.z - c * forward + s * side).clamp(-limZ, limZ);
+      // Contra uma coluna, tenta deslizar por um dos eixos.
+      if (_blocked(nx, nz)) {
+        if (!_blocked(nx, _cam.z)) {
+          nz = _cam.z;
+        } else if (!_blocked(_cam.x, nz)) {
+          nx = _cam.x;
+        } else {
+          nx = _cam.x;
+          nz = _cam.z;
+        }
+      }
+      _cam = _Camera(nx, nz, yaw);
     });
   }
 
@@ -133,12 +177,125 @@ class _RoomScreenState extends State<RoomScreen> {
     setState(() {
       _dims = _saved = result;
       _pieces = _buildPieces(result);
-      _cam = _startFor(result);
+      final limX = result.width / 2 - _colHalf;
+      final limZ = result.length / 2 - _colHalf;
+      _columns = _savedColumns = [
+        for (final c in _columns)
+          _Column(c.id, c.x.clamp(-limX, limX), c.z.clamp(-limZ, limZ)),
+      ];
+      _cam = _freeStart(result);
       _hint = _idle;
     });
   }
 
-  /// Raio do toque: peça mais próxima.
+  /// Posição inicial que não esteja dentro de uma coluna.
+  _Camera _freeStart(_Dims d) {
+    final start = _startFor(d);
+    final limX = d.width / 2 - _margin;
+    final limZ = d.length / 2 - _margin;
+    for (var z = start.z; z >= -limZ; z -= 0.2) {
+      for (var x = 0.0; x <= limX; x += 0.2) {
+        if (!_blocked(x, z)) return _Camera(x, z, 0);
+        if (!_blocked(-x, z)) return _Camera(-x, z, 0);
+      }
+    }
+    return start;
+  }
+
+  // ── Planta vista de cima ──
+
+  double _planScale(Size size) => math.min(
+        (size.width - 32) / _dims.width,
+        (size.height - 32) / _dims.length,
+      );
+
+  Offset _toWorld(Offset p, Size size) =>
+      (p - size.center(Offset.zero)) / _planScale(size);
+
+  _Column? _columnAt(Offset p, Size size) {
+    final w = _toWorld(p, size);
+    // folga para o dedo
+    final reach = math.max(_colHalf, 22 / _planScale(size));
+    for (final c in _columns) {
+      if ((w.dx - c.x).abs() <= reach && (w.dy - c.z).abs() <= reach) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// Ajusta à grade de 25 cm e devolve null se o lugar estiver ocupado.
+  Offset? _spot(Offset world, [int? ignore]) {
+    final limX = _dims.width / 2 - _colHalf;
+    final limZ = _dims.length / 2 - _colHalf;
+    final x = ((world.dx * 4).round() / 4).clamp(-limX, limX);
+    final z = ((world.dy * 4).round() / 4).clamp(-limZ, limZ);
+    final onViewer = _Column(0, x, z).blocks(_cam.x, _cam.z);
+    final onColumn = _columns.any((c) =>
+        c.id != ignore &&
+        (c.x - x).abs() < _colHalf * 2 &&
+        (c.z - z).abs() < _colHalf * 2);
+    return onViewer || onColumn ? null : Offset(x, z);
+  }
+
+  void _planTap(Offset p, Size size) {
+    final hit = _columnAt(p, size);
+    setState(() {
+      if (hit != null) {
+        _selected = hit.id;
+        _hint = '${hit.name} selecionada. Arraste para mover.';
+        return;
+      }
+      final spot = _spot(_toWorld(p, size));
+      if (spot == null) {
+        _hint = 'Aí não cabe: há outra coluna ou você está nesse lugar.';
+        return;
+      }
+      final column = _Column(_nextId++, spot.dx, spot.dy);
+      _columns = _savedColumns = [..._columns, column];
+      _selected = column.id;
+      _hint = '${column.name} criada.';
+    });
+  }
+
+  void _planDrag(Offset p, Size size) {
+    final id = _dragging;
+    if (id == null) return;
+    final spot = _spot(_toWorld(p, size), id);
+    if (spot == null) return;
+    setState(() {
+      _selected = id;
+      _columns = _savedColumns = [
+        for (final c in _columns)
+          c.id == id ? _Column(id, spot.dx, spot.dy) : c,
+      ];
+    });
+  }
+
+  void _removeSelected() {
+    final id = _selected;
+    if (id == null) return;
+    setState(() {
+      _memories.remove('Coluna $id');
+      _columns = _savedColumns = [
+        for (final c in _columns)
+          if (c.id != id) c,
+      ];
+      _selected = null;
+      _hint = 'Coluna $id removida.';
+    });
+  }
+
+  void _togglePlan() {
+    setState(() {
+      _plan = !_plan;
+      _selected = null;
+      _dragging = null;
+      _hint = _plan ? 'Toque para criar uma coluna. Arraste para mover.' : _idle;
+    });
+  }
+
+  /// Raio do toque: peça ou coluna mais próxima.
   void _tap(Offset p, Size size) {
     final f = _focal(size);
     final a = (p.dx - size.width / 2) / f;
@@ -169,13 +326,39 @@ class _RoomScreenState extends State<RoomScreen> {
     plane(dy, _eye, _dims.height, 5);
 
     final hit = index;
-    if (hit == null) return;
-    final name = _pieces[hit].name;
+    String? name = hit == null ? null : _pieces[hit].name;
+
+    for (final col in _columns) {
+      var enter = double.negativeInfinity;
+      var exit = double.infinity;
+      var miss = false;
+      void slab(double d, double origin, double center) {
+        if (d == 0) {
+          if ((origin - center).abs() > _colHalf) miss = true;
+          return;
+        }
+        final a = (center - _colHalf - origin) / d;
+        final b = (center + _colHalf - origin) / d;
+        enter = math.max(enter, math.min(a, b));
+        exit = math.min(exit, math.max(a, b));
+      }
+
+      slab(dx, _cam.x, col.x);
+      slab(dz, _cam.z, col.z);
+      if (miss || enter > exit || enter <= 0 || enter >= best) continue;
+      final height = _eye + dy * enter;
+      if (height < 0 || height > _dims.height) continue;
+      best = enter;
+      name = col.name;
+    }
+
+    final target = name;
+    if (target == null) return;
     if (best * math.sqrt(dx * dx + dz * dz) > _reach) {
-      setState(() => _hint = 'Chegue mais perto: ${name.toLowerCase()}.');
+      setState(() => _hint = 'Chegue mais perto: ${target.toLowerCase()}.');
       return;
     }
-    _openMemory(name);
+    _openMemory(target);
   }
 
   Future<void> _openMemory(String name) async {
@@ -201,19 +384,54 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Molde (protótipo)')),
+      appBar: AppBar(
+        title: const Text('Molde'),
+        actions: [
+          TextButton.icon(
+            onPressed: _togglePlan,
+            icon: Icon(_plan ? Icons.directions_walk : Icons.map),
+            label: Text(_plan ? 'Andar' : 'Planta'),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(_hint, textAlign: TextAlign.center),
+            // Altura fixa para a cena não pular quando o texto muda.
+            SizedBox(
+              height: 56,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    _hint,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
             ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final size =
                       Size(constraints.maxWidth, constraints.maxHeight);
+                  if (_plan) {
+                    return GestureDetector(
+                      key: const Key('plan_view'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (d) => _planTap(d.localPosition, size),
+                      onPanDown: (d) =>
+                          _dragging = _columnAt(d.localPosition, size)?.id,
+                      onPanUpdate: (d) => _planDrag(d.localPosition, size),
+                      child: CustomPaint(
+                        size: size,
+                        painter:
+                            _PlanPainter(_dims, _columns, _cam, _selected),
+                      ),
+                    );
+                  }
                   return GestureDetector(
                     key: const Key('room_view'),
                     behavior: HitTestBehavior.opaque,
@@ -223,7 +441,7 @@ class _RoomScreenState extends State<RoomScreen> {
                     child: ClipRect(
                       child: CustomPaint(
                         size: size,
-                        painter: _RoomPainter(_pieces, _cam),
+                        painter: _RoomPainter(_pieces, _columns, _dims.height, _cam),
                       ),
                     ),
                   );
@@ -233,18 +451,25 @@ class _RoomScreenState extends State<RoomScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                TextButton(
-                  onPressed: () => _move(0, -0.25),
-                  child: const Text('◀ Passo'),
-                ),
+                if (!_plan)
+                  TextButton(
+                    onPressed: () => _move(0, -0.25),
+                    child: const Text('◀ Passo'),
+                  ),
                 TextButton(
                   onPressed: _editDims,
                   child: Text(_dims.label),
                 ),
-                TextButton(
-                  onPressed: () => _move(0, 0.25),
-                  child: const Text('Passo ▶'),
-                ),
+                if (!_plan)
+                  TextButton(
+                    onPressed: () => _move(0, 0.25),
+                    child: const Text('Passo ▶'),
+                  ),
+                if (_plan)
+                  TextButton(
+                    onPressed: _selected == null ? null : _removeSelected,
+                    child: const Text('Remover coluna'),
+                  ),
               ],
             ),
           ],
@@ -391,9 +616,11 @@ class _DimsDialogState extends State<_DimsDialog> {
 }
 
 class _RoomPainter extends CustomPainter {
-  _RoomPainter(this.pieces, this.cam);
+  _RoomPainter(this.pieces, this.columns, this.height, this.cam);
 
   final List<_Piece> pieces;
+  final List<_Column> columns;
+  final double height;
   final _Camera cam;
 
   /// Mundo -> câmera (x: direita, y: cima, z: frente).
@@ -441,41 +668,156 @@ class _RoomPainter extends CustomPainter {
     canvas.drawLine(_project(a, size, f), _project(b, size, f), paint);
   }
 
+  void _piece(Canvas canvas, Size size, double f, _Piece p) {
+    _fill(
+      canvas,
+      size,
+      f,
+      [p.at(0, 0), p.at(p.w, 0), p.at(p.w, p.h), p.at(0, p.h)],
+      Paint()..color = p.color,
+    );
+    // Malha: linhas fortes a cada 1 m e finas a cada 50 cm.
+    final minor = Paint()
+      ..color = Color.lerp(p.color, Colors.black, 0.18)!
+      ..strokeWidth = 1;
+    final major = Paint()
+      ..color = Color.lerp(p.color, Colors.black, 0.32)!
+      ..strokeWidth = 1.5;
+    final edge = Paint()
+      ..color = Color.lerp(p.color, Colors.black, 0.5)!
+      ..strokeWidth = 2;
+    for (var i = 1; i * 0.5 < p.w; i++) {
+      _line(canvas, size, f, p.at(i * 0.5, 0), p.at(i * 0.5, p.h),
+          i.isEven ? major : minor);
+    }
+    for (var i = 1; i * 0.5 < p.h; i++) {
+      _line(canvas, size, f, p.at(0, i * 0.5), p.at(p.w, i * 0.5),
+          i.isEven ? major : minor);
+    }
+    _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
+    _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
+    _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
+    _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
+  }
+
+  /// Só as faces da coluna voltadas para quem olha.
+  List<_Piece> _faces(_Column c) {
+    const up = _V(0, 1, 0);
+    const side = _colHalf * 2;
+    const light = Color(0xFFB9C4CC);
+    const dark = Color(0xFF96A3AD);
+    final x0 = c.x - _colHalf;
+    final x1 = c.x + _colHalf;
+    final z0 = c.z - _colHalf;
+    final z1 = c.z + _colHalf;
+    return [
+      if (cam.z < z0)
+        _Piece(c.name, light, _V(x0, 0, z0), const _V(1, 0, 0), up, side,
+            height),
+      if (cam.z > z1)
+        _Piece(c.name, light, _V(x1, 0, z1), const _V(-1, 0, 0), up, side,
+            height),
+      if (cam.x < x0)
+        _Piece(
+            c.name, dark, _V(x0, 0, z1), const _V(0, 0, -1), up, side, height),
+      if (cam.x > x1)
+        _Piece(
+            c.name, dark, _V(x1, 0, z0), const _V(0, 0, 1), up, side, height),
+    ];
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final f = _focal(size);
     for (final p in pieces) {
-      _fill(
-        canvas,
-        size,
-        f,
-        [p.at(0, 0), p.at(p.w, 0), p.at(p.w, p.h), p.at(0, p.h)],
-        Paint()..color = p.color,
-      );
-      // Malha de 1 m, como numa planta, para dar noção de escala.
-      final grid = Paint()
-        ..color = Color.lerp(p.color, Colors.black, 0.18)!
-        ..strokeWidth = 1;
-      final edge = Paint()
-        ..color = Color.lerp(p.color, Colors.black, 0.4)!
-        ..strokeWidth = 2;
-      for (var u = 1; u < p.w; u++) {
-        _line(canvas, size, f, p.at(u.toDouble(), 0),
-            p.at(u.toDouble(), p.h), grid);
+      _piece(canvas, size, f, p);
+    }
+    // Colunas: da mais longe para a mais perto.
+    double dist(_Column c) =>
+        (c.x - cam.x) * (c.x - cam.x) + (c.z - cam.z) * (c.z - cam.z);
+    final ordered = [...columns]..sort((a, b) => dist(b).compareTo(dist(a)));
+    for (final c in ordered) {
+      for (final face in _faces(c)) {
+        _piece(canvas, size, f, face);
       }
-      for (var v = 1; v < p.h; v++) {
-        _line(canvas, size, f, p.at(0, v.toDouble()),
-            p.at(p.w, v.toDouble()), grid);
-      }
-      _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
-      _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
-      _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
-      _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
     }
   }
 
   @override
   bool shouldRepaint(covariant _RoomPainter oldDelegate) =>
-      oldDelegate.cam != cam || oldDelegate.pieces != pieces;
+      oldDelegate.cam != cam ||
+      oldDelegate.pieces != pieces ||
+      oldDelegate.columns != columns;
+}
+
+/// Planta: a parede da frente fica no topo.
+class _PlanPainter extends CustomPainter {
+  _PlanPainter(this.dims, this.columns, this.cam, this.selected);
+
+  final _Dims dims;
+  final List<_Column> columns;
+  final _Camera cam;
+  final int? selected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = math.min(
+      (size.width - 32) / dims.width,
+      (size.height - 32) / dims.length,
+    );
+    if (scale <= 0) return;
+    final center = size.center(Offset.zero);
+    Offset at(double x, double z) => center + Offset(x, z) * scale;
+    final x = dims.width / 2;
+    final z = dims.length / 2;
+
+    final room = Rect.fromPoints(at(-x, -z), at(x, z));
+    canvas.drawRect(room, Paint()..color = const Color(0xFFD9D5CA));
+    final grid = Paint()
+      ..color = const Color(0xFFA9A49A)
+      ..strokeWidth = 1;
+    for (var i = 1; i < dims.width; i++) {
+      canvas.drawLine(at(-x + i, -z), at(-x + i, z), grid);
+    }
+    for (var i = 1; i < dims.length; i++) {
+      canvas.drawLine(at(-x, -z + i), at(x, -z + i), grid);
+    }
+    canvas.drawRect(
+      room,
+      Paint()
+        ..color = const Color(0xFF4A3528)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+
+    for (final c in columns) {
+      canvas.drawRect(
+        Rect.fromPoints(
+          at(c.x - _colHalf, c.z - _colHalf),
+          at(c.x + _colHalf, c.z + _colHalf),
+        ),
+        Paint()
+          ..color = c.id == selected
+              ? const Color(0xFFFFC107)
+              : const Color(0xFF5D6D79),
+      );
+    }
+
+    // Você: ponto e direção do olhar.
+    final me = at(cam.x, cam.z);
+    final look = Offset(math.sin(cam.yaw), -math.cos(cam.yaw));
+    final paint = Paint()
+      ..color = const Color(0xFFC4412F)
+      ..strokeWidth = 3;
+    canvas.drawCircle(me, 7, paint);
+    canvas.drawLine(me, me + look * 22, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlanPainter oldDelegate) =>
+      oldDelegate.dims != dims ||
+      oldDelegate.columns != columns ||
+      oldDelegate.cam != cam ||
+      oldDelegate.selected != selected;
 }

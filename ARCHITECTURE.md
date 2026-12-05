@@ -63,11 +63,12 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 
 `lib/screens/room_screen.dart`:
 - Desenho em `CustomPaint`/Canvas (sem modelo 3D).
-- Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores e memórias só em memória do app.
-- Seis peças planas (`_Piece`) com cor própria e malha de 1 m para escala: frente, direita, trás, esquerda, chão e teto.
-- Sem objetos de exemplo; o molde começa vazio.
-- Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral.
-- Toque usa raio/projeção para identificar a peça; distância máxima `_reach = 1.8` m.
+- Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores, colunas e memórias só em memória do app.
+- Seis peças planas (`_Piece`) com cor própria e malha de 50 cm / 1 m para escala: frente, direita, trás, esquerda, chão e teto.
+- Vista "Planta": cria, move (arrasto) e remove colunas (40 x 40 cm) em grade de 25 cm; posição do observador e direção do olhar exibidas.
+- Colunas aparecem no 3D (faces voltadas para a câmera), têm colisão com margem e memória por toque.
+- Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral; margem de 40 cm nas paredes.
+- Toque usa raio/projeção para identificar peça ou coluna; distância máxima `_reach = 1.8` m.
 - Memórias ficam apenas em memória do app (`static Map<String, List<String>>`), não no banco.
 
 ## Overlay de perspectiva
