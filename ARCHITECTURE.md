@@ -80,12 +80,12 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 
 ## Proposta, ainda não implementada
 
-- Ambiente = medidas + peças; cada peça com tipo, posição, cor padrão, imagem opcional e memória opcional.
-- Peças como quadros vazios (chão/parede/teto/coluna etc.), configuráveis por formato e medida.
-- Aplicação de imagem por peça e recorte de imagens arbitrárias.
-- Persistência do quarto/ambiente e de suas memórias no banco.
-- Portas/transições entre ambientes e remoção do parallax por giroscópio.
+- Mundo > Ambiente > Peças. Peça = tipo de molde, posição, medidas, recorte(s) opcionais empilhados, memória opcional.
+- Tabelas candidatas (a decidir antes de implementar): ambientes, peças, recortes, vínculos peça-recorte (com ordem de empilhamento) e vínculo peça-memória.
+- A migração do banco só pode ACRESCENTAR tabelas; não alterar scenes, hotspots, memories, associations.
+- Imagem sobre molde: mapeamento por malha subdividida (sem 3D real).
 
 ## Notas anteriores
 
+- Proposta anterior (texto substituído): Ambiente = medidas + peças; cada peça com tipo, posição, cor padrão, imagem opcional e memória opcional. Peças como quadros vazios (chão/parede/teto/coluna etc.), configuráveis por formato e medida. Aplicação de imagem por peça e recorte de imagens arbitrárias. Persistência do quarto/ambiente e de suas memórias no banco. Portas/transições entre ambientes e remoção do parallax por giroscópio.
 - Versão anterior deste documento descrevia apenas o modelo planejado inicial (4 tabelas sem colunas novas) e stack resumida; o conteúdo acima reflete o estado real observado no código em 532e758/85cdebc.

@@ -33,7 +33,9 @@
 - [x] Importação de backup
 - [x] Moldes de perspectiva v1 (f2ca6c6) e v1.1 (532e758)
 - [x] Protótipo de quarto em primeira pessoa (85cdebc), testado no aparelho, CI verde
-- [ ] Molde de ambiente (próximo)
+- [x] Planta com colunas (3c9564c), testada no aparelho
+- [x] Assinatura fixa do APK (95b1d70); atualização por cima confirmada no aparelho
+- [ ] Construtor de ambientes (próximo)
 
 ## Observações do teste do quarto
 - Andar, virar e guardar memória funcionaram.
@@ -46,5 +48,6 @@
 35, executados em partes no Termux (a suíte completa pode travar no carregamento).
 
 ## Notas anteriores
+- Ciclo 02 (item substituído): "- [ ] Molde de ambiente (próximo)".
 - Próximo Ciclo (antes desta atualização): iniciar Ciclo 02 com Importação de Backup, refinamento do Modo Construtor, internacionalização/temas e planejamento do Zoom Fractal.
 - Ciclo 02 (detalhe anterior): auditoria/saneamento/dumps/plano/file_picker/ImportService/replaceAllData/UI import/28 testes verdes/CI verde em 98cc3c6; Moldes Geométricos marcados como em andamento antes da entrega v1/v1.1 e do protótipo de quarto.

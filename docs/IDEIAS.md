@@ -1,3 +1,30 @@
+# CORREÇÃO DE DIREÇÃO (dono do projeto, 07/12/2026)
+
+A sala de 3 x 3 m era **só um exemplo** para validar o molde em que se anda. O objetivo real é a **capacidade de criar ambientes e mundos**, partindo do método de loci, e não uma sala fixa.
+
+## O que o dono quer
+- Começar com um **ambiente vazio** e ir **acrescentando peças**: uma parede, depois teto, chão, outros objetos dimensionais.
+- Cada peça é só um **molde** (ex.: um vaso vazio não é um vaso, é a forma onde se coloca um recorte). Ao receber um recorte, a aparência muda.
+- **Empilhar recortes e nós de informação** para montar o cenário que está na mente, tanto imaginado quanto real.
+- Nada preso a uma sala: o mesmo sistema serve para quarto, salar, prédio, garagem, cidade ou lugares inventados.
+- **Sem 3D real.** Cena congelada, como uma memória, com geometria.
+- Recortes feitos de **qualquer imagem** (não só PNG), tirando o fundo ou escolhendo o que fica.
+- Informação (memória) ligada às peças e aos recortes.
+
+## Vocabulário combinado
+- **Mundo:** conjunto de ambientes que o usuário constrói.
+- **Ambiente:** espaço montado por peças.
+- **Molde:** forma vazia com cor própria (parede, chão, teto, divisória, coluna, vaso, caixa e o que mais vier).
+- **Recorte:** imagem preparada que veste um molde ou fica em cima dele (pode haver vários empilhados).
+- **Memória:** informação ligada a uma peça ou a um recorte.
+
+## Consequências para o projeto
+- A sala de exemplo e suas medidas deixam de ser o centro: o ambiente começa vazio.
+- Colunas e paredes já feitas são os primeiros moldes; faltam moldes volumétricos (caixa, cilindro/vaso) e planos soltos (parede, divisória).
+- Salvar ambientes no banco precisa nascer genérico: lista de peças com tipo, posição, medidas, recorte opcional e memória opcional.
+- Ainda em aberto: o ambiente começa com chão de tamanho definido ou como espaço sem limites?
+- Ainda em aberto: como as peças se encaixam (grade, ímã nas paredes, livre).
+
 # IDEIAS — registro para não perder
 
 ## Direção principal (dono do projeto)
