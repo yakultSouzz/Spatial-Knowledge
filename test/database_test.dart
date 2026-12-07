@@ -7,6 +7,7 @@ import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/scene_part.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -175,10 +176,82 @@ void main() {
       'hotspots',
       'memories',
       'associations',
+      'sceneParts',
     ]));
     expect(decoded['scenes'], isA<List<dynamic>>());
     expect(decoded['hotspots'], isA<List<dynamic>>());
     expect(decoded['memories'], isA<List<dynamic>>());
     expect(decoded['associations'], isA<List<dynamic>>());
+    expect(decoded['sceneParts'], isA<List<dynamic>>());
+  });
+
+  test('v6: cria e recupera scene_part com memória vinculada', () async {
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+
+    final now = DateTime.now();
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Amb',
+        imagePath: 'assets/salar.jpg',
+        createdAt: now,
+        type: 'environment',
+        width: 4.0,
+        depth: 5.0,
+        height: 2.8,
+      ),
+    );
+    final memId = await DatabaseHelper.instance.insertMemory(
+      Memory(
+        title: 'M',
+        contentMarkdown: 'x',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final partId = await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: sceneId,
+        partType: 'wall',
+        width: 4,
+        height: 2.8,
+        memoryId: memId,
+      ),
+    );
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sceneId);
+    expect(parts.length, 1);
+    expect(parts.first.id, partId);
+    expect(parts.first.memoryId, memId);
+    expect(parts.first.partType, 'wall');
+
+    final scene = await DatabaseHelper.instance.getSceneById(sceneId);
+    expect(scene?.type, 'environment');
+    expect(scene?.width, 4.0);
+  });
+
+  test('v6: delete de scene apaga scene_parts em cascata', () async {
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+    final now = DateTime.now();
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'X',
+        imagePath: 'assets/salar.jpg',
+        createdAt: now,
+        type: 'environment',
+      ),
+    );
+    await DatabaseHelper.instance.insertScenePart(
+      ScenePart(sceneId: sceneId, partType: 'floor', width: 3, height: 0.1),
+    );
+    await DatabaseHelper.instance.deleteScene(sceneId);
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sceneId);
+    expect(parts, isEmpty);
   });
 }

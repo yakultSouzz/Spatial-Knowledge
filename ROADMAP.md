@@ -10,16 +10,19 @@
 - [x] Protótipo de quarto 3 x 3 m em primeira pessoa
 
 ## Fase 2B: Construtor de ambientes (Próximo)
+Ordem por dependência técnica:
 - [x] Molde em que se anda (sala de exemplo) e planta vista de cima
 - [x] Colunas como primeiro molde
 - [x] Assinatura fixa do APK
+- [ ] **Salvar ambientes no banco (schema v6)** ← em andamento
+- [ ] **Ambiente como tipo de cena (type='environment')**
+- [ ] RoomScreen lê/escreve no banco
 - [ ] Ambiente vazio e peças acrescentadas pelo usuário (parede, chão, teto, divisória)
 - [ ] Moldes volumétricos (caixa, cilindro/vaso)
-- [ ] Salvar ambientes no banco (peças genéricas)
 - [ ] Biblioteca de recortes (qualquer imagem, tirando fundo ou escolhendo o que fica)
-- [ ] Vestir molde com recorte; empilhar recortes
+- [ ] Vestir molde com recorte retangular (sem warp — Fase 3)
+- [ ] Empilhar recortes
 - [ ] Memórias ligadas a peças e recortes
-- [ ] Ambiente como tipo de cena na lista (substitui o ícone temporário)
 - [ ] Remover o parallax por giroscópio
 
 ## Fase 3: Expansão Cognitiva (Futuro)
@@ -30,6 +33,7 @@
 - Assinatura fixa concluída (95b1d70), atualização por cima confirmada.
 
 ## Notas anteriores
+- Fase 2B (texto anterior, 07/12/2026): "Construtor de ambientes (Próximo)" com itens: molde em que se anda (x); colunas como primeiro molde (x); assinatura fixa (x); ambiente vazio e peças acrescentadas; moldes volumétricos; salvar ambientes no banco (peças genéricas); biblioteca de recortes; vestir molde com recorte; empilhar recortes; memórias ligadas a peças e recortes; ambiente como tipo de cena; remover o parallax por giroscópio.
 - Fase 2B (texto anterior): "Molde de ambiente (Próximo)" com itens: melhorar o molde em que se anda; peças como quadros vazios; medidas e formato configuráveis (medidas feitas, formato não); colunas pela planta [x]; divisórias; imagem por peça; recorte de qualquer imagem; salvar ambientes e memórias; quarto como tipo de cena; remover o parallax por giroscópio.
 - Fase 2 (texto anterior): "Edição visual de Cenas (trocar imagem de fundo)." sem marcação de status.
 - Fase 3 (detalhes anteriores): "Zoom Infinito / Fractal (fatiamento de imagens gigantes para navegação profunda)"; "Contexto Aninhado (adicionar contextos dentro de contextos na mesma memória)"; "Distorção de Recortes (Warping): Permitir que as imagens (PNGs) sejam distorcidas em formas trapezoidais para simular profundidade (ex: deitar um objeto no chão)"; "Presets de Ambiente: Criar regras de iluminação e profundidade para cenários de \"Céu/Ar\" e \"Água/Superfície\"".

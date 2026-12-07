@@ -80,12 +80,14 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 
 ## Proposta, ainda não implementada
 
-- Mundo > Ambiente > Peças. Peça = tipo de molde, posição, medidas, recorte(s) opcionais empilhados, memória opcional.
-- Tabelas candidatas (a decidir antes de implementar): ambientes, peças, recortes, vínculos peça-recorte (com ordem de empilhamento) e vínculo peça-memória.
-- A migração do banco só pode ACRESCENTAR tabelas; não alterar scenes, hotspots, memories, associations.
-- Imagem sobre molde: mapeamento por malha subdividida (sem 3D real).
+- **Ambiente = Scene com `type='environment'`**. Sem tabela `ambientes`. Justificativa: hub já lista scenes, portais (`targetSceneId`) já funcionam entre scenes, backup já cobre scenes.
+- **Peças ficam em tabela nova `scene_parts`** (1:N com scenes).
+- Hierarquia de "Mundos": **fora do v6**. Ciclo 03, se necessário, adiciona `world_id` em `scenes`.
+- **Sem warping no v6.** Recorte sobre molde será retangular (`Image` com `fit`). Warping continua Fase 3.
+- Tabelas de recortes e vínculos empilhados: **fora do v6**. Recortes entram depois, com tabela própria.
 
 ## Notas anteriores
 
+- Proposta anterior (07/12/2026): Mundo > Ambiente > Peças. Peça = tipo de molde, posição, medidas, recorte(s) opcionais empilhados, memória opcional. Tabelas candidatas: ambientes, peças, recortes, vínculos peça-recorte (com ordem de empilhamento) e vínculo peça-memória. Migração só acrescenta tabelas. Imagem sobre molde: mapeamento por malha subdividida.
 - Proposta anterior (texto substituído): Ambiente = medidas + peças; cada peça com tipo, posição, cor padrão, imagem opcional e memória opcional. Peças como quadros vazios (chão/parede/teto/coluna etc.), configuráveis por formato e medida. Aplicação de imagem por peça e recorte de imagens arbitrárias. Persistência do quarto/ambiente e de suas memórias no banco. Portas/transições entre ambientes e remoção do parallax por giroscópio.
 - Versão anterior deste documento descrevia apenas o modelo planejado inicial (4 tabelas sem colunas novas) e stack resumida; o conteúdo acima reflete o estado real observado no código em 532e758/85cdebc.

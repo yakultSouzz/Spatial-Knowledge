@@ -7,6 +7,7 @@ import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/scene_part.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class DatabaseHelper {
@@ -29,7 +30,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 5,
+        version: 6,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -40,7 +41,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 5,
+        version: 6,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -51,7 +52,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 5,
+      version: 6,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -89,6 +90,34 @@ class DatabaseHelper {
         'ALTER TABLE hotspots ADD COLUMN zIndex INTEGER DEFAULT 0',
       );
     }
+    if (oldVersion < 6) {
+      await db.execute(
+        "ALTER TABLE scenes ADD COLUMN type TEXT DEFAULT 'image'",
+      );
+      await db.execute('ALTER TABLE scenes ADD COLUMN width REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN depth REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN height REAL');
+      await db.execute('''
+        CREATE TABLE scene_parts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          scene_id INTEGER NOT NULL,
+          part_type TEXT NOT NULL,
+          x REAL NOT NULL DEFAULT 0,
+          y REAL NOT NULL DEFAULT 0,
+          z REAL NOT NULL DEFAULT 0,
+          width REAL NOT NULL,
+          height REAL NOT NULL,
+          depth REAL NOT NULL DEFAULT 0,
+          rotation REAL NOT NULL DEFAULT 0,
+          color INTEGER,
+          image_path TEXT,
+          memory_id INTEGER,
+          z_order INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+          FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
+        )
+      ''');
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -98,7 +127,11 @@ class DatabaseHelper {
         name TEXT NOT NULL,
         image_path TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        is360 INTEGER DEFAULT 0
+        is360 INTEGER DEFAULT 0,
+        type TEXT DEFAULT 'image',
+        width REAL,
+        depth REAL,
+        height REAL
       )
     ''');
     await db.execute('''
@@ -134,6 +167,26 @@ class DatabaseHelper {
         PRIMARY KEY (hotspot_id, memory_id),
         FOREIGN KEY (hotspot_id) REFERENCES hotspots(id) ON DELETE CASCADE,
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE scene_parts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scene_id INTEGER NOT NULL,
+        part_type TEXT NOT NULL,
+        x REAL NOT NULL DEFAULT 0,
+        y REAL NOT NULL DEFAULT 0,
+        z REAL NOT NULL DEFAULT 0,
+        width REAL NOT NULL,
+        height REAL NOT NULL,
+        depth REAL NOT NULL DEFAULT 0,
+        rotation REAL NOT NULL DEFAULT 0,
+        color INTEGER,
+        image_path TEXT,
+        memory_id INTEGER,
+        z_order INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+        FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
       )
     ''');
   }
@@ -367,6 +420,11 @@ class DatabaseHelper {
         whereArgs: [sceneId],
       );
       await txn.delete(
+        'scene_parts',
+        where: 'scene_id = ?',
+        whereArgs: [sceneId],
+      );
+      await txn.delete(
         'hotspots',
         where: 'scene_id = ?',
         whereArgs: [sceneId],
@@ -387,15 +445,50 @@ class DatabaseHelper {
     );
   }
 
+  Future<int> insertScenePart(ScenePart part) async {
+    final db = await database;
+    return db.insert('scene_parts', part.toMap());
+  }
+
+  Future<int> updateScenePart(ScenePart part) async {
+    final id = part.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'scene_parts',
+      part.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteScenePart(int partId) async {
+    final db = await database;
+    return db.delete('scene_parts', where: 'id = ?', whereArgs: [partId]);
+  }
+
+  Future<List<ScenePart>> getScenePartsForScene(int sceneId) async {
+    final db = await database;
+    final rows = await db.query(
+      'scene_parts',
+      where: 'scene_id = ?',
+      whereArgs: [sceneId],
+      orderBy: 'z_order ASC, id ASC',
+    );
+    return rows.map((r) => ScenePart.fromMap(r)).toList();
+  }
+
   Future<void> replaceAllData({
     required List<Map<String, dynamic>> scenes,
     required List<Map<String, dynamic>> hotspots,
     required List<Map<String, dynamic>> memories,
     required List<Map<String, dynamic>> associations,
+    List<Map<String, dynamic>> sceneParts = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete('associations');
+      await txn.delete('scene_parts');
       await txn.delete('hotspots');
       await txn.delete('memories');
       await txn.delete('scenes');
@@ -407,6 +500,9 @@ class DatabaseHelper {
       }
       for (final row in hotspots) {
         await txn.insert('hotspots', row);
+      }
+      for (final row in sceneParts) {
+        await txn.insert('scene_parts', row);
       }
       for (final row in associations) {
         await txn.insert('associations', row);
@@ -478,14 +574,19 @@ class DatabaseHelper {
       'associations',
       orderBy: 'hotspot_id ASC, memory_id ASC',
     );
+    final sceneParts = await db.query(
+      'scene_parts',
+      orderBy: 'id ASC',
+    );
 
     final backup = <String, dynamic>{
-      'version': 1,
+      'version': 2,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,
       'memories': memories,
       'associations': associations,
+      'sceneParts': sceneParts,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

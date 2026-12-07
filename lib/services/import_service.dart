@@ -18,6 +18,7 @@ class BackupPreview {
   final int hotspotCount;
   final int memoryCount;
   final int associationCount;
+  final int scenePartCount;
   final int missingSceneImages;
   final int missingHotspotImages;
   final List<String> warnings;
@@ -29,6 +30,7 @@ class BackupPreview {
     required this.hotspotCount,
     required this.memoryCount,
     required this.associationCount,
+    required this.scenePartCount,
     required this.missingSceneImages,
     required this.missingHotspotImages,
     required this.warnings,
@@ -41,6 +43,7 @@ class ParsedBackup {
   final List<Map<String, dynamic>> hotspots;
   final List<Map<String, dynamic>> memories;
   final List<Map<String, dynamic>> associations;
+  final List<Map<String, dynamic>> sceneParts;
 
   const ParsedBackup({
     required this.preview,
@@ -48,6 +51,7 @@ class ParsedBackup {
     required this.hotspots,
     required this.memories,
     required this.associations,
+    this.sceneParts = const [],
   });
 }
 
@@ -74,6 +78,10 @@ class ImportService {
     'image_path',
     'created_at',
     'is360',
+    'type',
+    'width',
+    'depth',
+    'height',
   };
 
   static const Set<String> _hotspotColumns = {
@@ -104,6 +112,23 @@ class ImportService {
     'relation_type',
   };
 
+  static const Set<String> _scenePartColumns = {
+    'id',
+    'scene_id',
+    'part_type',
+    'x',
+    'y',
+    'z',
+    'width',
+    'height',
+    'depth',
+    'rotation',
+    'color',
+    'image_path',
+    'memory_id',
+    'z_order',
+  };
+
   Future<ParsedBackup> parse(String jsonContent) async {
     dynamic decoded;
     try {
@@ -118,7 +143,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version != 1) {
+    if (version != 1 && version != 2) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -126,6 +151,10 @@ class ImportService {
     final hotspots = _readList(decoded, 'hotspots', _hotspotColumns);
     final memories = _readList(decoded, 'memories', _memoryColumns);
     final associations = _readList(decoded, 'associations', _associationColumns);
+    final rawSceneParts = decoded['sceneParts'];
+    final sceneParts = rawSceneParts is List
+        ? _readList(decoded, 'sceneParts', _scenePartColumns)
+        : <Map<String, dynamic>>[];
 
     _validatePkUniqueness(scenes, 'id', 'scenes');
     _validatePkUniqueness(hotspots, 'id', 'hotspots');
@@ -163,6 +192,22 @@ class ImportService {
         );
       }
     }
+
+    for (final p in sceneParts) {
+      final sid = p['scene_id'];
+      if (sid is! int || !sceneIds.contains(sid)) {
+        throw ImportException(
+          'ScenePart id=${p['id']} referencia scene_id inválido: $sid',
+        );
+      }
+      final mid = p['memory_id'];
+      if (mid != null && (mid is! int || !memoryIds.contains(mid))) {
+        throw ImportException(
+          'ScenePart id=${p['id']} referencia memory_id inexistente: $mid',
+        );
+      }
+    }
+    _validatePkUniqueness(sceneParts, 'id', 'scene_parts');
 
     var missingSceneImages = 0;
     var missingHotspotImages = 0;
@@ -218,6 +263,7 @@ class ImportService {
         hotspotCount: hotspots.length,
         memoryCount: memories.length,
         associationCount: associations.length,
+        scenePartCount: sceneParts.length,
         missingSceneImages: missingSceneImages,
         missingHotspotImages: missingHotspotImages,
         warnings: warnings,
@@ -226,6 +272,7 @@ class ImportService {
       hotspots: preparedHotspots,
       memories: memories,
       associations: associations,
+      sceneParts: sceneParts,
     );
   }
 
@@ -235,6 +282,7 @@ class ImportService {
       hotspots: backup.hotspots,
       memories: backup.memories,
       associations: backup.associations,
+      sceneParts: backup.sceneParts,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
