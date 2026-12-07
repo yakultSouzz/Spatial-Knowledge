@@ -1,14 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/memory.dart';
+import 'package:ske/models/scene_part.dart';
 
-/// Molde de ambiente em primeira pessoa, com medidas ajustáveis.
-/// Cada peça começa vazia, com uma cor. Tocar de perto abre a memória dela.
-/// Medidas e memórias vivem só enquanto o app está aberto.
+/// Molde de ambiente em primeira pessoa com persistência.
+/// D11=SIM, D12=A, D13=A, D14=A.
 class RoomScreen extends StatefulWidget {
-  const RoomScreen({super.key});
+  const RoomScreen({super.key, this.sceneId});
 
-  /// Limpa o que fica guardado enquanto o app está aberto (usado nos testes).
+  final int? sceneId;
+
   static void resetSession() => _RoomScreenState.reset();
 
   @override
@@ -30,13 +33,11 @@ class _V {
   final double z;
 }
 
-/// Medidas do ambiente, em metros.
 class _Dims {
   const _Dims(this.width, this.length, this.height);
   final double width;
   final double length;
   final double height;
-
   String get label => '${_fmt(width)} × ${_fmt(length)} × ${_fmt(height)} m';
 }
 
@@ -50,10 +51,8 @@ const Map<String, _Dims> _presets = {
   'Salão': _Dims(10, 15, 4),
 };
 
-/// Peça plana do molde. [du] e [dv] são direções unitárias.
 class _Piece {
-  const _Piece(
-      this.name, this.color, this.origin, this.du, this.dv, this.w, this.h);
+  const _Piece(this.name, this.color, this.origin, this.du, this.dv, this.w, this.h);
   final String name;
   final Color color;
   final _V origin;
@@ -61,7 +60,6 @@ class _Piece {
   final _V dv;
   final double w;
   final double h;
-
   _V at(double u, double v) => _V(
         origin.x + du.x * u + dv.x * v,
         origin.y + du.y * u + dv.y * v,
@@ -69,7 +67,6 @@ class _Piece {
       );
 }
 
-/// A ordem importa: o toque em _tap usa os mesmos índices.
 List<_Piece> _buildPieces(_Dims d) {
   final x = d.width / 2;
   final z = d.length / 2;
@@ -90,16 +87,55 @@ List<_Piece> _buildPieces(_Dims d) {
   ];
 }
 
-/// Coluna quadrada de 40 cm, do chão ao teto.
+String? _slugForPiece(String name) {
+  switch (name) {
+    case 'Parede da frente': return 'piece_wall_front';
+    case 'Parede da direita': return 'piece_wall_right';
+    case 'Parede de trás': return 'piece_wall_back';
+    case 'Parede da esquerda': return 'piece_wall_left';
+    case 'Chão': return 'piece_floor';
+    case 'Teto': return 'piece_ceiling';
+    default: return null;
+  }
+}
+
+String? _pieceNameFromSlug(String slug) {
+  switch (slug) {
+    case 'piece_wall_front': return 'Parede da frente';
+    case 'piece_wall_right': return 'Parede da direita';
+    case 'piece_wall_back': return 'Parede de trás';
+    case 'piece_wall_left': return 'Parede da esquerda';
+    case 'piece_floor': return 'Chão';
+    case 'piece_ceiling': return 'Teto';
+    default: return null;
+  }
+}
+
 class _Column {
-  const _Column(this.id, this.x, this.z);
-  final int id;
+  const _Column({
+    this.scenePartId,
+    required this.localId,
+    required this.x,
+    required this.z,
+    this.memoryId,
+  });
+  final int? scenePartId;
+  final int localId;
   final double x;
   final double z;
+  final int? memoryId;
 
-  String get name => 'Coluna $id';
+  String get name => 'Coluna $localId';
 
-  /// Verdadeiro se quem anda não pode ficar neste ponto.
+  _Column copyWith({double? x, double? z, int? memoryId, bool clearMemory = false}) =>
+      _Column(
+        scenePartId: scenePartId,
+        localId: localId,
+        x: x ?? this.x,
+        z: z ?? this.z,
+        memoryId: clearMemory ? null : (memoryId ?? this.memoryId),
+      );
+
   bool blocks(double px, double pz) =>
       (px - x).abs() < _colHalf + _colGap &&
       (pz - z).abs() < _colHalf + _colGap;
@@ -120,26 +156,78 @@ double _focal(Size s) =>
     2;
 
 class _RoomScreenState extends State<RoomScreen> {
-  static final Map<String, List<String>> _memories = {};
-  static _Dims _saved = const _Dims(3, 3, 2.7);
-  static List<_Column> _savedColumns = const [];
-  static int _nextId = 1;
+  static void reset() {}
 
-  static void reset() {
-    _memories.clear();
-    _saved = const _Dims(3, 3, 2.7);
-    _savedColumns = const [];
-    _nextId = 1;
+  int? _sceneId;
+  bool _loading = true;
+  _Dims _dims = const _Dims(3, 3, 2.7);
+  List<_Piece> _pieces = _buildPieces(const _Dims(3, 3, 2.7));
+  _Camera _cam = _startFor(const _Dims(3, 3, 2.7));
+  List<_Column> _columns = const [];
+  Map<String, int> _pieceMemories = {};
+  String _hint = _idle;
+  bool _plan = false;
+  int? _selectedLocalId;
+  int? _draggingLocalId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  _Dims _dims = _saved;
-  late List<_Piece> _pieces = _buildPieces(_dims);
-  late _Camera _cam = _freeStart(_dims);
-  String _hint = _idle;
-  List<_Column> _columns = _savedColumns;
-  bool _plan = false;
-  int? _selected;
-  int? _dragging;
+  Future<void> _load() async {
+    final helper = DatabaseHelper.instance;
+    int sid;
+    if (widget.sceneId != null) {
+      sid = widget.sceneId!;
+    } else {
+      sid = await helper.getOrCreateSingletonEnvironment();
+    }
+    final scene = await helper.getSceneById(sid);
+    if (!mounted) return;
+    if (scene == null) {
+      setState(() => _loading = false);
+      return;
+    }
+    final parts = await helper.getScenePartsForScene(sid);
+    if (!mounted) return;
+
+    final columns = <_Column>[];
+    final pieceMemories = <String, int>{};
+    var nextLocalId = 1;
+    for (final p in parts) {
+      if (p.partType == 'column') {
+        columns.add(_Column(
+          scenePartId: p.id,
+          localId: nextLocalId++,
+          x: p.x,
+          z: p.z,
+          memoryId: p.memoryId,
+        ));
+      } else if (p.partType.startsWith('piece_')) {
+        final name = _pieceNameFromSlug(p.partType);
+        if (name != null && p.memoryId != null) {
+          pieceMemories[name] = p.memoryId!;
+        }
+      }
+    }
+
+    final dims = _Dims(
+      scene.width ?? 3,
+      scene.depth ?? 3,
+      scene.height ?? 2.7,
+    );
+    setState(() {
+      _sceneId = sid;
+      _dims = dims;
+      _pieces = _buildPieces(dims);
+      _columns = columns;
+      _pieceMemories = pieceMemories;
+      _cam = _freeStart(dims);
+      _loading = false;
+    });
+  }
 
   bool _blocked(double x, double z) => _columns.any((c) => c.blocks(x, z));
 
@@ -153,7 +241,6 @@ class _RoomScreenState extends State<RoomScreen> {
       final limZ = _dims.length / 2 - _margin;
       var nx = (_cam.x + s * forward + c * side).clamp(-limX, limX);
       var nz = (_cam.z - c * forward + s * side).clamp(-limZ, limZ);
-      // Contra uma coluna, tenta deslizar por um dos eixos.
       if (_blocked(nx, nz)) {
         if (!_blocked(nx, _cam.z)) {
           nz = _cam.z;
@@ -174,21 +261,47 @@ class _RoomScreenState extends State<RoomScreen> {
       builder: (_) => _DimsDialog(initial: _dims),
     );
     if (!mounted || result == null) return;
+    final sid = _sceneId;
+    if (sid == null) return;
+
+    final limX = result.width / 2 - _colHalf;
+    final limZ = result.length / 2 - _colHalf;
+    final adjusted = <_Column>[];
+    for (final c in _columns) {
+      final nx = c.x.clamp(-limX, limX);
+      final nz = c.z.clamp(-limZ, limZ);
+      final nc = c.copyWith(x: nx, z: nz);
+      adjusted.add(nc);
+      if (c.scenePartId != null) {
+        await DatabaseHelper.instance.updateScenePart(ScenePart(
+          id: c.scenePartId!,
+          sceneId: sid,
+          partType: 'column',
+          x: nx,
+          z: nz,
+          width: _colHalf * 2,
+          height: result.height,
+          depth: _colHalf * 2,
+          memoryId: c.memoryId,
+        ));
+      }
+    }
+    await DatabaseHelper.instance.updateSceneDimensions(
+      sid,
+      width: result.width,
+      depth: result.length,
+      height: result.height,
+    );
+    if (!mounted) return;
     setState(() {
-      _dims = _saved = result;
+      _dims = result;
       _pieces = _buildPieces(result);
-      final limX = result.width / 2 - _colHalf;
-      final limZ = result.length / 2 - _colHalf;
-      _columns = _savedColumns = [
-        for (final c in _columns)
-          _Column(c.id, c.x.clamp(-limX, limX), c.z.clamp(-limZ, limZ)),
-      ];
+      _columns = adjusted;
       _cam = _freeStart(result);
       _hint = _idle;
     });
   }
 
-  /// Posição inicial que não esteja dentro de uma coluna.
   _Camera _freeStart(_Dims d) {
     final start = _startFor(d);
     final limX = d.width / 2 - _margin;
@@ -202,8 +315,6 @@ class _RoomScreenState extends State<RoomScreen> {
     return start;
   }
 
-  // ── Planta vista de cima ──
-
   double _planScale(Size size) => math.min(
         (size.width - 32) / _dims.width,
         (size.height - 32) / _dims.length,
@@ -214,7 +325,6 @@ class _RoomScreenState extends State<RoomScreen> {
 
   _Column? _columnAt(Offset p, Size size) {
     final w = _toWorld(p, size);
-    // folga para o dedo
     final reach = math.max(_colHalf, 22 / _planScale(size));
     for (final c in _columns) {
       if ((w.dx - c.x).abs() <= reach && (w.dy - c.z).abs() <= reach) {
@@ -224,64 +334,115 @@ class _RoomScreenState extends State<RoomScreen> {
     return null;
   }
 
-  /// Ajusta à grade de 25 cm e devolve null se o lugar estiver ocupado.
-  Offset? _spot(Offset world, [int? ignore]) {
+  Offset? _spot(Offset world, [int? ignoreLocalId]) {
     final limX = _dims.width / 2 - _colHalf;
     final limZ = _dims.length / 2 - _colHalf;
     final x = ((world.dx * 4).round() / 4).clamp(-limX, limX);
     final z = ((world.dy * 4).round() / 4).clamp(-limZ, limZ);
-    final onViewer = _Column(0, x, z).blocks(_cam.x, _cam.z);
+    final onViewer = _Column(localId: 0, x: x, z: z).blocks(_cam.x, _cam.z);
     final onColumn = _columns.any((c) =>
-        c.id != ignore &&
+        c.localId != ignoreLocalId &&
         (c.x - x).abs() < _colHalf * 2 &&
         (c.z - z).abs() < _colHalf * 2);
     return onViewer || onColumn ? null : Offset(x, z);
   }
 
-  void _planTap(Offset p, Size size) {
+  Future<void> _planTap(Offset p, Size size) async {
+    final sid = _sceneId;
+    if (sid == null) return;
     final hit = _columnAt(p, size);
-    setState(() {
-      if (hit != null) {
-        _selected = hit.id;
+    if (hit != null) {
+      setState(() {
+        _selectedLocalId = hit.localId;
         _hint = '${hit.name} selecionada. Arraste para mover.';
-        return;
-      }
-      final spot = _spot(_toWorld(p, size));
-      if (spot == null) {
-        _hint = 'Aí não cabe: há outra coluna ou você está nesse lugar.';
-        return;
-      }
-      final column = _Column(_nextId++, spot.dx, spot.dy);
-      _columns = _savedColumns = [..._columns, column];
-      _selected = column.id;
-      _hint = '${column.name} criada.';
+      });
+      return;
+    }
+    final spot = _spot(_toWorld(p, size));
+    if (spot == null) {
+      setState(() => _hint = 'Aí não cabe: há outra coluna ou você está nesse lugar.');
+      return;
+    }
+    final partId = await DatabaseHelper.instance.insertScenePart(ScenePart(
+      sceneId: sid,
+      partType: 'column',
+      x: spot.dx,
+      z: spot.dy,
+      width: _colHalf * 2,
+      height: _dims.height,
+      depth: _colHalf * 2,
+    ));
+    if (!mounted) return;
+    setState(() {
+      final nextLocal = _columns.isEmpty
+          ? 1
+          : _columns.map((c) => c.localId).reduce(math.max) + 1;
+      final col = _Column(
+        scenePartId: partId,
+        localId: nextLocal,
+        x: spot.dx,
+        z: spot.dy,
+      );
+      _columns = [..._columns, col];
+      _selectedLocalId = col.localId;
+      _hint = '${col.name} criada.';
     });
   }
 
-  void _planDrag(Offset p, Size size) {
-    final id = _dragging;
+  void _planDragUpdate(Offset p, Size size) {
+    final id = _draggingLocalId;
     if (id == null) return;
     final spot = _spot(_toWorld(p, size), id);
     if (spot == null) return;
     setState(() {
-      _selected = id;
-      _columns = _savedColumns = [
+      _selectedLocalId = id;
+      _columns = [
         for (final c in _columns)
-          c.id == id ? _Column(id, spot.dx, spot.dy) : c,
+          c.localId == id ? c.copyWith(x: spot.dx, z: spot.dy) : c,
       ];
     });
   }
 
-  void _removeSelected() {
-    final id = _selected;
+  Future<void> _planDragEnd() async {
+    final id = _draggingLocalId;
+    _draggingLocalId = null;
     if (id == null) return;
+    final sid = _sceneId;
+    if (sid == null) return;
+    final col = _columns.firstWhere(
+      (c) => c.localId == id,
+      orElse: () => const _Column(localId: 0, x: 0, z: 0),
+    );
+    if (col.scenePartId == null) return;
+    await DatabaseHelper.instance.updateScenePart(ScenePart(
+      id: col.scenePartId!,
+      sceneId: sid,
+      partType: 'column',
+      x: col.x,
+      z: col.z,
+      width: _colHalf * 2,
+      height: _dims.height,
+      depth: _colHalf * 2,
+      memoryId: col.memoryId,
+    ));
+  }
+
+  Future<void> _removeSelected() async {
+    final id = _selectedLocalId;
+    if (id == null) return;
+    final idx = _columns.indexWhere((c) => c.localId == id);
+    if (idx < 0) return;
+    final c = _columns[idx];
+    if (c.scenePartId != null) {
+      await DatabaseHelper.instance.deleteScenePart(c.scenePartId!);
+    }
+    if (c.memoryId != null) {
+      await DatabaseHelper.instance.deleteMemory(c.memoryId!);
+    }
+    if (!mounted) return;
     setState(() {
-      _memories.remove('Coluna $id');
-      _columns = _savedColumns = [
-        for (final c in _columns)
-          if (c.id != id) c,
-      ];
-      _selected = null;
+      _columns = [..._columns.sublist(0, idx), ..._columns.sublist(idx + 1)];
+      _selectedLocalId = null;
       _hint = 'Coluna $id removida.';
     });
   }
@@ -289,13 +450,12 @@ class _RoomScreenState extends State<RoomScreen> {
   void _togglePlan() {
     setState(() {
       _plan = !_plan;
-      _selected = null;
-      _dragging = null;
+      _selectedLocalId = null;
+      _draggingLocalId = null;
       _hint = _plan ? 'Toque para criar uma coluna. Arraste para mover.' : _idle;
     });
   }
 
-  /// Raio do toque: peça ou coluna mais próxima.
   void _tap(Offset p, Size size) {
     final f = _focal(size);
     final a = (p.dx - size.width / 2) / f;
@@ -325,8 +485,9 @@ class _RoomScreenState extends State<RoomScreen> {
     plane(dy, _eye, 0, 4);
     plane(dy, _eye, _dims.height, 5);
 
-    final hit = index;
-    String? name = hit == null ? null : _pieces[hit].name;
+    final pieceIndex = index;
+    String? pieceName = pieceIndex == null ? null : _pieces[pieceIndex].name;
+    _Column? hitColumn;
 
     for (final col in _columns) {
       var enter = double.negativeInfinity;
@@ -349,40 +510,225 @@ class _RoomScreenState extends State<RoomScreen> {
       final height = _eye + dy * enter;
       if (height < 0 || height > _dims.height) continue;
       best = enter;
-      name = col.name;
+      hitColumn = col;
     }
 
-    final target = name;
-    if (target == null) return;
+    final targetName = hitColumn?.name ?? pieceName;
+    if (targetName == null) return;
     if (best * math.sqrt(dx * dx + dz * dz) > _reach) {
-      setState(() => _hint = 'Chegue mais perto: ${target.toLowerCase()}.');
+      setState(() => _hint = 'Chegue mais perto: ${targetName.toLowerCase()}.');
       return;
     }
-    _openMemory(target);
+    if (hitColumn != null) {
+      _openMemoryForColumn(hitColumn);
+    } else {
+      _openMemoryForPiece(pieceName!);
+    }
   }
 
-  Future<void> _openMemory(String name) async {
+  Future<void> _openMemoryForColumn(_Column col) async {
+    final sid = _sceneId;
+    final partId = col.scenePartId;
+    if (sid == null || partId == null) return;
+    final memoryId = col.memoryId;
+    Memory? current;
+    if (memoryId != null) {
+      current = await DatabaseHelper.instance.getMemoryById(memoryId);
+    }
+    if (!mounted) return;
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _MemoryDialog(
+        place: col.name,
+        initial: [current?.title ?? '', current?.contentMarkdown ?? ''],
+      ),
+    );
+    if (!mounted || result == null) return;
+    await _applyMemory(
+      pieceName: null,
+      column: col,
+      partId: partId,
+      memoryId: memoryId,
+      title: result[0],
+      text: result[1],
+    );
+  }
+
+  Future<void> _openMemoryForPiece(String name) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final memoryId = _pieceMemories[name];
+    Memory? current;
+    if (memoryId != null) {
+      current = await DatabaseHelper.instance.getMemoryById(memoryId);
+    }
+    if (!mounted) return;
     final result = await showDialog<List<String>>(
       context: context,
       builder: (_) => _MemoryDialog(
         place: name,
-        initial: _memories[name] ?? const ['', ''],
+        initial: [current?.title ?? '', current?.contentMarkdown ?? ''],
       ),
     );
     if (!mounted || result == null) return;
-    setState(() {
-      if (result.every((e) => e.isEmpty)) {
-        _memories.remove(name);
-        _hint = 'Esse lugar está sem memória.';
-      } else {
-        _memories[name] = result;
-        _hint = 'Memória guardada em: ${name.toLowerCase()}.';
+    await _applyMemory(
+      pieceName: name,
+      column: null,
+      partId: null,
+      memoryId: memoryId,
+      title: result[0],
+      text: result[1],
+    );
+  }
+
+  Future<void> _applyMemory({
+    required String? pieceName,
+    required _Column? column,
+    required int? partId,
+    required int? memoryId,
+    required String title,
+    required String text,
+  }) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final isEmpty = title.isEmpty && text.isEmpty;
+    final now = DateTime.now();
+
+    if (isEmpty) {
+      if (memoryId != null) {
+        await DatabaseHelper.instance.deleteMemory(memoryId);
       }
-    });
+      if (pieceName != null) {
+        final slug = _slugForPiece(pieceName);
+        if (slug != null) {
+          await _deletePiecePart(slug);
+        }
+        if (!mounted) return;
+        setState(() {
+          _pieceMemories.remove(pieceName);
+          _hint = 'Esse lugar está sem memória.';
+        });
+      } else if (column != null && partId != null) {
+        await DatabaseHelper.instance.updateScenePart(ScenePart(
+          id: partId,
+          sceneId: sid,
+          partType: 'column',
+          x: column.x,
+          z: column.z,
+          width: _colHalf * 2,
+          height: _dims.height,
+          depth: _colHalf * 2,
+        ));
+        if (!mounted) return;
+        setState(() {
+          final idx = _columns.indexWhere((c) => c.localId == column.localId);
+          if (idx >= 0) {
+            _columns[idx] = _columns[idx].copyWith(clearMemory: true);
+          }
+          _hint = 'Esse lugar está sem memória.';
+        });
+      }
+      return;
+    }
+
+    int mid;
+    if (memoryId == null) {
+      mid = await DatabaseHelper.instance.insertMemory(Memory(
+        title: title,
+        contentMarkdown: text,
+        createdAt: now,
+        updatedAt: now,
+      ));
+    } else {
+      mid = memoryId;
+      await DatabaseHelper.instance.updateMemory(Memory(
+        id: memoryId,
+        title: title,
+        contentMarkdown: text,
+        createdAt: now,
+        updatedAt: now,
+      ));
+    }
+
+    if (pieceName != null) {
+      final slug = _slugForPiece(pieceName);
+      if (slug != null) {
+        await _upsertPiecePart(slug, mid);
+      }
+      if (!mounted) return;
+      setState(() {
+        _pieceMemories[pieceName] = mid;
+        _hint = 'Memória guardada em: ${pieceName.toLowerCase()}.';
+      });
+    } else if (column != null && partId != null) {
+      await DatabaseHelper.instance.updateScenePart(ScenePart(
+        id: partId,
+        sceneId: sid,
+        partType: 'column',
+        x: column.x,
+        z: column.z,
+        width: _colHalf * 2,
+        height: _dims.height,
+        depth: _colHalf * 2,
+        memoryId: mid,
+      ));
+      if (!mounted) return;
+      setState(() {
+        final idx = _columns.indexWhere((c) => c.localId == column.localId);
+        if (idx >= 0) {
+          _columns[idx] = _columns[idx].copyWith(memoryId: mid);
+        }
+        _hint = 'Memória guardada em: ${column.name.toLowerCase()}.';
+      });
+    }
+  }
+
+  Future<void> _upsertPiecePart(String slug, int memoryId) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
+    final existing = parts.where((p) => p.partType == slug).toList();
+    if (existing.isEmpty) {
+      await DatabaseHelper.instance.insertScenePart(ScenePart(
+        sceneId: sid,
+        partType: slug,
+        width: 0,
+        height: 0,
+        depth: 0,
+        memoryId: memoryId,
+      ));
+    } else {
+      await DatabaseHelper.instance.updateScenePart(ScenePart(
+        id: existing.first.id,
+        sceneId: sid,
+        partType: slug,
+        width: 0,
+        height: 0,
+        depth: 0,
+        memoryId: memoryId,
+      ));
+    }
+  }
+
+  Future<void> _deletePiecePart(String slug) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
+    for (final p in parts) {
+      if (p.partType == slug && p.id != null) {
+        await DatabaseHelper.instance.deleteScenePart(p.id!);
+        return;
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Molde'),
@@ -397,7 +743,6 @@ class _RoomScreenState extends State<RoomScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Altura fixa para a cena não pular quando o texto muda.
             SizedBox(
               height: 56,
               child: Center(
@@ -415,20 +760,19 @@ class _RoomScreenState extends State<RoomScreen> {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final size =
-                      Size(constraints.maxWidth, constraints.maxHeight);
+                  final size = Size(constraints.maxWidth, constraints.maxHeight);
                   if (_plan) {
                     return GestureDetector(
                       key: const Key('plan_view'),
                       behavior: HitTestBehavior.opaque,
                       onTapUp: (d) => _planTap(d.localPosition, size),
                       onPanDown: (d) =>
-                          _dragging = _columnAt(d.localPosition, size)?.id,
-                      onPanUpdate: (d) => _planDrag(d.localPosition, size),
+                          _draggingLocalId = _columnAt(d.localPosition, size)?.localId,
+                      onPanUpdate: (d) => _planDragUpdate(d.localPosition, size),
+                      onPanEnd: (_) => _planDragEnd(),
                       child: CustomPaint(
                         size: size,
-                        painter:
-                            _PlanPainter(_dims, _columns, _cam, _selected),
+                        painter: _PlanPainter(_dims, _columns, _cam, _selectedLocalId),
                       ),
                     );
                   }
@@ -467,7 +811,7 @@ class _RoomScreenState extends State<RoomScreen> {
                   ),
                 if (_plan)
                   TextButton(
-                    onPressed: _selected == null ? null : _removeSelected,
+                    onPressed: _selectedLocalId == null ? null : _removeSelected,
                     child: const Text('Remover coluna'),
                   ),
               ],
@@ -481,10 +825,8 @@ class _RoomScreenState extends State<RoomScreen> {
 
 class _MemoryDialog extends StatefulWidget {
   const _MemoryDialog({required this.place, required this.initial});
-
   final String place;
   final List<String> initial;
-
   @override
   State<_MemoryDialog> createState() => _MemoryDialogState();
 }
@@ -494,14 +836,12 @@ class _MemoryDialogState extends State<_MemoryDialog> {
       TextEditingController(text: widget.initial[0]);
   late final TextEditingController _text =
       TextEditingController(text: widget.initial[1]);
-
   @override
   void dispose() {
     _title.dispose();
     _text.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -541,16 +881,13 @@ class _MemoryDialogState extends State<_MemoryDialog> {
 
 class _DimsDialog extends StatefulWidget {
   const _DimsDialog({required this.initial});
-
   final _Dims initial;
-
   @override
   State<_DimsDialog> createState() => _DimsDialogState();
 }
 
 class _DimsDialogState extends State<_DimsDialog> {
   late _Dims _value = widget.initial;
-
   Widget _slider(String label, double value, double min, double max,
       double step, ValueChanged<double> onChanged) {
     return Column(
@@ -567,7 +904,6 @@ class _DimsDialogState extends State<_DimsDialog> {
       ],
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -617,13 +953,11 @@ class _DimsDialogState extends State<_DimsDialog> {
 
 class _RoomPainter extends CustomPainter {
   _RoomPainter(this.pieces, this.columns, this.height, this.cam);
-
   final List<_Piece> pieces;
   final List<_Column> columns;
   final double height;
   final _Camera cam;
 
-  /// Mundo -> câmera (x: direita, y: cima, z: frente).
   _V _view(_V p) {
     final dx = p.x - cam.x;
     final dz = p.z - cam.z;
@@ -632,7 +966,6 @@ class _RoomPainter extends CustomPainter {
     return _V(dx * c + dz * s, p.y - _eye, dx * s - dz * c);
   }
 
-  /// Ponto onde o segmento cruza o plano de corte.
   _V _cut(_V a, _V b) {
     final t = (_near - a.z) / (b.z - a.z);
     return _V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, _near);
@@ -658,8 +991,7 @@ class _RoomPainter extends CustomPainter {
     );
   }
 
-  void _line(
-      Canvas canvas, Size size, double f, _V from, _V to, Paint paint) {
+  void _line(Canvas canvas, Size size, double f, _V from, _V to, Paint paint) {
     var a = _view(from);
     var b = _view(to);
     if (a.z < _near && b.z < _near) return;
@@ -676,7 +1008,6 @@ class _RoomPainter extends CustomPainter {
       [p.at(0, 0), p.at(p.w, 0), p.at(p.w, p.h), p.at(0, p.h)],
       Paint()..color = p.color,
     );
-    // Malha: linhas fortes a cada 1 m e finas a cada 50 cm.
     final minor = Paint()
       ..color = Color.lerp(p.color, Colors.black, 0.18)!
       ..strokeWidth = 1;
@@ -700,7 +1031,6 @@ class _RoomPainter extends CustomPainter {
     _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
   }
 
-  /// Só as faces da coluna voltadas para quem olha.
   List<_Piece> _faces(_Column c) {
     const up = _V(0, 1, 0);
     const side = _colHalf * 2;
@@ -733,7 +1063,6 @@ class _RoomPainter extends CustomPainter {
     for (final p in pieces) {
       _piece(canvas, size, f, p);
     }
-    // Colunas: da mais longe para a mais perto.
     double dist(_Column c) =>
         (c.x - cam.x) * (c.x - cam.x) + (c.z - cam.z) * (c.z - cam.z);
     final ordered = [...columns]..sort((a, b) => dist(b).compareTo(dist(a)));
@@ -751,10 +1080,8 @@ class _RoomPainter extends CustomPainter {
       oldDelegate.columns != columns;
 }
 
-/// Planta: a parede da frente fica no topo.
 class _PlanPainter extends CustomPainter {
   _PlanPainter(this.dims, this.columns, this.cam, this.selected);
-
   final _Dims dims;
   final List<_Column> columns;
   final _Camera cam;
@@ -798,13 +1125,12 @@ class _PlanPainter extends CustomPainter {
           at(c.x + _colHalf, c.z + _colHalf),
         ),
         Paint()
-          ..color = c.id == selected
+          ..color = c.localId == selected
               ? const Color(0xFFFFC107)
               : const Color(0xFF5D6D79),
       );
     }
 
-    // Você: ponto e direção do olhar.
     final me = at(cam.x, cam.z);
     final look = Offset(math.sin(cam.yaw), -math.cos(cam.yaw));
     final paint = Paint()

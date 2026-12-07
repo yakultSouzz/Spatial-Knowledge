@@ -478,6 +478,56 @@ class DatabaseHelper {
     return rows.map((r) => ScenePart.fromMap(r)).toList();
   }
 
+  Future<int> getOrCreateSingletonEnvironment() async {
+    final db = await database;
+    final rows = await db.query(
+      'scenes',
+      where: "type = 'environment'",
+      orderBy: 'id ASC',
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return rows.first['id'] as int;
+    }
+    return db.insert('scenes', {
+      'name': 'Meu Ambiente',
+      'image_path': 'assets/salar.jpg',
+      'created_at': DateTime.now().toIso8601String(),
+      'is360': 0,
+      'type': 'environment',
+      'width': 3.0,
+      'depth': 3.0,
+      'height': 2.7,
+    });
+  }
+
+  Future<Memory?> getMemoryById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'memories',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Memory.fromMap(rows.first);
+  }
+
+  Future<int> updateSceneDimensions(
+    int sceneId, {
+    required double width,
+    required double depth,
+    required double height,
+  }) async {
+    final db = await database;
+    return db.update(
+      'scenes',
+      {'width': width, 'depth': depth, 'height': height},
+      where: 'id = ?',
+      whereArgs: [sceneId],
+    );
+  }
+
   Future<void> replaceAllData({
     required List<Map<String, dynamic>> scenes,
     required List<Map<String, dynamic>> hotspots,
