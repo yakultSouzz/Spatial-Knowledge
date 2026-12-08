@@ -214,7 +214,10 @@ class ImportService {
     final warnings = <String>[];
 
     final preparedScenes = scenes.map((row) {
-      final path = row['image_path'] as String;
+      if (row['type'] == 'environment') {
+        return row;
+      }
+      final path = (row['image_path'] as String?) ?? '';
       if (!_isAssetOrUri(path) && !File(path).existsSync()) {
         missingSceneImages++;
         return <String, dynamic>{...row, 'image_path': _placeholderSceneImage};

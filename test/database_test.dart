@@ -254,4 +254,111 @@ void main() {
     final parts = await DatabaseHelper.instance.getScenePartsForScene(sceneId);
     expect(parts, isEmpty);
   });
+
+  test('hub: ambientes com medidas, renomear e excluir sem órfãos', () async {
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+
+    final now = DateTime.now();
+    final salaId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: 4.0,
+        depth: 5.0,
+        height: 2.8,
+      ),
+    );
+    final garagemId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Garagem',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: 3.0,
+        depth: 6.0,
+        height: 2.5,
+      ),
+    );
+
+    final memSala = await DatabaseHelper.instance.insertMemory(
+      Memory(
+        title: 'Memória da sala',
+        contentMarkdown: 'x',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: salaId,
+        partType: 'column',
+        x: 0.5,
+        z: 0.5,
+        width: 0.4,
+        height: 2.8,
+        depth: 0.4,
+        memoryId: memSala,
+      ),
+    );
+    final memGaragem = await DatabaseHelper.instance.insertMemory(
+      Memory(
+        title: 'Memória da garagem',
+        contentMarkdown: 'y',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: garagemId,
+        partType: 'column',
+        x: -0.5,
+        z: 0.5,
+        width: 0.4,
+        height: 2.5,
+        depth: 0.4,
+        memoryId: memGaragem,
+      ),
+    );
+
+    final environments = (await DatabaseHelper.instance.getAllScenes())
+        .where((s) => s.type == 'environment')
+        .toList();
+    expect(environments.length, 2);
+    final sala = await DatabaseHelper.instance.getSceneById(salaId);
+    expect(sala?.width, 4.0);
+    expect(sala?.depth, 5.0);
+    expect(sala?.height, 2.8);
+
+    await DatabaseHelper.instance.updateScene(sala!.copyWith(name: 'Sala Nova'));
+    final renamed = await DatabaseHelper.instance.getSceneById(salaId);
+    expect(renamed?.name, 'Sala Nova');
+
+    await DatabaseHelper.instance.deleteScene(salaId);
+
+    expect(await DatabaseHelper.instance.getSceneById(salaId), isNull);
+    expect(
+      (await DatabaseHelper.instance.getSceneById(garagemId))?.name,
+      'Garagem',
+    );
+    expect(
+      await DatabaseHelper.instance.getScenePartsForScene(salaId),
+      isEmpty,
+    );
+    expect(
+      (await DatabaseHelper.instance.getScenePartsForScene(garagemId)).length,
+      1,
+    );
+    expect(await DatabaseHelper.instance.getMemoryById(memSala), isNull);
+    expect(await DatabaseHelper.instance.getMemoryById(memGaragem), isNotNull);
+  });
 }

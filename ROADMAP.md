@@ -14,9 +14,10 @@ Ordem por dependência técnica:
 - [x] Molde em que se anda (sala de exemplo) e planta vista de cima
 - [x] Colunas como primeiro molde
 - [x] Assinatura fixa do APK
-- [ ] **Salvar ambientes no banco (schema v6)** ← em andamento
-- [ ] **Ambiente como tipo de cena (type='environment')**
-- [ ] RoomScreen lê/escreve no banco
+- [x] **Salvar ambientes no banco (schema v6)**
+- [x] **Ambiente como tipo de cena (type='environment')**
+- [x] **Hub lista, cria, renomeia e exclui ambientes**
+- [x] RoomScreen lê/escreve no banco
 - [ ] Ambiente vazio e peças acrescentadas pelo usuário (parede, chão, teto, divisória)
 - [ ] Moldes volumétricos (caixa, cilindro/vaso)
 - [ ] Biblioteca de recortes (qualquer imagem, tirando fundo ou escolhendo o que fica)

@@ -7,6 +7,7 @@ import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -731,5 +732,54 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('vp_0')), findsOneWidget);
+  });
+
+  testWidgets('hub mostra ambiente com medidas e abre o RoomScreen', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    late int environmentId;
+    await tester.runAsync(() async {
+      environmentId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Estúdio',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4.0,
+          depth: 5.0,
+          height: 2.8,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    final tile = find.byKey(Key('scene_tile_$environmentId'));
+    expect(tile, findsOneWidget);
+    expect(find.text('4 × 5 × 2,8 m'), findsOneWidget);
+
+    await tester.tap(tile);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.byType(RoomScreen), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await DatabaseHelper.instance.deleteScene(environmentId);
+    });
   });
 }

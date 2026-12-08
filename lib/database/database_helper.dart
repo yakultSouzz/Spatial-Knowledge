@@ -420,6 +420,13 @@ class DatabaseHelper {
         whereArgs: [sceneId],
       );
       await txn.delete(
+        'memories',
+        where:
+            'id IN (SELECT memory_id FROM scene_parts '
+            'WHERE scene_id = ? AND memory_id IS NOT NULL)',
+        whereArgs: [sceneId],
+      );
+      await txn.delete(
         'scene_parts',
         where: 'scene_id = ?',
         whereArgs: [sceneId],

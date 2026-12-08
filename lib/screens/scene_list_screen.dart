@@ -12,6 +12,23 @@ import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/services/import_service.dart';
 
+const Map<String, List<double>> _environmentPresets = {
+  'Quarto': [3, 3, 2.7],
+  'Garagem': [3, 6, 2.5],
+  'Salão': [10, 15, 4],
+};
+
+String _formatMeasure(double? value, double fallback) {
+  final v = value ?? fallback;
+  if (v == v.roundToDouble()) return '${v.round()}';
+  return v.toStringAsFixed(1).replaceAll('.', ',');
+}
+
+String _environmentMeasureLabel(Scene scene) =>
+    '${_formatMeasure(scene.width, 3)} × '
+    '${_formatMeasure(scene.depth, 3)} × '
+    '${_formatMeasure(scene.height, 2.7)} m';
+
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
 
@@ -37,6 +54,20 @@ class _SceneListScreenState extends State<SceneListScreen> {
   Future<void> _openScene(Scene scene) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (context) => SceneViewer(scene: scene)),
+    );
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+  }
+
+  Future<void> _openEnvironment(Scene scene) async {
+    final sceneId = scene.id;
+    if (sceneId == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => RoomScreen(sceneId: sceneId)),
     );
     if (!mounted) {
       return;
@@ -169,6 +200,272 @@ class _SceneListScreenState extends State<SceneListScreen> {
     _reloadScenes();
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Cena criada com sucesso')));
+  }
+
+  Widget _measureSlider(
+    String label,
+    double value,
+    double min,
+    double max,
+    double step,
+    ValueChanged<double> onChanged,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label: ${_formatMeasure(value, value)} m'),
+        Slider(
+          value: value,
+          min: min,
+          max: max,
+          divisions: ((max - min) / step).round(),
+          onChanged: (v) => onChanged((v * 10).round() / 10),
+        ),
+      ],
+    );
+  }
+
+  void _showCreateEnvironmentDialog() {
+    final nameController = TextEditingController();
+    var width = 3.0;
+    var depth = 3.0;
+    var height = 2.7;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              key: const Key('create_environment_dialog'),
+              backgroundColor: const Color(0xFF1E1E1E),
+              title: const Text('Novo ambiente'),
+              scrollable: true,
+              content: SizedBox(
+                width: 300,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      key: const Key('new_environment_name_field'),
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome do ambiente',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final e in _environmentPresets.entries)
+                          ActionChip(
+                            label: Text(e.key),
+                            onPressed: () => setDialogState(() {
+                              width = e.value[0];
+                              depth = e.value[1];
+                              height = e.value[2];
+                            }),
+                          ),
+                      ],
+                    ),
+                    _measureSlider('Largura', width, 2, 20, 0.5, (v) {
+                      setDialogState(() => width = v);
+                    }),
+                    _measureSlider('Comprimento', depth, 2, 20, 0.5, (v) {
+                      setDialogState(() => depth = v);
+                    }),
+                    _measureSlider('Altura', height, 2, 6, 0.1, (v) {
+                      setDialogState(() => height = v);
+                    }),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('cancel_environment_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_environment_button'),
+                  onPressed: () => _createEnvironment(
+                    dialogContext,
+                    nameController.text.trim(),
+                    width,
+                    depth,
+                    height,
+                  ),
+                  child: const Text('Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameController.dispose();
+      });
+    });
+  }
+
+  Future<void> _createEnvironment(
+    BuildContext dialogContext,
+    String name,
+    double width,
+    double depth,
+    double height,
+  ) async {
+    var finalName = name;
+    if (finalName.isEmpty) {
+      final scenes = await DatabaseHelper.instance.getAllScenes();
+      final count = scenes.where((s) => s.type == 'environment').length;
+      finalName = 'Ambiente ${count + 1}';
+    }
+
+    await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: finalName,
+        imagePath: '',
+        createdAt: DateTime.now(),
+        type: 'environment',
+        width: width,
+        depth: depth,
+        height: height,
+      ),
+    );
+
+    if (!dialogContext.mounted) {
+      return;
+    }
+    Navigator.of(dialogContext).pop();
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Ambiente criado com sucesso')),
+    );
+  }
+
+  Future<void> _showEnvironmentActions(Scene scene) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('environment_actions_dialog'),
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: Text(scene.name),
+          content: const Text('O que deseja fazer com este ambiente?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('rename_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('rename'),
+              child: const Text('Renomear'),
+            ),
+            TextButton(
+              key: const Key('delete_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('delete'),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    if (action == 'rename') {
+      await _renameEnvironment(scene);
+    } else if (action == 'delete') {
+      await _confirmDeleteEnvironment(scene);
+    }
+  }
+
+  Future<void> _renameEnvironment(Scene scene) async {
+    final controller = TextEditingController(text: scene.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('rename_environment_dialog'),
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Renomear ambiente'),
+          content: TextField(
+            key: const Key('rename_environment_field'),
+            controller: controller,
+            decoration: const InputDecoration(labelText: 'Nome'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('rename_environment_save_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (!mounted || newName == null || newName.isEmpty) {
+      return;
+    }
+    await DatabaseHelper.instance.updateScene(scene.copyWith(name: newName));
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+  }
+
+  Future<void> _confirmDeleteEnvironment(Scene scene) async {
+    final sceneId = scene.id;
+    if (sceneId == null) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('delete_environment_dialog'),
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Excluir ambiente'),
+          content: Text(
+            "Deseja excluir o ambiente '${scene.name}'? As peças e as memórias das peças serão removidas.",
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_delete_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    await DatabaseHelper.instance.deleteScene(sceneId);
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Ambiente excluído')));
   }
 
   Future<void> _confirmExportBackup() async {
@@ -395,12 +692,10 @@ class _SceneListScreenState extends State<SceneListScreen> {
             onPressed: _confirmImportBackup,
           ),
           IconButton(
-            icon: const Icon(Icons.meeting_room),
-            tooltip: 'Quarto (protótipo)',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => const RoomScreen()),
-            ),
+            key: const Key('add_environment_button'),
+            icon: const Icon(Icons.add_business),
+            tooltip: 'Novo ambiente',
+            onPressed: _showCreateEnvironmentDialog,
           ),
         ],
       ),
@@ -472,20 +767,30 @@ class _SceneListScreenState extends State<SceneListScreen> {
             separatorBuilder: (context, index) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final scene = scenes[index];
+              final isEnvironment = scene.type == 'environment';
               return Card(
                 color: const Color(0xFF1E1E1E),
                 child: ListTile(
                   key: Key('scene_tile_${scene.id}'),
-                  leading: const Icon(Icons.public, color: Colors.amber),
+                  leading: Icon(
+                    isEnvironment ? Icons.meeting_room : Icons.public,
+                    color: Colors.amber,
+                  ),
                   title: Text(scene.name),
                   subtitle: Text(
-                    scene.imagePath,
+                    isEnvironment
+                        ? _environmentMeasureLabel(scene)
+                        : scene.imagePath,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _openScene(scene),
-                  onLongPress: () => _confirmDeleteScene(scene),
+                  onTap: () => isEnvironment
+                      ? _openEnvironment(scene)
+                      : _openScene(scene),
+                  onLongPress: () => isEnvironment
+                      ? _showEnvironmentActions(scene)
+                      : _confirmDeleteScene(scene),
                 ),
               );
             },

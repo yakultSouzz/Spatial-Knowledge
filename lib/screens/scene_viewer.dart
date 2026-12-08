@@ -592,7 +592,10 @@ class _SceneViewerState extends State<SceneViewer> {
               builder: (context, snapshot) {
                 final allScenes = snapshot.data ?? const <Scene>[];
                 final availableScenes = allScenes
-                    .where((scene) => scene.id != sceneId)
+                    .where(
+                      (scene) =>
+                          scene.id != sceneId && scene.type != 'environment',
+                    )
                     .toList();
                 if (selectedType == 'portal' &&
                     selectedTargetSceneId != null &&

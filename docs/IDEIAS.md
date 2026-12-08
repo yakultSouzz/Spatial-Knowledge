@@ -60,3 +60,4 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 - Como o usuário escolhe medidas e formato do ambiente?
 - Como montar ambientes abertos (salar) com o mesmo molde das salas fechadas?
 - Colunas e outras peças com volume: quais entram primeiro? (coluna já entra pela planta)
+- Modo espaço sem limites: medidas nulas na cena; falta definir como o espaço cresce e como se limita o andar.
