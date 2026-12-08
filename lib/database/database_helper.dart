@@ -30,7 +30,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 6,
+        version: 7,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -41,7 +41,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 6,
+        version: 7,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,7 +52,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 6,
+      version: 7,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -65,19 +65,13 @@ class DatabaseHelper {
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
-      await db.execute(
-        'ALTER TABLE hotspots ADD COLUMN targetSceneId INTEGER',
-      );
+      await db.execute('ALTER TABLE hotspots ADD COLUMN targetSceneId INTEGER');
     }
     if (oldVersion < 3) {
-      await db.execute(
-        'ALTER TABLE scenes ADD COLUMN is360 INTEGER DEFAULT 0',
-      );
+      await db.execute('ALTER TABLE scenes ADD COLUMN is360 INTEGER DEFAULT 0');
     }
     if (oldVersion < 4) {
-      await db.execute(
-        'ALTER TABLE hotspots ADD COLUMN customIconPath TEXT',
-      );
+      await db.execute('ALTER TABLE hotspots ADD COLUMN customIconPath TEXT');
     }
     if (oldVersion < 5) {
       await db.execute(
@@ -118,6 +112,19 @@ class DatabaseHelper {
         )
       ''');
     }
+    if (oldVersion < 7) {
+      await db.execute(
+        'ALTER TABLE scenes ADD COLUMN vp_mode INTEGER DEFAULT 0',
+      );
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp1_x REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp1_y REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp2_x REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp2_y REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp3_x REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN vp3_y REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN horizon_y REAL');
+      await db.execute('ALTER TABLE scenes ADD COLUMN floor_y REAL');
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -131,7 +138,16 @@ class DatabaseHelper {
         type TEXT DEFAULT 'image',
         width REAL,
         depth REAL,
-        height REAL
+        height REAL,
+        vp_mode INTEGER DEFAULT 0,
+        vp1_x REAL,
+        vp1_y REAL,
+        vp2_x REAL,
+        vp2_y REAL,
+        vp3_x REAL,
+        vp3_y REAL,
+        horizon_y REAL,
+        floor_y REAL
       )
     ''');
     await db.execute('''
@@ -204,10 +220,7 @@ class DatabaseHelper {
     final db = await database;
     return db.update(
       'scenes',
-      {
-        'name': scene.name,
-        'image_path': scene.imagePath,
-      },
+      {'name': scene.name, 'image_path': scene.imagePath},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -431,16 +444,8 @@ class DatabaseHelper {
         where: 'scene_id = ?',
         whereArgs: [sceneId],
       );
-      await txn.delete(
-        'hotspots',
-        where: 'scene_id = ?',
-        whereArgs: [sceneId],
-      );
-      return txn.delete(
-        'scenes',
-        where: 'id = ?',
-        whereArgs: [sceneId],
-      );
+      await txn.delete('hotspots', where: 'scene_id = ?', whereArgs: [sceneId]);
+      return txn.delete('scenes', where: 'id = ?', whereArgs: [sceneId]);
     });
   }
 
@@ -535,6 +540,37 @@ class DatabaseHelper {
     );
   }
 
+  Future<int> updateSceneGuides(
+    int sceneId, {
+    required int mode,
+    double? vp1X,
+    double? vp1Y,
+    double? vp2X,
+    double? vp2Y,
+    double? vp3X,
+    double? vp3Y,
+    double? horizonY,
+    double? floorY,
+  }) async {
+    final db = await database;
+    return db.update(
+      'scenes',
+      {
+        'vp_mode': mode,
+        'vp1_x': vp1X,
+        'vp1_y': vp1Y,
+        'vp2_x': vp2X,
+        'vp2_y': vp2Y,
+        'vp3_x': vp3X,
+        'vp3_y': vp3Y,
+        'horizon_y': horizonY,
+        'floor_y': floorY,
+      },
+      where: 'id = ?',
+      whereArgs: [sceneId],
+    );
+  }
+
   Future<void> replaceAllData({
     required List<Map<String, dynamic>> scenes,
     required List<Map<String, dynamic>> hotspots,
@@ -624,17 +660,29 @@ class DatabaseHelper {
 
   Future<String> exportDatabaseToJson({Directory? directory}) async {
     final db = await database;
-    final scenes = await db.query('scenes', orderBy: 'id ASC');
+    // v2 ainda não exporta as colunas de guias (v7); isso entra no v3.
+    final scenes = await db.query(
+      'scenes',
+      columns: const [
+        'id',
+        'name',
+        'image_path',
+        'created_at',
+        'is360',
+        'type',
+        'width',
+        'depth',
+        'height',
+      ],
+      orderBy: 'id ASC',
+    );
     final hotspots = await db.query('hotspots', orderBy: 'id ASC');
     final memories = await db.query('memories', orderBy: 'id ASC');
     final associations = await db.query(
       'associations',
       orderBy: 'hotspot_id ASC, memory_id ASC',
     );
-    final sceneParts = await db.query(
-      'scene_parts',
-      orderBy: 'id ASC',
-    );
+    final sceneParts = await db.query('scene_parts', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
       'version': 2,

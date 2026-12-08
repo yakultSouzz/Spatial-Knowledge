@@ -713,6 +713,60 @@ void main() {
     expect(find.byKey(const Key('vp_0')), findsOneWidget);
   });
 
+  testWidgets('viewer restaura guias salvas e persiste o arraste', (
+    tester,
+  ) async {
+    late Scene guideScene;
+    await tester.runAsync(() async {
+      final id = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Cena com guias',
+          imagePath: 'assets/salar.jpg',
+          createdAt: DateTime.now(),
+          vpMode: 2,
+          vp1X: 0.2,
+          vp1Y: 0.4,
+          vp2X: 0.8,
+          vp2Y: 0.4,
+          horizonY: 0.4,
+        ),
+      );
+      guideScene = (await DatabaseHelper.instance.getSceneById(id))!;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: guideScene)));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.byKey(const Key('vp_0')), findsOneWidget);
+    expect(find.byKey(const Key('vp_1')), findsOneWidget);
+    expect(find.byKey(const Key('vp_2')), findsNothing);
+
+    await tester.drag(find.byKey(const Key('vp_0')), const Offset(40, 20));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+
+    late Scene saved;
+    await tester.runAsync(() async {
+      saved = (await DatabaseHelper.instance.getSceneById(guideScene.id!))!;
+      await DatabaseHelper.instance.deleteScene(guideScene.id!);
+    });
+
+    expect(saved.vpMode, 2);
+    expect(saved.vp1X, isNotNull);
+    expect(saved.vp1X!, greaterThan(0.2));
+    expect(saved.vp2Y, closeTo(saved.vp1Y!, 1e-9));
+  });
+
   testWidgets('hub mostra ambiente com medidas e abre o RoomScreen', (
     tester,
   ) async {

@@ -2,20 +2,49 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+/// VPs padrão para um modo de guias de perspectiva.
+///
+/// Modos: 0 (desligado), 1 (sala), 2 (rua), 3 (aérea).
+List<Offset> defaultPerspectiveVps(int mode) {
+  switch (mode) {
+    case 1:
+      return const <Offset>[Offset(0.5, 0.5)];
+    case 2:
+      return const <Offset>[Offset(0.15, 0.5), Offset(0.85, 0.5)];
+    case 3:
+      return const <Offset>[
+        Offset(0.15, 0.2),
+        Offset(0.85, 0.2),
+        Offset(0.5, 0.95),
+      ];
+    default:
+      return const <Offset>[];
+  }
+}
+
 /// Overlay de guias de perspectiva para o Modo Construtor.
 ///
 /// Modos: 0 (desligado), 1 (sala), 2 (rua), 3 (aérea).
-/// VPs arrastáveis. Vivem apenas em memória (D6 do Ciclo 02).
+/// VPs arrastáveis; o pai recebe os pontos ao terminar o arraste ou trocar
+/// o modo e decide se persiste.
 class PerspectiveGuidesOverlay extends StatefulWidget {
   const PerspectiveGuidesOverlay({
     super.key,
     required this.mode,
+    this.initialVps = const <Offset>[],
+    this.onChanged,
     this.color = Colors.cyanAccent,
     this.secondaryColor = Colors.pinkAccent,
   });
 
   /// 0 = desligado, 1 = 1 ponto, 2 = 2 pontos, 3 = 3 pontos.
   final int mode;
+
+  /// Pontos normalizados 0..1. Vazio = usar os padrões do modo.
+  final List<Offset> initialVps;
+
+  /// Chamado ao terminar um arraste e ao trocar o modo.
+  final void Function(int mode, List<Offset> vps)? onChanged;
   final Color color;
   final Color secondaryColor;
 
@@ -30,32 +59,32 @@ class _PerspectiveGuidesOverlayState extends State<PerspectiveGuidesOverlay> {
   @override
   void initState() {
     super.initState();
-    _vps = _defaultVpsFor(widget.mode);
+    _vps = _resolveInitial(widget.mode, widget.initialVps);
   }
 
   @override
   void didUpdateWidget(covariant PerspectiveGuidesOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mode != widget.mode) {
-      _vps = _defaultVpsFor(widget.mode);
+      _vps = _resolveInitial(widget.mode, widget.initialVps);
+      _scheduleNotify(widget.mode);
     }
   }
 
-  static List<Offset> _defaultVpsFor(int mode) {
-    switch (mode) {
-      case 1:
-        return const <Offset>[Offset(0.5, 0.5)];
-      case 2:
-        return const <Offset>[Offset(0.15, 0.5), Offset(0.85, 0.5)];
-      case 3:
-        return const <Offset>[
-          Offset(0.15, 0.2),
-          Offset(0.85, 0.2),
-          Offset(0.5, 0.95),
-        ];
-      default:
-        return const <Offset>[];
+  static List<Offset> _resolveInitial(int mode, List<Offset> initial) {
+    final defaults = defaultPerspectiveVps(mode);
+    if (initial.length == defaults.length && initial.isNotEmpty) {
+      return List<Offset>.of(initial);
     }
+    return defaults;
+  }
+
+  void _scheduleNotify(int mode) {
+    final vps = List<Offset>.of(_vps);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onChanged?.call(mode, vps);
+    });
   }
 
   Color _vpColorFor(int index) {
@@ -66,10 +95,14 @@ class _PerspectiveGuidesOverlayState extends State<PerspectiveGuidesOverlay> {
   void _dragVp(int index, DragUpdateDetails details, Size size) {
     if (index < 0 || index >= _vps.length) return;
     if (size.width <= 0 || size.height <= 0) return;
-    final newDx =
-        (_vps[index].dx + details.delta.dx / size.width).clamp(0.0, 1.0);
-    final newDy =
-        (_vps[index].dy + details.delta.dy / size.height).clamp(0.0, 1.0);
+    final newDx = (_vps[index].dx + details.delta.dx / size.width).clamp(
+      0.0,
+      1.0,
+    );
+    final newDy = (_vps[index].dy + details.delta.dy / size.height).clamp(
+      0.0,
+      1.0,
+    );
     setState(() {
       final next = List<Offset>.from(_vps);
       next[index] = Offset(newDx, newDy);
@@ -111,6 +144,10 @@ class _PerspectiveGuidesOverlayState extends State<PerspectiveGuidesOverlay> {
                   key: Key('vp_$i'),
                   behavior: HitTestBehavior.opaque,
                   onPanUpdate: (d) => _dragVp(i, d, size),
+                  onPanEnd: (_) => widget.onChanged?.call(
+                    widget.mode,
+                    List<Offset>.of(_vps),
+                  ),
                   child: Container(
                     width: 32,
                     height: 32,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,6 +29,7 @@ class _SceneViewerState extends State<SceneViewer> {
   bool isCreatingMode = false;
   bool isBuilderMode = false;
   int _guidesMode = 0;
+  List<Offset> _guideVps = const <Offset>[];
   List<Hotspot> _hotspots = <Hotspot>[];
   int? _activeHotspotId;
   double? _gestureStartScale;
@@ -44,6 +46,56 @@ class _SceneViewerState extends State<SceneViewer> {
     setState(() {
       _guidesMode = (_guidesMode + 1) % 4;
     });
+  }
+
+  void _onGuidesChanged(int mode, List<Offset> vps) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _guidesMode = mode;
+      _guideVps = List<Offset>.of(vps);
+    });
+    unawaited(_persistGuides(mode, vps));
+  }
+
+  Future<void> _persistGuides(int mode, List<Offset> vps) async {
+    final sceneId = _scene.id;
+    if (sceneId == null) {
+      return;
+    }
+    final horizon = vps.length >= 2
+        ? (vps[0].dy + vps[1].dy) / 2
+        : vps.isNotEmpty
+        ? vps.first.dy
+        : null;
+    await DatabaseHelper.instance.updateSceneGuides(
+      sceneId,
+      mode: mode,
+      vp1X: vps.isNotEmpty ? vps[0].dx : null,
+      vp1Y: vps.isNotEmpty ? vps[0].dy : null,
+      vp2X: vps.length >= 2 ? vps[1].dx : null,
+      vp2Y: vps.length >= 2 ? vps[1].dy : null,
+      vp3X: vps.length >= 3 ? vps[2].dx : null,
+      vp3Y: vps.length >= 3 ? vps[2].dy : null,
+      horizonY: horizon,
+    );
+  }
+
+  List<Offset> _guideVpsFromScene(Scene scene) {
+    final vps = <Offset>[
+      if (scene.vp1X != null && scene.vp1Y != null)
+        Offset(scene.vp1X!, scene.vp1Y!),
+      if (scene.vp2X != null && scene.vp2Y != null)
+        Offset(scene.vp2X!, scene.vp2Y!),
+      if (scene.vp3X != null && scene.vp3Y != null)
+        Offset(scene.vp3X!, scene.vp3Y!),
+    ];
+    if (vps.length == defaultPerspectiveVps(scene.vpMode).length &&
+        vps.isNotEmpty) {
+      return vps;
+    }
+    return defaultPerspectiveVps(scene.vpMode);
   }
 
   @override
@@ -134,11 +186,14 @@ class _SceneViewerState extends State<SceneViewer> {
                         child: _buildSceneImage(sceneData.scene.imagePath),
                       ),
                     ),
-                    Positioned.fill(
-                      child: PerspectiveGuidesOverlay(
-                        mode: isBuilderMode ? _guidesMode : 0,
+                    if (isBuilderMode)
+                      Positioned.fill(
+                        child: PerspectiveGuidesOverlay(
+                          mode: _guidesMode,
+                          initialVps: _guideVps,
+                          onChanged: _onGuidesChanged,
+                        ),
                       ),
-                    ),
                     ...sceneData.hotspots.map(
                       (hotspot) => _buildHotspot(context, hotspot, constraints),
                     ),
@@ -168,6 +223,8 @@ class _SceneViewerState extends State<SceneViewer> {
     });
     _hotspots = hotspots;
     final currentScene = await helper.getSceneById(sceneId) ?? _scene;
+    _guidesMode = currentScene.vpMode;
+    _guideVps = _guideVpsFromScene(currentScene);
     return _SceneData(currentScene, hotspots);
   }
 
