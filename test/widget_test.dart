@@ -10,6 +10,7 @@ import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/theme/isekai_theme.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Finder memoryContentContaining(String text) {
@@ -407,7 +408,7 @@ void main() {
     expect(find.byKey(const Key('delete_scene_dialog')), findsOneWidget);
     expect(
       find.text(
-        "Deseja excluir a cena 'Cena para excluir na UI'? Todos os pontos de interesse e portais desta cena serão removidos.",
+        "Deseja excluir o lugar 'Cena para excluir na UI'? Todos os pontos de interesse e portais deste lugar serão removidos.",
       ),
       findsOneWidget,
     );
@@ -420,7 +421,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
-    expect(find.text('Cena excluída'), findsOneWidget);
+    expect(find.text('[Lugar excluído]'), findsOneWidget);
   });
 
   testWidgets('SceneViewer renders custom hotspot icon image', (
@@ -556,7 +557,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Mapa do Universo'), findsOneWidget);
+    expect(find.text('Mapa-múndi'), findsOneWidget);
     expect(find.text('Salar de Uyuni'), findsOneWidget);
     expect(find.text('Cidade Flutuante'), findsOneWidget);
   });
@@ -581,10 +582,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Seu Universo Mental está vazio'), findsOneWidget);
-    expect(find.byKey(const Key('empty_create_scene_button')), findsOneWidget);
+    expect(find.text('Nenhum lugar neste mundo ainda'), findsOneWidget);
+    expect(
+      find.text('Crie seu primeiro lugar para começar a construir seu mundo.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('empty_create_place_button')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('empty_create_scene_button')));
+    await tester.tap(find.byKey(const Key('empty_create_place_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Novo lugar'), findsOneWidget);
+    expect(find.byKey(const Key('new_photo_place_option')), findsOneWidget);
+    expect(find.byKey(const Key('add_environment_button')), findsOneWidget);
+    expect(find.text('Ambiente construído'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('new_photo_place_option')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -694,7 +708,7 @@ void main() {
     expect(saved.yCoord, greaterThan(original.yCoord));
   });
 
-  testWidgets('botão de importar backup existe na AppBar', (tester) async {
+  testWidgets('backup export/import ficam no menu overflow', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: SceneListScreen()),
     );
@@ -703,7 +717,17 @@ void main() {
     });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('import_backup_button')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('overflow_menu_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
     expect(find.byKey(const Key('import_backup_button')), findsOneWidget);
+    expect(find.byKey(const Key('export_backup_button')), findsOneWidget);
+    expect(find.text('Importar backup'), findsOneWidget);
+    expect(find.text('Exportar backup'), findsOneWidget);
   });
 
   testWidgets('guias de perspectiva aparecem ao entrar no Modo Construtor',
@@ -781,5 +805,104 @@ void main() {
     await tester.runAsync(() async {
       await DatabaseHelper.instance.deleteScene(environmentId);
     });
+  });
+
+  testWidgets('hub lista foto e ambiente com o mesmo cartão', (tester) async {
+    late int environmentId;
+    await tester.runAsync(() async {
+      environmentId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Torre do Grimório',
+          imagePath: '',
+          createdAt: DateTime.now(),
+          type: 'environment',
+          width: 3.0,
+          depth: 3.0,
+          height: 2.7,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.byType(IsekaiPlaceCard), findsAtLeastNWidgets(2));
+    expect(find.text('Salar de Uyuni'), findsOneWidget);
+    expect(find.text('Torre do Grimório'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await DatabaseHelper.instance.deleteScene(environmentId);
+    });
+  });
+
+  testWidgets('ambiente mostra medidas e foto não mostra caminho', (
+    tester,
+  ) async {
+    late int environmentId;
+    await tester.runAsync(() async {
+      environmentId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Estúdio',
+          imagePath: '',
+          createdAt: DateTime.now(),
+          type: 'environment',
+          width: 4.0,
+          depth: 5.0,
+          height: 2.8,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+
+    expect(find.text('4 × 5 × 2,8 m'), findsOneWidget);
+    expect(find.text('Cena com foto'), findsWidgets);
+    expect(find.text('assets/salar.jpg'), findsNothing);
+
+    await tester.runAsync(() async {
+      await DatabaseHelper.instance.deleteScene(environmentId);
+    });
+  });
+
+  testWidgets('FAB abre a folha Novo lugar com as duas opções', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const Key('add_scene_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Novo lugar'), findsOneWidget);
+    expect(find.byKey(const Key('new_photo_place_option')), findsOneWidget);
+    expect(find.byKey(const Key('add_environment_button')), findsOneWidget);
+    expect(find.text('Ambiente construído'), findsOneWidget);
   });
 }

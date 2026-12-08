@@ -11,6 +11,7 @@ import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/services/import_service.dart';
+import 'package:ske/theme/isekai_theme.dart';
 
 const Map<String, List<double>> _environmentPresets = {
   'Quarto': [3, 3, 2.7],
@@ -28,6 +29,8 @@ String _environmentMeasureLabel(Scene scene) =>
     '${_formatMeasure(scene.width, 3)} × '
     '${_formatMeasure(scene.depth, 3)} × '
     '${_formatMeasure(scene.height, 2.7)} m';
+
+const String _photoDetail = 'Cena com foto';
 
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
@@ -94,8 +97,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             return AlertDialog(
-              backgroundColor: const Color(0xFF1E1E1E),
-              title: const Text('Nova cena'),
+              title: const Text('Nova cena com foto'),
               content: SizedBox(
                 width: double.maxFinite,
                 child: Column(
@@ -174,9 +176,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
     String? imagePath,
   ) async {
     if (name.isEmpty) {
-      ScaffoldMessenger.of(
-        dialogContext,
-      ).showSnackBar(const SnackBar(content: Text('Informe o nome da cena')));
+      showIsekaiMessage(dialogContext, 'Informe o nome do lugar');
       return;
     }
 
@@ -198,8 +198,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Cena criada com sucesso')));
+    showIsekaiMessage(context, 'Lugar criado');
   }
 
   Widget _measureSlider(
@@ -237,8 +236,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
           builder: (dialogContext, setDialogState) {
             return AlertDialog(
               key: const Key('create_environment_dialog'),
-              backgroundColor: const Color(0xFF1E1E1E),
-              title: const Text('Novo ambiente'),
+              title: const Text('Novo ambiente construído'),
               scrollable: true,
               content: SizedBox(
                 width: 300,
@@ -342,9 +340,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Ambiente criado com sucesso')),
-    );
+    showIsekaiMessage(context, 'Lugar criado');
   }
 
   Future<void> _showEnvironmentActions(Scene scene) async {
@@ -353,7 +349,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('environment_actions_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
           title: Text(scene.name),
           content: const Text('O que deseja fazer com este ambiente?'),
           actions: [
@@ -392,8 +387,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('rename_environment_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Renomear ambiente'),
+          title: const Text('Renomear lugar'),
           content: TextField(
             key: const Key('rename_environment_field'),
             controller: controller,
@@ -423,6 +417,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
+    showIsekaiMessage(context, 'Lugar renomeado');
   }
 
   Future<void> _confirmDeleteEnvironment(Scene scene) async {
@@ -435,8 +430,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('delete_environment_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Excluir ambiente'),
+          title: const Text('Excluir lugar'),
           content: Text(
             "Deseja excluir o ambiente '${scene.name}'? As peças e as memórias das peças serão removidas.",
           ),
@@ -463,9 +457,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Ambiente excluído')));
+    showIsekaiMessage(context, 'Lugar excluído');
   }
 
   Future<void> _confirmExportBackup() async {
@@ -474,7 +466,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('export_backup_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
           title: const Text('Exportar backup'),
           content: const Text(
             'O backup inclui todas as cenas, objetos e memórias. Imagens da galeria não serão incluídas neste arquivo, apenas os textos e caminhos.',
@@ -501,13 +492,15 @@ class _SceneListScreenState extends State<SceneListScreen> {
     try {
       final path = await DatabaseHelper.instance.exportDatabaseToJson();
       await Share.shareXFiles([XFile(path)], text: 'Backup do SKE');
+      if (!mounted) {
+        return;
+      }
+      showIsekaiMessage(context, 'Backup exportado');
     } catch (e) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao exportar backup: $e')),
-      );
+      showIsekaiMessage(context, 'Erro ao exportar backup: $e');
     }
   }
 
@@ -536,7 +529,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
         builder: (dialogContext) {
           return AlertDialog(
             key: const Key('import_backup_preview_dialog'),
-            backgroundColor: const Color(0xFF1E1E1E),
             title: const Text('Importar backup'),
             content: SingleChildScrollView(
               child: Column(
@@ -601,23 +593,17 @@ class _SceneListScreenState extends State<SceneListScreen> {
         return;
       }
       _reloadScenes();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Universo substituído com sucesso')),
-      );
+      showIsekaiMessage(context, 'Universo substituído');
     } on ImportException catch (e) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Falha na importação: ${e.message}')),
-      );
+      showIsekaiMessage(context, 'Falha na importação: ${e.message}');
     } catch (e) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro inesperado ao importar: $e')),
-      );
+      showIsekaiMessage(context, 'Erro inesperado ao importar: $e');
     }
   }
 
@@ -631,10 +617,9 @@ class _SceneListScreenState extends State<SceneListScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('delete_scene_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Excluir cena'),
+          title: const Text('Excluir lugar'),
           content: Text(
-            "Deseja excluir a cena '${scene.name}'? Todos os pontos de interesse e portais desta cena serão removidos.",
+            "Deseja excluir o lugar '${scene.name}'? Todos os pontos de interesse e portais deste lugar serão removidos.",
           ),
           actions: [
             TextButton(
@@ -659,52 +644,132 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Cena excluída')));
+    showIsekaiMessage(context, 'Lugar excluído');
+  }
+
+  void _showNewPlaceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          decoration: BoxDecoration(
+            color: IsekaiColors.surfaceHigh,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(
+              top: BorderSide(
+                color: IsekaiColors.gold.withValues(alpha: 0.6),
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Novo lugar',
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    color: IsekaiColors.goldSoft,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Escolha como este lugar entra no seu mundo.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: IsekaiColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                IsekaiOptionTile(
+                  key: const Key('new_photo_place_option'),
+                  icon: Icons.photo_camera,
+                  title: 'Cena com foto',
+                  description:
+                      'Use uma imagem da galeria como pano de fundo do lugar.',
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _showCreateSceneDialog();
+                  },
+                ),
+                const SizedBox(height: 10),
+                IsekaiOptionTile(
+                  key: const Key('add_environment_button'),
+                  icon: Icons.meeting_room,
+                  title: 'Ambiente construído',
+                  description:
+                      'Monte um espaço com nome, medidas e presets de cômodo.',
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _showCreateEnvironmentDialog();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Universo Mental'),
-        backgroundColor: Colors.black,
-        elevation: 0,
+        title: const Tooltip(
+          message: 'Mundo atual',
+          child: Text('Universo Mental'),
+        ),
         actions: [
           IconButton(
             key: const Key('open_universe_map_button'),
-            icon: const Icon(Icons.hub),
-            tooltip: 'Mapa do Universo',
+            icon: const Icon(Icons.public),
+            tooltip: 'Mapa-múndi',
             onPressed: _openUniverseMap,
           ),
-          IconButton(
-            key: const Key('export_backup_button'),
-            icon: const Icon(Icons.share),
-            tooltip: 'Exportar backup',
-            onPressed: _confirmExportBackup,
-          ),
-          IconButton(
-            key: const Key('import_backup_button'),
-            icon: const Icon(Icons.file_download),
-            tooltip: 'Importar backup',
-            onPressed: _confirmImportBackup,
-          ),
-          IconButton(
-            key: const Key('add_environment_button'),
-            icon: const Icon(Icons.add_business),
-            tooltip: 'Novo ambiente',
-            onPressed: _showCreateEnvironmentDialog,
+          PopupMenuButton<String>(
+            key: const Key('overflow_menu_button'),
+            tooltip: 'Mais opções',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'export') {
+                _confirmExportBackup();
+              } else if (value == 'import') {
+                _confirmImportBackup();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                key: Key('export_backup_button'),
+                value: 'export',
+                child: _OverflowMenuRow(
+                  icon: Icons.share,
+                  label: 'Exportar backup',
+                ),
+              ),
+              PopupMenuItem<String>(
+                key: Key('import_backup_button'),
+                value: 'import',
+                child: _OverflowMenuRow(
+                  icon: Icons.file_download,
+                  label: 'Importar backup',
+                ),
+              ),
+            ],
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
         key: const Key('add_scene_button'),
-        backgroundColor: Colors.amber,
-        foregroundColor: Colors.black,
-        tooltip: 'Adicionar cena',
-        onPressed: _showCreateSceneDialog,
+        tooltip: 'Novo lugar',
+        onPressed: _showNewPlaceSheet,
         child: const Icon(Icons.add),
       ),
       body: FutureBuilder<List<Scene>>(
@@ -715,88 +780,133 @@ class _SceneListScreenState extends State<SceneListScreen> {
           }
           if (snapshot.hasError) {
             return Center(
-              child: Text('Erro ao carregar cenas: ${snapshot.error}'),
+              child: Text('Erro ao carregar lugares: ${snapshot.error}'),
             );
           }
 
           final scenes = snapshot.data ?? const <Scene>[];
           if (scenes.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.public_off,
-                      size: 72,
-                      color: Colors.amber,
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Seu Universo Mental está vazio',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Crie sua primeira cena para começar a construir seu mundo.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                    const SizedBox(height: 20),
-                    ElevatedButton.icon(
-                      key: const Key('empty_create_scene_button'),
-                      onPressed: _showCreateSceneDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Criar Minha Primeira Cena'),
-                    ),
-                  ],
-                ),
-              ),
-            );
+            return _EmptyPlacesState(onCreate: _showNewPlaceSheet);
           }
 
-          return ListView.separated(
-            key: const Key('scene_list'),
-            padding: const EdgeInsets.all(16),
-            itemCount: scenes.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final scene = scenes[index];
-              final isEnvironment = scene.type == 'environment';
-              return Card(
-                color: const Color(0xFF1E1E1E),
-                child: ListTile(
-                  key: Key('scene_tile_${scene.id}'),
-                  leading: Icon(
-                    isEnvironment ? Icons.meeting_room : Icons.public,
-                    color: Colors.amber,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                child: Text(
+                  'Lugares',
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 15,
+                    letterSpacing: 1.5,
+                    color: IsekaiColors.gold.withValues(alpha: 0.9),
                   ),
-                  title: Text(scene.name),
-                  subtitle: Text(
-                    isEnvironment
-                        ? _environmentMeasureLabel(scene)
-                        : scene.imagePath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => isEnvironment
-                      ? _openEnvironment(scene)
-                      : _openScene(scene),
-                  onLongPress: () => isEnvironment
-                      ? _showEnvironmentActions(scene)
-                      : _confirmDeleteScene(scene),
                 ),
-              );
-            },
+              ),
+              Expanded(
+                child: ListView.separated(
+                  key: const Key('scene_list'),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  itemCount: scenes.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final scene = scenes[index];
+                    final isEnvironment = scene.type == 'environment';
+                    return IsekaiPlaceCard(
+                      key: Key('scene_tile_${scene.id}'),
+                      icon: isEnvironment
+                          ? Icons.meeting_room
+                          : Icons.photo_camera,
+                      title: scene.name,
+                      detail: isEnvironment
+                          ? _environmentMeasureLabel(scene)
+                          : _photoDetail,
+                      onTap: () => isEnvironment
+                          ? _openEnvironment(scene)
+                          : _openScene(scene),
+                      onLongPress: () => isEnvironment
+                          ? _showEnvironmentActions(scene)
+                          : _confirmDeleteScene(scene),
+                    );
+                  },
+                ),
+              ),
+            ],
           );
         },
       ),
+    );
+  }
+}
+
+class _EmptyPlacesState extends StatelessWidget {
+  const _EmptyPlacesState({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const IsekaiIconFrame(
+              icon: Icons.explore_outlined,
+              size: 72,
+              iconSize: 38,
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Nenhum lugar neste mundo ainda',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: isekaiSerif,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: IsekaiColors.text,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Crie seu primeiro lugar para começar a construir seu mundo.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: IsekaiColors.textMuted,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 22),
+            ElevatedButton.icon(
+              key: const Key('empty_create_place_button'),
+              onPressed: onCreate,
+              icon: const Icon(Icons.add),
+              label: const Text('Criar primeiro lugar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OverflowMenuRow extends StatelessWidget {
+  const _OverflowMenuRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: IsekaiColors.gold),
+        const SizedBox(width: 10),
+        Text(label),
+      ],
     );
   }
 }

@@ -93,6 +93,10 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 - Exclusão de ambiente passa por `deleteScene`: numa única transação remove associações, memórias ligadas às `scene_parts` do ambiente, as próprias `scene_parts`, hotspots e a cena. Assim não sobram `scene_parts` nem memórias de peças órfãs.
 - O mapa do universo não lista ambientes (escolha conservadora); portais de cenas de imagem não oferecem ambientes como destino.
 
+## Tema e widgets reutilizáveis (passo A)
+
+- `lib/theme/isekai_theme.dart` concentra a paleta azul-noite/dourado, o `ThemeData` (`buildIsekaiTheme`) e os widgets `IsekaiPlaceCard`, `IsekaiIconFrame`, `IsekaiOptionTile` e `showIsekaiMessage`. As telas herdam o tema; o hub unificado não espalha cores soltas.
+
 ## Notas anteriores
 
 - Proposta anterior (07/12/2026): Mundo > Ambiente > Peças. Peça = tipo de molde, posição, medidas, recorte(s) opcionais empilhados, memória opcional. Tabelas candidatas: ambientes, peças, recortes, vínculos peça-recorte (com ordem de empilhamento) e vínculo peça-memória. Migração só acrescenta tabelas. Imagem sobre molde: mapeamento por malha subdividida.

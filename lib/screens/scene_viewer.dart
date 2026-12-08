@@ -114,8 +114,6 @@ class _SceneViewerState extends State<SceneViewer> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         title: Text(_scene.name),
-        backgroundColor: Colors.black.withValues(alpha: 0.5),
-        elevation: 0,
         actions: [
           IconButton(
             key: const Key('parallax_toggle_button'),
@@ -448,7 +446,6 @@ class _SceneViewerState extends State<SceneViewer> {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             return AlertDialog(
-              backgroundColor: const Color(0xFF1E1E1E),
               title: const Text('Editar Cena'),
               content: SizedBox(
                 width: double.maxFinite,
@@ -605,7 +602,6 @@ class _SceneViewerState extends State<SceneViewer> {
                   selectedTargetSceneId = null;
                 }
                 return AlertDialog(
-                  backgroundColor: const Color(0xFF1E1E1E),
                   title: const Text('Novo hotspot'),
                   content: SizedBox(
                     width: double.maxFinite,
@@ -1003,7 +999,6 @@ class _SceneViewerState extends State<SceneViewer> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
           title: const Text('Excluir ponto'),
           content: const Text(
             'Deseja excluir este ponto e sua memória associada?',

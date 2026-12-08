@@ -29,6 +29,12 @@ Ordem por dependência técnica:
 ## Fase 3: Expansão Cognitiva (Futuro)
 - Zoom fractal, contexto aninhado, warping, presets de céu e água.
 
+## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
+- [x] **Passo A — Tema isekai e hub unificado de lugares**
+- [ ] **Passo B — Mundos e pastas aninhadas (schema v7)**
+- [ ] **Passo C — Notas com links, busca global e Mapa-múndi em grafo**
+- [ ] Peças criáveis pelo usuário e espaço sem limites
+
 ## Pendências técnicas
 - Confirmar se o backup inclui as imagens.
 - Assinatura fixa concluída (95b1d70), atualização por cima confirmada.

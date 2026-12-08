@@ -61,3 +61,31 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 - Como montar ambientes abertos (salar) com o mesmo molde das salas fechadas?
 - Colunas e outras peças com volume: quais entram primeiro? (coluna já entra pela planta)
 - Modo espaço sem limites: medidas nulas na cena; falta definir como o espaço cresce e como se limita o andar.
+
+# VISÃO APROVADA — 08/12/2026 (passo A)
+
+## Mundo como vault (estilo Obsidian)
+- Vários mundos separados, cada um com **pastas aninhadas**; a separação é por pasta.
+- Mover itens entre pastas, favoritos e recentes.
+- Memórias como notas: título, texto, etiquetas, links `[[ ]]` e backlinks.
+- Busca global.
+- Mapa-múndi como visão em grafo.
+
+## Lugar
+- Conceito único: **foto** ou **construído**.
+- Portais entre qualquer lugar.
+
+## Visual isekai
+- Azul-noite + dourado, títulos em serifa, janelas de status, avisos `[ ... ]`.
+- Vocabulário do mundo: Mapa-múndi, Território, Grimório, Inventário.
+- Névoa em lugares sem memórias.
+- Nível por revisão.
+
+## Ordem de construção
+1. **A** — tema + hub unificado de lugares (feito).
+2. **B** — mundos e pastas, schema v7.
+3. **C** — notas com links, busca global e grafo.
+4. Peças criáveis pelo usuário e espaço infinito.
+
+## Decisão do usuário
+- O "controle" do Obsidian é **separação por pastas**, sem senha.

@@ -5,6 +5,7 @@ import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/theme/isekai_theme.dart';
 
 class UniverseMapScreen extends StatefulWidget {
   const UniverseMapScreen({super.key});
@@ -54,8 +55,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           key: const Key('map_delete_scene_dialog'),
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Excluir cena'),
+          title: const Text('Excluir lugar'),
           content: Text(
             "Deseja excluir a cena '${scene.name}'? Todos os pontos de interesse e portais desta cena serão removidos.",
           ),
@@ -76,9 +76,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
     await DatabaseHelper.instance.deleteScene(sceneId);
     if (!mounted) return;
     _reload();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Cena excluída')));
+    showIsekaiMessage(context, 'Lugar excluído');
   }
 
   Map<int, Offset> _scenePositions(List<Scene> scenes, Size size) {
@@ -105,11 +103,8 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
       appBar: AppBar(
-        title: const Text('Mapa do Universo'),
-        backgroundColor: Colors.black,
-        elevation: 0,
+        title: const Text('Mapa-múndi'),
       ),
       body: FutureBuilder<_UniverseMapData>(
         future: _mapFuture,
@@ -124,7 +119,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
           }
           final data = snapshot.data;
           if (data == null || data.scenes.isEmpty) {
-            return const Center(child: Text('Nenhuma cena para exibir.'));
+            return const Center(child: Text('Nenhum lugar no mapa ainda.'));
           }
 
           const canvasSize = Size(2000, 2000);
