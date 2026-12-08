@@ -1,11 +1,9 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:sensors_plus/sensors_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
@@ -29,11 +27,7 @@ class _SceneViewerState extends State<SceneViewer> {
   late Scene _scene;
   bool isCreatingMode = false;
   bool isBuilderMode = false;
-  bool _isParallaxEnabled = true;
   int _guidesMode = 0;
-  double _tiltX = 0.0;
-  double _tiltY = 0.0;
-  StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
   List<Hotspot> _hotspots = <Hotspot>[];
   int? _activeHotspotId;
   double? _gestureStartScale;
@@ -44,62 +38,6 @@ class _SceneViewerState extends State<SceneViewer> {
     super.initState();
     _scene = widget.scene;
     _sceneDataFuture = _loadSceneData();
-    _startParallaxListener();
-  }
-
-  @override
-  void dispose() {
-    _stopParallaxListener();
-    super.dispose();
-  }
-
-  Offset get _parallaxOffset {
-    if (!_isParallaxEnabled || isBuilderMode) {
-      return Offset.zero;
-    }
-    return Offset(_tiltX * 20, _tiltY * 20);
-  }
-
-  void _startParallaxListener() {
-    _stopParallaxListener();
-    if (!Platform.isAndroid && !Platform.isIOS) {
-      return;
-    }
-    try {
-      _accelerometerSubscription = accelerometerEventStream().listen((
-        AccelerometerEvent event,
-      ) {
-        if (!mounted || !_isParallaxEnabled || isBuilderMode) {
-          return;
-        }
-        setState(() {
-          _tiltX = event.x.clamp(-0.1, 0.1).toDouble();
-          _tiltY = event.y.clamp(-0.1, 0.1).toDouble();
-        });
-      }, onError: (Object _) {});
-    } catch (_) {
-      _accelerometerSubscription = null;
-    }
-  }
-
-  void _stopParallaxListener() {
-    _accelerometerSubscription?.cancel();
-    _accelerometerSubscription = null;
-  }
-
-  void _toggleParallax() {
-    setState(() {
-      _isParallaxEnabled = !_isParallaxEnabled;
-      if (!_isParallaxEnabled) {
-        _tiltX = 0.0;
-        _tiltY = 0.0;
-      }
-    });
-    if (_isParallaxEnabled) {
-      _startParallaxListener();
-    } else {
-      _stopParallaxListener();
-    }
   }
 
   void _cycleGuidesMode() {
@@ -115,17 +53,6 @@ class _SceneViewerState extends State<SceneViewer> {
       appBar: AppBar(
         title: Text(_scene.name),
         actions: [
-          IconButton(
-            key: const Key('parallax_toggle_button'),
-            icon: Icon(
-              Icons.threed_rotation,
-              color: _isParallaxEnabled ? Colors.amber : null,
-            ),
-            tooltip: _isParallaxEnabled
-                ? 'Desativar efeito 2.5D'
-                : 'Ativar efeito 2.5D',
-            onPressed: _toggleParallax,
-          ),
           IconButton(
             key: const Key('builder_mode_button'),
             icon: Icon(
@@ -147,10 +74,10 @@ class _SceneViewerState extends State<SceneViewer> {
               tooltip: _guidesMode == 0
                   ? 'Guias: desligado (toque para 1 ponto)'
                   : _guidesMode == 1
-                      ? 'Guias: 1 ponto (toque para 2)'
-                      : _guidesMode == 2
-                          ? 'Guias: 2 pontos (toque para 3)'
-                          : 'Guias: 3 pontos (toque para desligar)',
+                  ? 'Guias: 1 ponto (toque para 2)'
+                  : _guidesMode == 2
+                  ? 'Guias: 2 pontos (toque para 3)'
+                  : 'Guias: 3 pontos (toque para desligar)',
               onPressed: _cycleGuidesMode,
             ),
           IconButton(
@@ -204,10 +131,7 @@ class _SceneViewerState extends State<SceneViewer> {
                                 sceneData.scene,
                               )
                             : null,
-                        child: Transform.translate(
-                          offset: _parallaxOffset,
-                          child: _buildSceneImage(sceneData.scene.imagePath),
-                        ),
+                        child: _buildSceneImage(sceneData.scene.imagePath),
                       ),
                     ),
                     Positioned.fill(
@@ -216,8 +140,7 @@ class _SceneViewerState extends State<SceneViewer> {
                       ),
                     ),
                     ...sceneData.hotspots.map(
-                      (hotspot) =>
-                          _buildHotspot(context, hotspot, constraints),
+                      (hotspot) => _buildHotspot(context, hotspot, constraints),
                     ),
                   ],
                 ),
@@ -253,17 +176,8 @@ class _SceneViewerState extends State<SceneViewer> {
       isBuilderMode = !isBuilderMode;
       if (isBuilderMode) {
         isCreatingMode = false;
-        _tiltX = 0.0;
-        _tiltY = 0.0;
       }
     });
-    if (_isParallaxEnabled) {
-      if (isBuilderMode) {
-        _stopParallaxListener();
-      } else {
-        _startParallaxListener();
-      }
-    }
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -435,8 +349,6 @@ class _SceneViewerState extends State<SceneViewer> {
     );
   }
 
-
-
   void _showEditSceneDialog() {
     final nameController = TextEditingController(text: _scene.name);
     final imagePathController = TextEditingController(text: _scene.imagePath);
@@ -484,7 +396,6 @@ class _SceneViewerState extends State<SceneViewer> {
                         ),
                       ),
                     ),
-
                   ],
                 ),
               ),
@@ -890,13 +801,13 @@ class _SceneViewerState extends State<SceneViewer> {
     ).showSnackBar(const SnackBar(content: Text('Hotspot criado com sucesso')));
   }
 
-
-
   Widget _buildHotspotIcon(Hotspot hotspot, {required bool isBuilder}) {
     final isPortal = hotspot.targetSceneId != null || hotspot.type == 'portal';
     if (hotspot.customIconPath != null) {
       final customIconPath = hotspot.customIconPath!;
-      final iconKey = Key('hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}');
+      final iconKey = Key(
+        'hotspot_icon_${hotspot.id ?? hotspot.label.hashCode}',
+      );
       final fallback = _HotspotMarker(isPortal: isPortal, pulse: isBuilder);
       if (customIconPath.startsWith('http')) {
         return Image.network(
@@ -938,55 +849,52 @@ class _SceneViewerState extends State<SceneViewer> {
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
-      child: Transform.translate(
-        offset: _parallaxOffset,
-        child: Transform.rotate(
-          angle: hotspot.rotation,
-          child: Transform.scale(
-            scale: hotspot.scale,
-            child: GestureDetector(
-              key: Key('hotspot_${hotspot.id}'),
-              onTap: isBuilderMode
-                  ? null
-                  : hotspot.id == null && hotspot.targetSceneId == null
-                  ? null
-                  : () => _handleHotspotTap(context, hotspot),
-              onLongPress: isBuilderMode || hotspot.id == null
-                  ? null
-                  : () => _confirmDeleteHotspot(hotspot.id!),
-              onScaleStart: isBuilderMode
-                  ? (_) => _onHotspotScaleStart(hotspot)
-                  : null,
-              onScaleUpdate: isBuilderMode
-                  ? (details) =>
-                        _onHotspotScaleUpdate(details, hotspot, constraints)
-                  : null,
-              onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
-                  const SizedBox(height: 4),
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      hotspot.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
-                    ),
+      child: Transform.rotate(
+        angle: hotspot.rotation,
+        child: Transform.scale(
+          scale: hotspot.scale,
+          child: GestureDetector(
+            key: Key('hotspot_${hotspot.id}'),
+            onTap: isBuilderMode
+                ? null
+                : hotspot.id == null && hotspot.targetSceneId == null
+                ? null
+                : () => _handleHotspotTap(context, hotspot),
+            onLongPress: isBuilderMode || hotspot.id == null
+                ? null
+                : () => _confirmDeleteHotspot(hotspot.id!),
+            onScaleStart: isBuilderMode
+                ? (_) => _onHotspotScaleStart(hotspot)
+                : null,
+            onScaleUpdate: isBuilderMode
+                ? (details) =>
+                      _onHotspotScaleUpdate(details, hotspot, constraints)
+                : null,
+            onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
+                const SizedBox(height: 4),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
                   ),
-                ],
-              ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    hotspot.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

@@ -502,45 +502,6 @@ void main() {
     expect(find.byKey(const Key('builder_mode_button')), findsOneWidget);
   });
 
-  testWidgets('SceneViewer toggles parallax effect', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: [FlutterQuillLocalizations.delegate],
-        home: SceneViewer(scene: salarScene),
-      ),
-    );
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump();
-
-    final button = find.byKey(const Key('parallax_toggle_button'));
-    expect(button, findsOneWidget);
-
-    var icon = tester.widget<Icon>(
-      find.descendant(of: button, matching: find.byType(Icon)),
-    );
-    expect(icon.color, Colors.amber);
-
-    await tester.tap(button);
-    await tester.pump();
-
-    icon = tester.widget<Icon>(
-      find.descendant(of: button, matching: find.byType(Icon)),
-    );
-    expect(icon.color, isNot(Colors.amber));
-
-    await tester.tap(button);
-    await tester.pump();
-
-    icon = tester.widget<Icon>(
-      find.descendant(of: button, matching: find.byType(Icon)),
-    );
-    expect(icon.color, Colors.amber);
-  });
-
   testWidgets('UniverseMapScreen opens and shows scene names', (
     WidgetTester tester,
   ) async {
@@ -709,9 +670,7 @@ void main() {
   });
 
   testWidgets('backup export/import ficam no menu overflow', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: SceneListScreen()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 400));
     });
@@ -730,11 +689,10 @@ void main() {
     expect(find.text('Exportar backup'), findsOneWidget);
   });
 
-  testWidgets('guias de perspectiva aparecem ao entrar no Modo Construtor',
-      (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(home: SceneViewer(scene: salarScene)),
-    );
+  testWidgets('guias de perspectiva aparecem ao entrar no Modo Construtor', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: salarScene)));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -746,10 +704,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(
-      find.byKey(const Key('perspective_guides_button')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('perspective_guides_button')), findsOneWidget);
     expect(find.byKey(const Key('vp_0')), findsNothing);
 
     await tester.tap(find.byKey(const Key('perspective_guides_button')));
@@ -881,9 +836,7 @@ void main() {
     });
   });
 
-  testWidgets('FAB abre a folha Novo lugar com as duas opções', (
-    tester,
-  ) async {
+  testWidgets('FAB abre a folha Novo lugar com as duas opções', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         localizationsDelegates: [FlutterQuillLocalizations.delegate],
