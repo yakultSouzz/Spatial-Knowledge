@@ -82,6 +82,15 @@ class ImportService {
     'width',
     'depth',
     'height',
+    'vp_mode',
+    'vp1_x',
+    'vp1_y',
+    'vp2_x',
+    'vp2_y',
+    'vp3_x',
+    'vp3_y',
+    'horizon_y',
+    'floor_y',
   };
 
   static const Set<String> _hotspotColumns = {
@@ -143,14 +152,19 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version != 1 && version != 2) {
+    if (version != 1 && version != 2 && version != 3) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
     final scenes = _readList(decoded, 'scenes', _sceneColumns);
+    _validateSceneGuideTypes(scenes);
     final hotspots = _readList(decoded, 'hotspots', _hotspotColumns);
     final memories = _readList(decoded, 'memories', _memoryColumns);
-    final associations = _readList(decoded, 'associations', _associationColumns);
+    final associations = _readList(
+      decoded,
+      'associations',
+      _associationColumns,
+    );
     final rawSceneParts = decoded['sceneParts'];
     final sceneParts = rawSceneParts is List
         ? _readList(decoded, 'sceneParts', _scenePartColumns)
@@ -319,6 +333,37 @@ class ImportService {
       result.add(map);
     }
     return result;
+  }
+
+  static const Set<String> _guideNumberColumns = {
+    'vp1_x',
+    'vp1_y',
+    'vp2_x',
+    'vp2_y',
+    'vp3_x',
+    'vp3_y',
+    'horizon_y',
+    'floor_y',
+  };
+
+  void _validateSceneGuideTypes(List<Map<String, dynamic>> scenes) {
+    for (var i = 0; i < scenes.length; i++) {
+      final row = scenes[i];
+      final mode = row['vp_mode'];
+      if (mode != null && mode is! int) {
+        throw ImportException(
+          'scenes[$i].vp_mode deve ser inteiro ou nulo: $mode',
+        );
+      }
+      for (final column in _guideNumberColumns) {
+        final value = row[column];
+        if (value != null && value is! num) {
+          throw ImportException(
+            'scenes[$i].$column deve ser número ou nulo: $value',
+          );
+        }
+      }
+    }
   }
 
   void _validatePkUniqueness(

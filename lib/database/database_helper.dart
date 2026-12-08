@@ -660,22 +660,7 @@ class DatabaseHelper {
 
   Future<String> exportDatabaseToJson({Directory? directory}) async {
     final db = await database;
-    // v2 ainda não exporta as colunas de guias (v7); isso entra no v3.
-    final scenes = await db.query(
-      'scenes',
-      columns: const [
-        'id',
-        'name',
-        'image_path',
-        'created_at',
-        'is360',
-        'type',
-        'width',
-        'depth',
-        'height',
-      ],
-      orderBy: 'id ASC',
-    );
+    final scenes = await db.query('scenes', orderBy: 'id ASC');
     final hotspots = await db.query('hotspots', orderBy: 'id ASC');
     final memories = await db.query('memories', orderBy: 'id ASC');
     final associations = await db.query(
@@ -685,7 +670,7 @@ class DatabaseHelper {
     final sceneParts = await db.query('scene_parts', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 2,
+      'version': 3,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

@@ -165,10 +165,7 @@ void main() {
       ],
     );
 
-    await expectLater(
-      ImportService().execute(invalid),
-      throwsA(anything),
-    );
+    await expectLater(ImportService().execute(invalid), throwsA(anything));
 
     final after = await DatabaseHelper.instance.getAllScenes();
     expect(after.length, before.length);
@@ -224,8 +221,7 @@ void main() {
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
 
-    final rows = await (await DatabaseHelper.instance.database)
-        .query('scenes');
+    final rows = await (await DatabaseHelper.instance.database).query('scenes');
     expect(rows.length, 1);
     expect(rows.first['is360'], 1);
   });
@@ -269,7 +265,7 @@ void main() {
     expect(scenes.map((s) => s.id).toList(), [1, 5, 9]);
   });
 
-  test('T11: round-trip v2 inclui scene_parts', () async {
+  test('T11: round-trip v3 inclui scene_parts', () async {
     await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
     await DatabaseHelper.instance.replaceAllData(
       scenes: const [],
@@ -299,7 +295,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 2);
+    expect(parsed.preview.backupVersion, 3);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -313,5 +309,153 @@ void main() {
     final parsed = await ImportService().parse(json);
     expect(parsed.sceneParts, isEmpty);
     expect(parsed.preview.backupVersion, 1);
+  });
+
+  test('T13: round-trip v3 preserva guias de perspectiva', () async {
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Cena guiada',
+        imagePath: 'assets/salar.jpg',
+        createdAt: DateTime.now(),
+        vpMode: 2,
+        vp1X: 0.2,
+        vp1Y: 0.4,
+        vp2X: 0.8,
+        vp2Y: 0.4,
+        horizonY: 0.4,
+      ),
+    );
+
+    final tempDir = await Directory.systemTemp.createTemp('ske_import_v3_');
+    final path = await DatabaseHelper.instance.exportDatabaseToJson(
+      directory: tempDir,
+    );
+    final json = await File(path).readAsString();
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 3);
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 3);
+    await ImportService().execute(parsed);
+
+    final saved = await DatabaseHelper.instance.getSceneById(sceneId);
+    expect(saved?.vpMode, 2);
+    expect(saved?.vp1X, closeTo(0.2, 1e-9));
+    expect(saved?.vp2Y, closeTo(0.4, 1e-9));
+    expect(saved?.horizonY, closeTo(0.4, 1e-9));
+    expect(saved?.floorY, isNull);
+  });
+
+  test('T14: backup v2 antigo importa com guias nulas', () async {
+    final json = jsonEncode({
+      'version': 2,
+      'scenes': [
+        {
+          'id': 3,
+          'name': 'Cena v2',
+          'image_path': 'assets/salar.jpg',
+          'created_at': DateTime.now().toIso8601String(),
+          'is360': 0,
+          'type': 'image',
+          'width': null,
+          'depth': null,
+          'height': null,
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+    });
+
+    final parsed = await ImportService().parse(json);
+    await ImportService().execute(parsed);
+
+    final saved = await DatabaseHelper.instance.getSceneById(3);
+    expect(saved?.name, 'Cena v2');
+    expect(saved?.vpMode, 0);
+    expect(saved?.vp1X, isNull);
+    expect(saved?.horizonY, isNull);
+  });
+
+  test('T15: versão 4 é rejeitada', () async {
+    await expectLater(
+      ImportService().parse(
+        '{"version": 4, "scenes": [], "hotspots": [], '
+        '"memories": [], "associations": []}',
+      ),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('Versão'),
+        ),
+      ),
+    );
+  });
+
+  test('T16: coluna desconhecida em scenes é rejeitada', () async {
+    final json = jsonEncode({
+      'version': 3,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Cena',
+          'image_path': 'assets/salar.jpg',
+          'created_at': DateTime.now().toIso8601String(),
+          'foo': 1,
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('coluna desconhecida'),
+        ),
+      ),
+    );
+  });
+
+  test('T17: tipos inválidos nas guias são rejeitados', () async {
+    final json = jsonEncode({
+      'version': 3,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Cena',
+          'image_path': 'assets/salar.jpg',
+          'created_at': DateTime.now().toIso8601String(),
+          'vp_mode': 1,
+          'vp1_x': 'não é número',
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('vp1_x'),
+        ),
+      ),
+    );
   });
 }
