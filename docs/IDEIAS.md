@@ -89,3 +89,20 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 
 ## Decisão do usuário
 - O "controle" do Obsidian é **separação por pastas**, sem senha.
+
+# DECISÕES — Lugar unificado (S1/S2/S3, 08/12/2026)
+
+Respostas às dúvidas do relatório 18, adotadas por padrão:
+
+1. **Um plano de chão por Lugar** (sem andares nesta fase).
+2. **Ambiente construído continua existindo sem foto** (molde vazio).
+3. **Portais entre foto e molde ficam para depois**; nesta fase os portais continuam só entre lugares de foto.
+4. **Posição do observador persistida por Lugar**: desejada, mas fica para um passo futuro (não fazer agora).
+5. **Backup exporta só v3**; a importação continua aceitando v1, v2 e v3.
+
+## Plano seguinte (relatório 18)
+
+- **S4** — chão pela perspectiva (derivar o plano a partir dos VPs/horizonte e posicionar marcadores no chão).
+- **S5** — andar na direção do ponto de fuga (avançar/recuar com zoom limitado da foto).
+- **S6** — tema isekai no molde (`RoomScreen`).
+- **S7** — recorte de foto na peça (Etapa 2: foto vestindo o molde).

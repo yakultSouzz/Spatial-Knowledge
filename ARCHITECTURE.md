@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 7 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -10,6 +10,9 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 - `image_path` TEXT NOT NULL
 - `created_at` TEXT NOT NULL
 - `is360` INTEGER DEFAULT 0 (legado preservado; não usado no fluxo atual)
+- `type` TEXT DEFAULT 'image' (`image` = foto; `environment` = molde construído)
+- `width`, `depth`, `height` REAL (medidas do molde; nulas em fotos)
+- `vp_mode` INTEGER DEFAULT 0; `vp1_x`, `vp1_y`, `vp2_x`, `vp2_y`, `vp3_x`, `vp3_y`, `horizon_y`, `floor_y` REAL (guias de perspectiva normalizadas 0..1; nulas = defaults)
 
 2. `hotspots`
 - `id` INTEGER PK AUTOINCREMENT
@@ -37,6 +40,18 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 - `relation_type` TEXT NOT NULL
 - PK composta (`hotspot_id`, `memory_id`)
 
+5. `scene_parts`
+- `id` INTEGER PK AUTOINCREMENT
+- `scene_id` INTEGER NOT NULL FK → `scenes(id)` ON DELETE CASCADE
+- `part_type` TEXT NOT NULL (`piece_*` e `column`)
+- `x`, `y`, `z`, `width`, `height`, `depth`, `rotation` REAL
+- `color` INTEGER (ARGB)
+- `image_path` TEXT (reservado para recortes; nulo no fluxo atual)
+- `memory_id` INTEGER FK → `memories(id)` ON DELETE SET NULL
+- `z_order` INTEGER DEFAULT 0
+
+Backup JSON: versão 3 (exporta `scenes` com as guias, `scene_parts` e demais tabelas). A importação aceita v1, v2 e v3; versões maiores são rejeitadas.
+
 ## Stack
 
 - Flutter/Dart (`sdk: ^3.14.0`)
@@ -44,14 +59,13 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 - Banco local: `sqflite` (+ `sqflite_common_ffi` em testes/dev)
 - Editor rich text: `flutter_quill`, `flutter_quill_extensions`
 - Mídia/arquivos: `image_picker`, `file_picker`, `path_provider`, `path`, `share_plus`
-- Sensores: `sensors_plus` (parallax)
 - Utilitário: `provider` está no `pubspec.yaml` (uso efetivo no app: a confirmar)
 
 ## Telas e serviços principais
 
 - `lib/main.dart`: inicialização e entrada do app.
 - `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup, entrada para o protótipo de quarto.
-- `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); parallax por giroscópio; overlay de guias.
+- `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor).
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
@@ -63,19 +77,20 @@ Schema atual: versão 5 (`database_helper.dart`, migrações em `onUpgrade`).
 
 `lib/screens/room_screen.dart`:
 - Desenho em `CustomPaint`/Canvas (sem modelo 3D).
-- Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores, colunas e memórias só em memória do app.
+- Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores, colunas e memórias persistem no banco (`scenes`/`scene_parts`).
 - Seis peças planas (`_Piece`) com cor própria e malha de 50 cm / 1 m para escala: frente, direita, trás, esquerda, chão e teto.
 - Vista "Planta": cria, move (arrasto) e remove colunas (40 x 40 cm) em grade de 25 cm; posição do observador e direção do olhar exibidas.
 - Colunas aparecem no 3D (faces voltadas para a câmera), têm colisão com margem e memória por toque.
 - Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral; margem de 40 cm nas paredes.
 - Toque usa raio/projeção para identificar peça ou coluna; distância máxima `_reach = 1.8` m.
-- Memórias ficam apenas em memória do app (`static Map<String, List<String>>`), não no banco.
+- Memórias ficam no banco: peças fixas e colunas guardam `memory_id` em `scene_parts`.
 
 ## Overlay de perspectiva
 
 `lib/widgets/perspective_guides_overlay.dart`:
 - Modos 0/1/2/3 pontos.
-- VPs arrastáveis em memória (não persistem).
+- VPs arrastáveis, normalizados 0..1; o pai recebe os pontos ao terminar o arraste ou trocar o modo.
+- Guias persistidas em `scenes` (schema v7); sem valores salvos, usam os defaults do modo.
 - Desenho por `CustomPainter`; integrado ao Modo Construtor no `SceneViewer`.
 
 ## Proposta, ainda não implementada

@@ -24,16 +24,25 @@ Ordem por dependência técnica:
 - [ ] Vestir molde com recorte retangular (sem warp — Fase 3)
 - [ ] Empilhar recortes
 - [ ] Memórias ligadas a peças e recortes
-- [ ] Remover o parallax por giroscópio
+- [x] Remover o parallax por giroscópio
 
 ## Fase 3: Expansão Cognitiva (Futuro)
 - Zoom fractal, contexto aninhado, warping, presets de céu e água.
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas (schema v7)**
+- [ ] **Passo B — Mundos e pastas aninhadas**
 - [ ] **Passo C — Notas com links, busca global e Mapa-múndi em grafo**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
+
+## Lugar unificado (S1–S3 feitos, 08/12/2026)
+- [x] **S1 — Remover paralaxe/sensor do visualizador**
+- [x] **S2 — Schema v7 com guias de perspectiva persistidas**
+- [x] **S3 — Backup v3 com guias de perspectiva**
+- [ ] **S6 — Tema isekai no molde (`RoomScreen`)**
+- [ ] **S4 — Chão pela perspectiva**
+- [ ] **S5 — Andar na direção do ponto de fuga**
+- [ ] **S7 — Recorte de foto na peça**
 
 ## Pendências técnicas
 - Confirmar se o backup inclui as imagens.
