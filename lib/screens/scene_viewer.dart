@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/ground_plane.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
@@ -31,6 +32,8 @@ class _SceneViewerState extends State<SceneViewer> {
   bool isBuilderMode = false;
   int _guidesMode = 0;
   List<Offset> _guideVps = const <Offset>[];
+  double _horizonY = defaultGroundHorizonY;
+  bool _showFloorGrid = false;
   List<Hotspot> _hotspots = <Hotspot>[];
   int? _activeHotspotId;
   double? _gestureStartScale;
@@ -56,8 +59,33 @@ class _SceneViewerState extends State<SceneViewer> {
     setState(() {
       _guidesMode = mode;
       _guideVps = List<Offset>.of(vps);
+      _horizonY = resolveGroundHorizonY(
+        mode: mode,
+        horizonY: _scene.horizonY,
+        vp1Y: vps.isNotEmpty ? vps[0].dy : null,
+        vp2Y: vps.length >= 2 ? vps[1].dy : null,
+        vp3Y: vps.length >= 3 ? vps[2].dy : null,
+      );
     });
     unawaited(_persistGuides(mode, vps));
+  }
+
+  void _toggleFloorGrid() {
+    setState(() {
+      _showFloorGrid = !_showFloorGrid;
+    });
+  }
+
+  bool get _hasGuideHorizon => _guidesMode > 0 && _guideVps.isNotEmpty;
+
+  double get _principalVpX {
+    if (_guideVps.isEmpty) {
+      return 0.5;
+    }
+    if (_guidesMode >= 3 && _guideVps.length >= 3) {
+      return _guideVps[2].dx;
+    }
+    return _guideVps.first.dx;
   }
 
   Future<void> _persistGuides(int mode, List<Offset> vps) async {
@@ -133,6 +161,16 @@ class _SceneViewerState extends State<SceneViewer> {
                   : 'Guias: 3 pontos (toque para desligar)',
               onPressed: _cycleGuidesMode,
             ),
+          if (isBuilderMode)
+            IconButton(
+              key: const Key('floor_toggle_button'),
+              icon: Icon(
+                Icons.grid_on,
+                color: _showFloorGrid ? IsekaiColors.gold : null,
+              ),
+              tooltip: _showFloorGrid ? 'Chão: grade ligada' : 'Chão: conferir horizonte',
+              onPressed: _toggleFloorGrid,
+            ),
           IconButton(
             key: const Key('edit_scene_button'),
             icon: const Icon(Icons.edit),
@@ -195,9 +233,51 @@ class _SceneViewerState extends State<SceneViewer> {
                           onChanged: _onGuidesChanged,
                         ),
                       ),
+                    if (isBuilderMode && _showFloorGrid)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: const Key('floor_grid_overlay'),
+                            painter: _FloorGridPainter(
+                              horizonY: _horizonY,
+                              vanishingX: _principalVpX,
+                            ),
+                          ),
+                        ),
+                      ),
                     ...sceneData.hotspots.map(
                       (hotspot) => _buildHotspot(context, hotspot, constraints),
                     ),
+                    if (isBuilderMode && _showFloorGrid && !_hasGuideHorizon)
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 12,
+                        child: IgnorePointer(
+                          child: Container(
+                            key: const Key('floor_hint'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: IsekaiColors.background.withValues(alpha: 0.85),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: IsekaiColors.gold.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            child: const Text(
+                              'Arraste os pontos de fuga para o horizonte da foto',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: IsekaiColors.goldSoft,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               );
@@ -226,6 +306,13 @@ class _SceneViewerState extends State<SceneViewer> {
     final currentScene = await helper.getSceneById(sceneId) ?? _scene;
     _guidesMode = currentScene.vpMode;
     _guideVps = _guideVpsFromScene(currentScene);
+    _horizonY = resolveGroundHorizonY(
+      mode: _guidesMode,
+      horizonY: currentScene.horizonY,
+      vp1Y: currentScene.vp1Y,
+      vp2Y: currentScene.vp2Y,
+      vp3Y: currentScene.vp3Y,
+    );
     return _SceneData(currentScene, hotspots);
   }
 
@@ -1060,6 +1147,56 @@ class _SceneViewerState extends State<SceneViewer> {
       ),
     );
   }
+}
+
+class _FloorGridPainter extends CustomPainter {
+  _FloorGridPainter({required this.horizonY, required this.vanishingX});
+
+  final double horizonY;
+  final double vanishingX;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) {
+      return;
+    }
+    final h = horizonY.clamp(0.0, 1.0);
+    final horizonPx = h * size.height;
+    final vp = Offset(vanishingX * size.width, horizonPx);
+    final depthPaint = Paint()
+      ..color = IsekaiColors.gold.withValues(alpha: 0.22)
+      ..strokeWidth = 0.8
+      ..style = PaintingStyle.stroke;
+    final horizonPaint = Paint()
+      ..color = IsekaiColors.gold.withValues(alpha: 0.4)
+      ..strokeWidth = 1;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, horizonPx, size.width, size.height));
+    for (final depth in const <double>[2, 3, 4, 5, 6, 8, 10, 12]) {
+      final y = h + 1 / depth;
+      if (y > 1) {
+        continue;
+      }
+      final py = y * size.height;
+      canvas.drawLine(Offset(0, py), Offset(size.width, py), depthPaint);
+    }
+    for (var i = 0; i <= 8; i++) {
+      final x = size.width * i / 8;
+      canvas.drawLine(Offset(x, size.height), vp, depthPaint);
+    }
+    canvas.restore();
+
+    canvas.drawLine(
+      Offset(0, horizonPx),
+      Offset(size.width, horizonPx),
+      horizonPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _FloorGridPainter oldDelegate) =>
+      oldDelegate.horizonY != horizonY || oldDelegate.vanishingX != vanishingX;
 }
 
 class _HotspotMarker extends StatelessWidget {
