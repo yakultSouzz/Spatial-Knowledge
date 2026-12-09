@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:ske/theme/isekai_theme.dart';
+
 /// VPs padrão para um modo de guias de perspectiva.
 ///
 /// Modos: 0 (desligado), 1 (sala), 2 (rua), 3 (aérea).
@@ -33,8 +35,8 @@ class PerspectiveGuidesOverlay extends StatefulWidget {
     required this.mode,
     this.initialVps = const <Offset>[],
     this.onChanged,
-    this.color = Colors.cyanAccent,
-    this.secondaryColor = Colors.pinkAccent,
+    this.color = IsekaiColors.gold,
+    this.secondaryColor = IsekaiColors.goldSoft,
   });
 
   /// 0 = desligado, 1 = 1 ponto, 2 = 2 pontos, 3 = 3 pontos.

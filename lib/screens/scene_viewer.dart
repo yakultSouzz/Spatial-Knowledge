@@ -12,6 +12,7 @@ import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/services/file_service.dart';
+import 'package:ske/theme/isekai_theme.dart';
 import 'package:ske/widgets/perspective_guides_overlay.dart';
 
 class SceneViewer extends StatefulWidget {
@@ -109,7 +110,7 @@ class _SceneViewerState extends State<SceneViewer> {
             key: const Key('builder_mode_button'),
             icon: Icon(
               Icons.dashboard_customize,
-              color: isBuilderMode ? Colors.amber : null,
+              color: isBuilderMode ? IsekaiColors.gold : null,
             ),
             tooltip: isBuilderMode
                 ? 'Sair do Modo Construtor'
@@ -121,7 +122,7 @@ class _SceneViewerState extends State<SceneViewer> {
               key: const Key('perspective_guides_button'),
               icon: Icon(
                 Icons.grid_4x4,
-                color: _guidesMode > 0 ? Colors.amber : null,
+                color: _guidesMode > 0 ? IsekaiColors.gold : null,
               ),
               tooltip: _guidesMode == 0
                   ? 'Guias: desligado (toque para 1 ponto)'
@@ -142,8 +143,8 @@ class _SceneViewerState extends State<SceneViewer> {
       ),
       floatingActionButton: FloatingActionButton(
         key: const Key('add_hotspot_button'),
-        backgroundColor: Colors.amber,
-        foregroundColor: Colors.black,
+        backgroundColor: IsekaiColors.gold,
+        foregroundColor: IsekaiColors.background,
         tooltip: 'Adicionar hotspot',
         onPressed: _enableCreatingMode,
         child: const Icon(Icons.add),
@@ -1074,12 +1075,12 @@ class _HotspotMarker extends StatelessWidget {
       height: 32,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.amber.withValues(alpha: pulse ? 0.45 : 0.30),
-        border: Border.all(color: Colors.amber, width: 2),
+        color: IsekaiColors.gold.withValues(alpha: pulse ? 0.45 : 0.30),
+        border: Border.all(color: IsekaiColors.gold, width: 2),
         boxShadow: pulse
             ? [
                 BoxShadow(
-                  color: Colors.amber.withValues(alpha: 0.55),
+                  color: IsekaiColors.gold.withValues(alpha: 0.55),
                   blurRadius: 10,
                 ),
               ]
@@ -1088,7 +1089,7 @@ class _HotspotMarker extends StatelessWidget {
       child: Icon(
         isPortal ? Icons.arrow_forward : Icons.menu_book,
         size: 16,
-        color: Colors.black,
+        color: IsekaiColors.background,
       ),
     );
     if (!pulse) return icon;
