@@ -12,6 +12,32 @@ abstract final class IsekaiColors {
   static const danger = Color(0xFF9E3B4B);
 }
 
+/// Paleta do molde (ambiente construído): faces distinguíveis entre si,
+/// chão quente escuro, teto frio claro e dourado nos destaques.
+abstract final class IsekaiMoldColors {
+  static const wallFront = Color(0xFF4A6B7C);
+  static const wallRight = Color(0xFF5A5378);
+  static const wallBack = Color(0xFF354C5C);
+  static const wallLeft = Color(0xFF6A5E6E);
+  static const floor = Color(0xFF4A382B);
+  static const ceiling = Color(0xFF8E9AAE);
+
+  static const columnLight = Color(0xFF8C97A8);
+  static const columnDark = Color(0xFF6E7A8C);
+  static const columnEdge = Color(0xCCD8B65A);
+
+  static const planBackground = Color(0xFF16203A);
+  static const planGrid = Color(0x3DD8B65A);
+  static const planBorder = Color(0xFFD8B65A);
+  static const planColumn = Color(0xFF6E7A8C);
+  static const planSelected = Color(0xFFD8B65A);
+  static const planObserver = Color(0xFFE8D49A);
+
+  static const gridMinorStrength = 0.14;
+  static const gridMajorStrength = 0.24;
+  static const gridEdgeStrength = 0.40;
+}
+
 /// Fonte serifada do sistema, usada em títulos e nomes de cartões.
 const String isekaiSerif = 'serif';
 

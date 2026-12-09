@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/theme/isekai_theme.dart';
 
 /// Molde de ambiente em primeira pessoa com persistência.
 /// D11=SIM, D12=A, D13=A, D14=A.
@@ -72,17 +73,17 @@ List<_Piece> _buildPieces(_Dims d) {
   final z = d.length / 2;
   const up = _V(0, 1, 0);
   return [
-    _Piece('Parede da frente', const Color(0xFF9DB4A8), _V(-x, 0, -z),
+    _Piece('Parede da frente', IsekaiMoldColors.wallFront, _V(-x, 0, -z),
         const _V(1, 0, 0), up, d.width, d.height),
-    _Piece('Parede da direita', const Color(0xFFC4A08C), _V(x, 0, -z),
+    _Piece('Parede da direita', IsekaiMoldColors.wallRight, _V(x, 0, -z),
         const _V(0, 0, 1), up, d.length, d.height),
-    _Piece('Parede de trás', const Color(0xFFA5A1BC), _V(x, 0, z),
+    _Piece('Parede de trás', IsekaiMoldColors.wallBack, _V(x, 0, z),
         const _V(-1, 0, 0), up, d.width, d.height),
-    _Piece('Parede da esquerda', const Color(0xFFCDBB8C), _V(-x, 0, z),
+    _Piece('Parede da esquerda', IsekaiMoldColors.wallLeft, _V(-x, 0, z),
         const _V(0, 0, -1), up, d.length, d.height),
-    _Piece('Chão', const Color(0xFF8F6A4C), _V(-x, 0, z), const _V(1, 0, 0),
+    _Piece('Chão', IsekaiMoldColors.floor, _V(-x, 0, z), const _V(1, 0, 0),
         const _V(0, 0, -1), d.width, d.length),
-    _Piece('Teto', const Color(0xFFD9D5CA), _V(-x, d.height, -z),
+    _Piece('Teto', IsekaiMoldColors.ceiling, _V(-x, d.height, -z),
         const _V(1, 0, 0), const _V(0, 0, 1), d.width, d.length),
   ];
 }
@@ -159,6 +160,7 @@ class _RoomScreenState extends State<RoomScreen> {
   static void reset() {}
 
   int? _sceneId;
+  String _sceneName = 'Molde';
   bool _loading = true;
   _Dims _dims = const _Dims(3, 3, 2.7);
   List<_Piece> _pieces = _buildPieces(const _Dims(3, 3, 2.7));
@@ -218,8 +220,10 @@ class _RoomScreenState extends State<RoomScreen> {
       scene.depth ?? 3,
       scene.height ?? 2.7,
     );
+    final sceneName = scene.name.trim();
     setState(() {
       _sceneId = sid;
+      _sceneName = sceneName.isEmpty ? 'Molde' : sceneName;
       _dims = dims;
       _pieces = _buildPieces(dims);
       _columns = columns;
@@ -731,7 +735,7 @@ class _RoomScreenState extends State<RoomScreen> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Molde'),
+        title: Text(_sceneName),
         actions: [
           TextButton.icon(
             onPressed: _togglePlan,
@@ -1000,7 +1004,8 @@ class _RoomPainter extends CustomPainter {
     canvas.drawLine(_project(a, size, f), _project(b, size, f), paint);
   }
 
-  void _piece(Canvas canvas, Size size, double f, _Piece p) {
+  void _piece(Canvas canvas, Size size, double f, _Piece p,
+      {Color? edgeColor}) {
     _fill(
       canvas,
       size,
@@ -1009,13 +1014,17 @@ class _RoomPainter extends CustomPainter {
       Paint()..color = p.color,
     );
     final minor = Paint()
-      ..color = Color.lerp(p.color, Colors.black, 0.18)!
+      ..color = Color.lerp(p.color, IsekaiColors.background,
+          IsekaiMoldColors.gridMinorStrength)!
       ..strokeWidth = 1;
     final major = Paint()
-      ..color = Color.lerp(p.color, Colors.black, 0.32)!
+      ..color = Color.lerp(p.color, IsekaiColors.background,
+          IsekaiMoldColors.gridMajorStrength)!
       ..strokeWidth = 1.5;
     final edge = Paint()
-      ..color = Color.lerp(p.color, Colors.black, 0.5)!
+      ..color = edgeColor ??
+          Color.lerp(p.color, IsekaiColors.background,
+              IsekaiMoldColors.gridEdgeStrength)!
       ..strokeWidth = 2;
     for (var i = 1; i * 0.5 < p.w; i++) {
       _line(canvas, size, f, p.at(i * 0.5, 0), p.at(i * 0.5, p.h),
@@ -1034,8 +1043,8 @@ class _RoomPainter extends CustomPainter {
   List<_Piece> _faces(_Column c) {
     const up = _V(0, 1, 0);
     const side = _colHalf * 2;
-    const light = Color(0xFFB9C4CC);
-    const dark = Color(0xFF96A3AD);
+    const light = IsekaiMoldColors.columnLight;
+    const dark = IsekaiMoldColors.columnDark;
     final x0 = c.x - _colHalf;
     final x1 = c.x + _colHalf;
     final z0 = c.z - _colHalf;
@@ -1068,7 +1077,8 @@ class _RoomPainter extends CustomPainter {
     final ordered = [...columns]..sort((a, b) => dist(b).compareTo(dist(a)));
     for (final c in ordered) {
       for (final face in _faces(c)) {
-        _piece(canvas, size, f, face);
+        _piece(canvas, size, f, face,
+            edgeColor: IsekaiMoldColors.columnEdge);
       }
     }
   }
@@ -1100,9 +1110,9 @@ class _PlanPainter extends CustomPainter {
     final z = dims.length / 2;
 
     final room = Rect.fromPoints(at(-x, -z), at(x, z));
-    canvas.drawRect(room, Paint()..color = const Color(0xFFD9D5CA));
+    canvas.drawRect(room, Paint()..color = IsekaiMoldColors.planBackground);
     final grid = Paint()
-      ..color = const Color(0xFFA9A49A)
+      ..color = IsekaiMoldColors.planGrid
       ..strokeWidth = 1;
     for (var i = 1; i < dims.width; i++) {
       canvas.drawLine(at(-x + i, -z), at(-x + i, z), grid);
@@ -1113,7 +1123,7 @@ class _PlanPainter extends CustomPainter {
     canvas.drawRect(
       room,
       Paint()
-        ..color = const Color(0xFF4A3528)
+        ..color = IsekaiMoldColors.planBorder
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
@@ -1126,15 +1136,15 @@ class _PlanPainter extends CustomPainter {
         ),
         Paint()
           ..color = c.localId == selected
-              ? const Color(0xFFFFC107)
-              : const Color(0xFF5D6D79),
+              ? IsekaiMoldColors.planSelected
+              : IsekaiMoldColors.planColumn,
       );
     }
 
     final me = at(cam.x, cam.z);
     final look = Offset(math.sin(cam.yaw), -math.cos(cam.yaw));
     final paint = Paint()
-      ..color = const Color(0xFFC4412F)
+      ..color = IsekaiMoldColors.planObserver
       ..strokeWidth = 3;
     canvas.drawCircle(me, 7, paint);
     canvas.drawLine(me, me + look * 22, paint);

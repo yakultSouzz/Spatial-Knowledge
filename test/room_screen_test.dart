@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -26,6 +27,48 @@ void main() {
       associations: const [],
       sceneParts: const [],
     );
+  });
+
+  Future<int> insertEnvironment(String name) {
+    return DatabaseHelper.instance.insertScene(Scene(
+      name: name,
+      imagePath: '',
+      createdAt: DateTime.utc(2026, 1, 1),
+      type: 'environment',
+      width: 3,
+      depth: 3,
+      height: 2.7,
+    ));
+  }
+
+  testWidgets('título mostra nome do ambiente e abas continuam abrindo',
+      (tester) async {
+    final sceneId = await insertEnvironment('Estúdio');
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+
+    expect(find.widgetWithText(AppBar, 'Estúdio'), findsOneWidget);
+
+    await tester.tap(find.text('Planta'));
+    await tester.pump();
+    expect(find.byKey(const Key('plan_view')), findsOneWidget);
+
+    await tester.tap(find.text('Andar'));
+    await tester.pump();
+    expect(find.byKey(const Key('room_view')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('título cai para Molde quando o nome está vazio',
+      (tester) async {
+    final sceneId = await insertEnvironment('   ');
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+
+    expect(find.widgetWithText(AppBar, 'Molde'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('avisa quando está longe e limpa o aviso ao andar',
