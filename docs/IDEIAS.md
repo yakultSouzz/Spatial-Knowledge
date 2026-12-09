@@ -106,3 +106,34 @@ Respostas às dúvidas do relatório 18, adotadas por padrão:
 - **S5** — andar na direção do ponto de fuga (avançar/recuar com zoom limitado da foto).
 - **S6** — tema isekai no molde (`RoomScreen`).
 - **S7** — recorte de foto na peça (Etapa 2: foto vestindo o molde).
+
+# PILARES 2.5D, PERCURSO E SLOTS (09/12/2026)
+
+Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a projeção em perspectiva atual.
+
+## Os 4 pilares do mundo 2.5D (falso 3D de recortes)
+
+1. **Geometria em camadas:** todo cenário nasce de um molde de perspectiva dividido em planos separáveis — fundo, chão, laterais, teto/céu/água e primeiro plano.
+2. **Slots dinâmicos de recorte:** cada molde tem zonas de encaixe (âncoras/slots, com caixa delimitadora) cuja escala é proporcional à profundidade daquele ponto. Um recorte solto que entra no slot herda a escala e a **sombra de contato** do plano.
+3. **Transições espaciais:** andar significa avançar entre planos (zoom/deslocamento de camadas em direção a um arco/porta) **ou** trocar para o lugar conectado (portal), sempre mantendo a noção de direção: frente, trás, esquerda, direita, entrar.
+4. **Semântica loci:** cada objeto é uma âncora interativa ligada a um conteúdo; aprender e lembrar é percorrer o caminho visual que o usuário montou.
+
+## Ideias novas aprovadas para o plano
+
+- **Percurso como ordem de lembrança:** sequência numerada de lugares (e de objetos dentro de um lugar), com próximo/anterior. Entra junto do **Passo C** (links, busca e grafo).
+- **Camadas de profundidade:** terceiro jeito de montar um lugar, com recortes soltos em profundidades (fundo, meio, primeiro plano); andar aproxima/escala as camadas. Liga com **S4/S5**: no chão da foto, a posição vertical do ponto define a profundidade e a escala.
+- **Slots auto-ajustáveis com sombra de contato:** o recorte pousa no chão com escala pela profundidade e sombra elíptica suave. Entra no **S4** (escala/sombra) e no **S7** (slots).
+
+## Ressalvas
+
+- A aparência da referência (corredor com arcos, camadas pintadas) depende de **recortes já separados**; uma foto única não vira camadas sozinha. Separar camadas exige recorte manual ou remoção automática de fundo — ainda inexistente, prevista para a **Fase 3**.
+- A projeção em perspectiva atual já é mais precisa que "trocar ou escalonar planos"; nada muda nela.
+
+## Plano atualizado (09/12/2026)
+
+- **Feitos:** S1, S2, S3, S6.
+- **Próximo S4** — chão pela perspectiva, agora com escala por profundidade e sombra de contato.
+- **S5** — andar na direção do VP.
+- **S7** — recorte na peça, com slots auto-ajustáveis.
+- **Passo B** — mundos e pastas; schema **v8** se o S4 não precisar de schema. O v7 já foi usado pelas guias de perspectiva, então o Passo B não pode mais ser v7.
+- **Passo C** — notas com links, busca, grafo e percurso numerado.

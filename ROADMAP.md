@@ -31,18 +31,20 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas**
-- [ ] **Passo C — Notas com links, busca global e Mapa-múndi em grafo**
+- [ ] **Passo B — Mundos e pastas aninhadas** (schema v8 se o S4 não precisar de schema; v7 já é das guias)
+- [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
-## Lugar unificado (S1–S3 feitos, 08/12/2026)
+## Lugar unificado (S1, S2, S3 e S6 feitos, 09/12/2026)
 - [x] **S1 — Remover paralaxe/sensor do visualizador**
 - [x] **S2 — Schema v7 com guias de perspectiva persistidas**
 - [x] **S3 — Backup v3 com guias de perspectiva**
-- [ ] **S6 — Tema isekai no molde (`RoomScreen`)**
-- [ ] **S4 — Chão pela perspectiva**
+- [x] **S6 — Tema isekai no molde (`RoomScreen`)**
+- [ ] **S4 — Chão pela perspectiva** (escala por profundidade + sombra de contato)
 - [ ] **S5 — Andar na direção do ponto de fuga**
-- [ ] **S7 — Recorte de foto na peça**
+- [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis)
+- [ ] **Passo B — Mundos e pastas** (schema v8 se o S4 não precisar de schema; v7 já é das guias)
+- [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas
 - Confirmar se o backup inclui as imagens.
