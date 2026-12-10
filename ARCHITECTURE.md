@@ -100,8 +100,8 @@ Backup JSON: versão 3 (exporta `scenes` com as guias, `scene_parts` e demais ta
 - Horizonte confirmado em `scenes.horizon_y`; sem valor salvo, deriva dos VPs (`vp1_y` no modo 1, média no modo 2/3) e cai para 0,5.
 - **Chão ligado = `scenes.floor_y` não nulo.** Ligar o botão Chão no modo construtor grava `floor_y = horizonte atual`; desligar grava `floor_y = null`. Sem chão salvo, nada muda nos lugares antigos.
 - A grade é só memória de edição (modo construtor); a escala/sombra usam `floor_y` persistido e valem também no visualizador.
-- Escala do hotspot: `scale * g(y)`, onde `g(y) = clamp((y - floor_y) / (1 - floor_y), 0.5, 1)`; acima do horizonte, `scale` não muda. O mínimo de 0,5 mantém o alvo de toque grande.
-- Sombra de contato: elipse suave atrás do hotspot (`IgnorePointer`, key `hotspot_ground_shadow_<id>`), só abaixo do horizonte e com chão ligado; fica fora do `Column` do hotspot.
+- Escala do hotspot: `scale * g(y)` aplicado **só ao ícone**, onde `g(y) = clamp((y - floor_y) / (1 - floor_y), 0.5, 1)`; acima do horizonte, `scale` não muda. O rótulo mantém tamanho/legibilidade. O mínimo de 0,5 mantém o alvo de toque grande.
+- Sombra de contato: elipse suave atrás do hotspot (`IgnorePointer`, key `hotspot_ground_shadow_<id>`), centralizada sob a base do ícone pela largura real do hotspot; só abaixo do horizonte e com chão ligado; fica fora do `Column`.
 - `groundDepth(y)`/`groundYFromDepth(depth)` preparam o S5 (andar na direção do VP).
 
 ## Proposta, ainda não implementada

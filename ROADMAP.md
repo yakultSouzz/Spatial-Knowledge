@@ -41,6 +41,7 @@ Ordem por dependência técnica:
 - [x] **S3 — Backup v3 com guias de perspectiva**
 - [x] **S6 — Tema isekai no molde (`RoomScreen`)**
 - [x] **S4 — Chão pela perspectiva** (chão ligado por `floor_y`, escala por profundidade + sombra de contato)
+- [x] **S4.1 — Refinos do chão** (sombra centralizada, rótulo sem escala do chão, dica só sem horizonte)
 - [ ] **S5 — Andar na direção do ponto de fuga**
 - [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis)
 - [ ] **Passo B — Mundos e pastas** (schema v8 se o S4 não precisar de schema; v7 já é das guias)

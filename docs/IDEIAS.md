@@ -133,6 +133,7 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 
 - **Feitos:** S1, S2, S3, S4, S6.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
+- **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **Próximo S5** — andar na direção do VP, usando `groundDepth`/`groundYFromDepth`.
 - **S7** — recorte na peça, com slots auto-ajustáveis.
 - **Passo B** — mundos e pastas; schema **v8** (o v7 é das guias e agora também do `floor_y`). O S4 não precisou de schema novo, então o v8 segue reservado ao Passo B.

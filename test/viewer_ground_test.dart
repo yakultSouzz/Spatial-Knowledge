@@ -17,6 +17,7 @@ Future<void> _settle(WidgetTester tester) async {
 Future<int> _buildScene({
   required String name,
   required double? floorY,
+  int mode = 1,
 }) async {
   final sceneId = await DatabaseHelper.instance.insertScene(
     Scene(
@@ -28,10 +29,10 @@ Future<int> _buildScene({
   );
   await DatabaseHelper.instance.updateSceneGuides(
     sceneId,
-    mode: 1,
-    vp1X: 0.5,
-    vp1Y: 0.5,
-    horizonY: 0.5,
+    mode: mode,
+    vp1X: mode > 0 ? 0.5 : null,
+    vp1Y: mode > 0 ? 0.5 : null,
+    horizonY: mode > 0 ? 0.5 : null,
     floorY: floorY,
   );
   await DatabaseHelper.instance.insertHotspot(
@@ -77,6 +78,7 @@ void main() {
   ) async {
     late Scene semChao;
     late Scene comChao;
+    late Scene semGuias;
     late List<int> idsSemChao;
     late Map<String, int> idsComChao;
 
@@ -87,6 +89,11 @@ void main() {
 
       final semChaoId = await _buildScene(name: 'Sem chão', floorY: null);
       final comChaoId = await _buildScene(name: 'Com chão', floorY: 0.5);
+      final semGuiasId = await _buildScene(
+        name: 'Sem guias',
+        floorY: 0.5,
+        mode: 0,
+      );
       idsSemChao = (await DatabaseHelper.instance.getHotspotsForScene(
         semChaoId,
       )).map((h) => h.id!).toList();
@@ -98,6 +105,7 @@ void main() {
       };
       semChao = (await DatabaseHelper.instance.getSceneById(semChaoId))!;
       comChao = (await DatabaseHelper.instance.getSceneById(comChaoId))!;
+      semGuias = (await DatabaseHelper.instance.getSceneById(semGuiasId))!;
     });
 
     await tester.pumpWidget(
@@ -114,6 +122,7 @@ void main() {
     for (final id in idsSemChao) {
       expect(find.byKey(Key('hotspot_ground_shadow_$id')), findsNothing);
     }
+    final labelSemChao = tester.getSize(find.text('Perto'));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -137,5 +146,34 @@ void main() {
     expect(find.byKey(Key('hotspot_ground_shadow_$perto')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$longe')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$acima')), findsNothing);
+
+    expect(
+      tester.getCenter(find.byKey(Key('hotspot_ground_shadow_$perto'))).dx,
+      closeTo(tester.getCenter(find.byKey(Key('hotspot_$perto'))).dx, 0.01),
+    );
+    expect(labelSemChao, tester.getSize(find.text('Perto')));
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('floor_hint')), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('sem-guias'),
+        home: SceneViewer(
+          key: const ValueKey('sem-guias-viewer'),
+          scene: semGuias,
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('floor_hint')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('floor_hint'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('add_hotspot_button'))).dy),
+    );
   });
 }

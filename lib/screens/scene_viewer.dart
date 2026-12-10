@@ -99,7 +99,7 @@ class _SceneViewerState extends State<SceneViewer> {
     );
   }
 
-  bool get _hasGuideHorizon => _guidesMode > 0 && _guideVps.isNotEmpty;
+  bool get _hasGuideHorizon => _guidesMode > 0;
 
   double get _principalVpX {
     if (_guideVps.isEmpty) {
@@ -192,7 +192,9 @@ class _SceneViewerState extends State<SceneViewer> {
                 Icons.grid_on,
                 color: _showFloorGrid ? IsekaiColors.gold : null,
               ),
-              tooltip: _showFloorGrid ? 'Chão: grade ligada' : 'Chão: conferir horizonte',
+              tooltip: _showFloorGrid
+                  ? 'Chão: grade ligada'
+                  : 'Chão: conferir horizonte',
               onPressed: _toggleFloorGrid,
             ),
           IconButton(
@@ -269,17 +271,14 @@ class _SceneViewerState extends State<SceneViewer> {
                           ),
                         ),
                       ),
-                    ...sceneData.hotspots.expand(
-                      (hotspot) => [
-                        ?_buildGroundShadow(hotspot, constraints),
-                        _buildHotspot(context, hotspot, constraints),
-                      ],
+                    ...sceneData.hotspots.map(
+                      (hotspot) => _buildHotspot(context, hotspot, constraints),
                     ),
                     if (isBuilderMode && _showFloorGrid && !_hasGuideHorizon)
                       Positioned(
                         left: 12,
                         right: 12,
-                        bottom: 12,
+                        top: 12,
                         child: IgnorePointer(
                           child: Container(
                             key: const Key('floor_hint'),
@@ -288,7 +287,9 @@ class _SceneViewerState extends State<SceneViewer> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: IsekaiColors.background.withValues(alpha: 0.85),
+                              color: IsekaiColors.background.withValues(
+                                alpha: 0.85,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: IsekaiColors.gold.withValues(alpha: 0.6),
@@ -1015,53 +1016,6 @@ class _SceneViewerState extends State<SceneViewer> {
     return _HotspotMarker(isPortal: isPortal, pulse: isBuilder);
   }
 
-  Widget? _buildGroundShadow(
-    Hotspot hotspot,
-    BoxConstraints constraints,
-  ) {
-    final floorY = _floorY;
-    if (floorY == null) {
-      return null;
-    }
-    final onGround = groundScale(
-      hotspot.yCoord,
-      floorY,
-      minScale: 0.5,
-    );
-    if (onGround == null) {
-      return null;
-    }
-    final scale = hotspot.scale * onGround;
-    final width = 30 * scale;
-    final height = width * 0.28;
-    return Positioned(
-      left: hotspot.xCoord * constraints.maxWidth + 16 * scale - width / 2,
-      top: hotspot.yCoord * constraints.maxHeight + 30 * scale,
-      child: IgnorePointer(
-        child: Container(
-          key: Key(
-            'hotspot_ground_shadow_${hotspot.id ?? hotspot.label.hashCode}',
-          ),
-          width: width,
-          height: height,
-          decoration: BoxDecoration(
-            color: IsekaiColors.background.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.all(
-              Radius.elliptical(width / 2, height / 2),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: IsekaiColors.background.withValues(alpha: 0.30),
-                blurRadius: 6,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildHotspot(
     BuildContext context,
     Hotspot hotspot,
@@ -1071,61 +1025,99 @@ class _SceneViewerState extends State<SceneViewer> {
         ? null
         : groundScale(hotspot.yCoord, _floorY!, minScale: 0.5);
     final effectiveScale = hotspot.scale * (groundFactor ?? 1.0);
+    final iconSize = hotspot.customIconPath != null ? 50.0 : 32.0;
+    final shadowWidth = iconSize * 0.9 * effectiveScale;
+    final shadowHeight = shadowWidth * 0.3;
+    final shadowTop = iconSize * (1 + effectiveScale) / 2 + 2;
+    final markerKey = hotspot.id ?? hotspot.label.hashCode;
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
-      child: Transform.rotate(
-        angle: hotspot.rotation,
-        child: Transform.scale(
-          key: Key(
-            'hotspot_visual_scale_${hotspot.id ?? hotspot.label.hashCode}',
-          ),
-          scale: effectiveScale,
-          child: GestureDetector(
-            key: Key('hotspot_${hotspot.id}'),
-            onTap: isBuilderMode
-                ? null
-                : hotspot.id == null && hotspot.targetSceneId == null
-                ? null
-                : () => _handleHotspotTap(context, hotspot),
-            onLongPress: isBuilderMode || hotspot.id == null
-                ? null
-                : () => _confirmDeleteHotspot(hotspot.id!),
-            onScaleStart: isBuilderMode
-                ? (_) => _onHotspotScaleStart(hotspot)
-                : null,
-            onScaleUpdate: isBuilderMode
-                ? (details) =>
-                      _onHotspotScaleUpdate(details, hotspot, constraints)
-                : null,
-            onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
-                const SizedBox(height: 4),
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 140),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    hotspot.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          if (groundFactor != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: shadowTop,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    key: Key('hotspot_ground_shadow_$markerKey'),
+                    width: shadowWidth,
+                    height: shadowHeight,
+                    decoration: BoxDecoration(
+                      color: IsekaiColors.background.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.all(
+                        Radius.elliptical(shadowWidth / 2, shadowHeight / 2),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: IsekaiColors.background.withValues(
+                            alpha: 0.30,
+                          ),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ],
+              ),
+            ),
+          Transform.rotate(
+            angle: hotspot.rotation,
+            child: GestureDetector(
+              key: Key('hotspot_${hotspot.id}'),
+              onTap: isBuilderMode
+                  ? null
+                  : hotspot.id == null && hotspot.targetSceneId == null
+                  ? null
+                  : () => _handleHotspotTap(context, hotspot),
+              onLongPress: isBuilderMode || hotspot.id == null
+                  ? null
+                  : () => _confirmDeleteHotspot(hotspot.id!),
+              onScaleStart: isBuilderMode
+                  ? (_) => _onHotspotScaleStart(hotspot)
+                  : null,
+              onScaleUpdate: isBuilderMode
+                  ? (details) =>
+                        _onHotspotScaleUpdate(details, hotspot, constraints)
+                  : null,
+              onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Transform.scale(
+                    key: Key('hotspot_visual_scale_$markerKey'),
+                    scale: effectiveScale,
+                    child: _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      hotspot.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
