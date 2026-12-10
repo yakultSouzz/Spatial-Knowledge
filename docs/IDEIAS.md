@@ -131,9 +131,9 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S6.
-- **Próximo S4** — chão pela perspectiva, agora com escala por profundidade e sombra de contato.
-- **S5** — andar na direção do VP.
+- **Feitos:** S1, S2, S3, S4, S6.
+- **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
+- **Próximo S5** — andar na direção do VP, usando `groundDepth`/`groundYFromDepth`.
 - **S7** — recorte na peça, com slots auto-ajustáveis.
-- **Passo B** — mundos e pastas; schema **v8** se o S4 não precisar de schema. O v7 já foi usado pelas guias de perspectiva, então o Passo B não pode mais ser v7.
+- **Passo B** — mundos e pastas; schema **v8** (o v7 é das guias e agora também do `floor_y`). O S4 não precisou de schema novo, então o v8 segue reservado ao Passo B.
 - **Passo C** — notas com links, busca, grafo e percurso numerado.
