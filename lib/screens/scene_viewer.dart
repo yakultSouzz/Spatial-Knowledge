@@ -33,6 +33,7 @@ class _SceneViewerState extends State<SceneViewer> {
   int _guidesMode = 0;
   List<Offset> _guideVps = const <Offset>[];
   double _horizonY = defaultGroundHorizonY;
+  double? _floorY;
   bool _showFloorGrid = false;
   List<Hotspot> _hotspots = <Hotspot>[];
   int? _activeHotspotId;
@@ -43,6 +44,8 @@ class _SceneViewerState extends State<SceneViewer> {
   void initState() {
     super.initState();
     _scene = widget.scene;
+    _floorY = widget.scene.floorY;
+    _showFloorGrid = widget.scene.floorY != null;
     _sceneDataFuture = _loadSceneData();
   }
 
@@ -70,10 +73,30 @@ class _SceneViewerState extends State<SceneViewer> {
     unawaited(_persistGuides(mode, vps));
   }
 
-  void _toggleFloorGrid() {
+  Future<void> _toggleFloorGrid() async {
+    final sceneId = _scene.id;
+    final turningOn = !_showFloorGrid;
+    final floorY = turningOn ? _horizonY : null;
     setState(() {
-      _showFloorGrid = !_showFloorGrid;
+      _showFloorGrid = turningOn;
+      _floorY = floorY;
     });
+    if (sceneId == null) {
+      return;
+    }
+    final vps = _guideVps;
+    await DatabaseHelper.instance.updateSceneGuides(
+      sceneId,
+      mode: _guidesMode,
+      vp1X: vps.isNotEmpty ? vps[0].dx : null,
+      vp1Y: vps.isNotEmpty ? vps[0].dy : null,
+      vp2X: vps.length >= 2 ? vps[1].dx : null,
+      vp2Y: vps.length >= 2 ? vps[1].dy : null,
+      vp3X: vps.length >= 3 ? vps[2].dx : null,
+      vp3Y: vps.length >= 3 ? vps[2].dy : null,
+      horizonY: _horizonY,
+      floorY: floorY,
+    );
   }
 
   bool get _hasGuideHorizon => _guidesMode > 0 && _guideVps.isNotEmpty;
@@ -108,6 +131,7 @@ class _SceneViewerState extends State<SceneViewer> {
       vp3X: vps.length >= 3 ? vps[2].dx : null,
       vp3Y: vps.length >= 3 ? vps[2].dy : null,
       horizonY: horizon,
+      floorY: _floorY,
     );
   }
 
@@ -245,8 +269,11 @@ class _SceneViewerState extends State<SceneViewer> {
                           ),
                         ),
                       ),
-                    ...sceneData.hotspots.map(
-                      (hotspot) => _buildHotspot(context, hotspot, constraints),
+                    ...sceneData.hotspots.expand(
+                      (hotspot) => [
+                        ?_buildGroundShadow(hotspot, constraints),
+                        _buildHotspot(context, hotspot, constraints),
+                      ],
                     ),
                     if (isBuilderMode && _showFloorGrid && !_hasGuideHorizon)
                       Positioned(
@@ -306,6 +333,8 @@ class _SceneViewerState extends State<SceneViewer> {
     final currentScene = await helper.getSceneById(sceneId) ?? _scene;
     _guidesMode = currentScene.vpMode;
     _guideVps = _guideVpsFromScene(currentScene);
+    _floorY = currentScene.floorY;
+    _showFloorGrid = currentScene.floorY != null;
     _horizonY = resolveGroundHorizonY(
       mode: _guidesMode,
       horizonY: currentScene.horizonY,
@@ -986,18 +1015,72 @@ class _SceneViewerState extends State<SceneViewer> {
     return _HotspotMarker(isPortal: isPortal, pulse: isBuilder);
   }
 
+  Widget? _buildGroundShadow(
+    Hotspot hotspot,
+    BoxConstraints constraints,
+  ) {
+    final floorY = _floorY;
+    if (floorY == null) {
+      return null;
+    }
+    final onGround = groundScale(
+      hotspot.yCoord,
+      floorY,
+      minScale: 0.5,
+    );
+    if (onGround == null) {
+      return null;
+    }
+    final scale = hotspot.scale * onGround;
+    final width = 30 * scale;
+    final height = width * 0.28;
+    return Positioned(
+      left: hotspot.xCoord * constraints.maxWidth + 16 * scale - width / 2,
+      top: hotspot.yCoord * constraints.maxHeight + 30 * scale,
+      child: IgnorePointer(
+        child: Container(
+          key: Key(
+            'hotspot_ground_shadow_${hotspot.id ?? hotspot.label.hashCode}',
+          ),
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: IsekaiColors.background.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.all(
+              Radius.elliptical(width / 2, height / 2),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: IsekaiColors.background.withValues(alpha: 0.30),
+                blurRadius: 6,
+                spreadRadius: 1,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHotspot(
     BuildContext context,
     Hotspot hotspot,
     BoxConstraints constraints,
   ) {
+    final groundFactor = _floorY == null
+        ? null
+        : groundScale(hotspot.yCoord, _floorY!, minScale: 0.5);
+    final effectiveScale = hotspot.scale * (groundFactor ?? 1.0);
     return Positioned(
       left: hotspot.xCoord * constraints.maxWidth,
       top: hotspot.yCoord * constraints.maxHeight,
       child: Transform.rotate(
         angle: hotspot.rotation,
         child: Transform.scale(
-          scale: hotspot.scale,
+          key: Key(
+            'hotspot_visual_scale_${hotspot.id ?? hotspot.label.hashCode}',
+          ),
+          scale: effectiveScale,
           child: GestureDetector(
             key: Key('hotspot_${hotspot.id}'),
             onTap: isBuilderMode

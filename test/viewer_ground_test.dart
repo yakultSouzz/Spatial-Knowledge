@@ -1,0 +1,141 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/scene.dart';
+import 'package:ske/screens/scene_viewer.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  });
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<int> _buildScene({
+  required String name,
+  required double? floorY,
+}) async {
+  final sceneId = await DatabaseHelper.instance.insertScene(
+    Scene(
+      name: name,
+      imagePath: '/nao-existe.png',
+      createdAt: DateTime.utc(2026, 1, 1),
+      type: 'image',
+    ),
+  );
+  await DatabaseHelper.instance.updateSceneGuides(
+    sceneId,
+    mode: 1,
+    vp1X: 0.5,
+    vp1Y: 0.5,
+    horizonY: 0.5,
+    floorY: floorY,
+  );
+  await DatabaseHelper.instance.insertHotspot(
+    Hotspot(
+      sceneId: sceneId,
+      xCoord: 0.2,
+      yCoord: 0.9,
+      type: 'memory',
+      label: 'Perto',
+    ),
+  );
+  await DatabaseHelper.instance.insertHotspot(
+    Hotspot(
+      sceneId: sceneId,
+      xCoord: 0.5,
+      yCoord: 0.6,
+      type: 'memory',
+      label: 'Longe',
+    ),
+  );
+  await DatabaseHelper.instance.insertHotspot(
+    Hotspot(
+      sceneId: sceneId,
+      xCoord: 0.8,
+      yCoord: 0.2,
+      type: 'memory',
+      label: 'Acima',
+    ),
+  );
+  return sceneId;
+}
+
+double _scale(WidgetTester tester, int id) {
+  return tester
+      .widget<Transform>(find.byKey(Key('hotspot_visual_scale_$id')))
+      .transform
+      .storage[0];
+}
+
+void main() {
+  testWidgets('chão só escala hotspots quando floor_y está preenchido', (
+    tester,
+  ) async {
+    late Scene semChao;
+    late Scene comChao;
+    late List<int> idsSemChao;
+    late Map<String, int> idsComChao;
+
+    await tester.runAsync(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+
+      final semChaoId = await _buildScene(name: 'Sem chão', floorY: null);
+      final comChaoId = await _buildScene(name: 'Com chão', floorY: 0.5);
+      idsSemChao = (await DatabaseHelper.instance.getHotspotsForScene(
+        semChaoId,
+      )).map((h) => h.id!).toList();
+      idsComChao = {
+        for (final hotspot in await DatabaseHelper.instance.getHotspotsForScene(
+          comChaoId,
+        ))
+          hotspot.label: hotspot.id!,
+      };
+      semChao = (await DatabaseHelper.instance.getSceneById(semChaoId))!;
+      comChao = (await DatabaseHelper.instance.getSceneById(comChaoId))!;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('sem-chao'),
+        home: SceneViewer(scene: semChao),
+      ),
+    );
+    await _settle(tester);
+
+    for (final id in idsSemChao) {
+      expect(_scale(tester, id), closeTo(1, 1e-9));
+    }
+    for (final id in idsSemChao) {
+      expect(find.byKey(Key('hotspot_ground_shadow_$id')), findsNothing);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('com-chao'),
+        home: SceneViewer(
+          key: const ValueKey('com-chao-viewer'),
+          scene: comChao,
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    final perto = idsComChao['Perto']!;
+    final longe = idsComChao['Longe']!;
+    final acima = idsComChao['Acima']!;
+
+    expect(comChao.floorY, 0.5);
+    expect(_scale(tester, perto), greaterThan(_scale(tester, longe)));
+    expect(_scale(tester, longe), lessThan(1));
+    expect(_scale(tester, acima), closeTo(1, 1e-9));
+    expect(find.byKey(Key('hotspot_ground_shadow_$perto')), findsOneWidget);
+    expect(find.byKey(Key('hotspot_ground_shadow_$longe')), findsOneWidget);
+    expect(find.byKey(Key('hotspot_ground_shadow_$acima')), findsNothing);
+  });
+}
