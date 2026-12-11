@@ -30,7 +30,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 7,
+        version: 8,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -41,7 +41,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 7,
+        version: 8,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,7 +52,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 7,
+      version: 8,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -125,6 +125,15 @@ class DatabaseHelper {
       await db.execute('ALTER TABLE scenes ADD COLUMN horizon_y REAL');
       await db.execute('ALTER TABLE scenes ADD COLUMN floor_y REAL');
     }
+    if (oldVersion < 8) {
+      await db.execute(
+        'ALTER TABLE hotspots ADD COLUMN on_ground INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        'UPDATE hotspots SET on_ground = 1 '
+        'WHERE scene_id IN (SELECT id FROM scenes WHERE floor_y IS NOT NULL)',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -163,6 +172,7 @@ class DatabaseHelper {
         scale REAL DEFAULT 1.0,
         rotation REAL DEFAULT 0.0,
         zIndex INTEGER DEFAULT 0,
+        on_ground INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
       )
     ''');
@@ -246,6 +256,16 @@ class DatabaseHelper {
       },
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  Future<int> updateHotspotOnGround(int hotspotId, bool onGround) async {
+    final db = await database;
+    return db.update(
+      'hotspots',
+      {'on_ground': onGround ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [hotspotId],
     );
   }
 
@@ -670,7 +690,7 @@ class DatabaseHelper {
     final sceneParts = await db.query('scene_parts', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 3,
+      'version': 4,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

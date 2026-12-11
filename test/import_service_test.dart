@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/services/import_service.dart';
@@ -295,7 +296,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 3);
+    expect(parsed.preview.backupVersion, 4);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -338,10 +339,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 3);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 4);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 3);
+    expect(parsed.preview.backupVersion, 4);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -384,10 +385,10 @@ void main() {
     expect(saved?.horizonY, isNull);
   });
 
-  test('T15: versão 4 é rejeitada', () async {
+  test('T15: versão 5 é rejeitada', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 4, "scenes": [], "hotspots": [], '
+        '{"version": 5, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -427,6 +428,121 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('T18: backup v3 sem on_ground importa como flutuando', () async {
+    final json = jsonEncode({
+      'version': 3,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Cena v3',
+          'image_path': 'assets/salar.jpg',
+          'created_at': DateTime.now().toIso8601String(),
+          'type': 'image',
+        },
+      ],
+      'hotspots': [
+        {
+          'id': 1,
+          'scene_id': 1,
+          'x_coord': 0.5,
+          'y_coord': 0.5,
+          'type': 'memory',
+          'label': 'Antigo',
+          'scale': 1.0,
+          'rotation': 0.0,
+          'zIndex': 0,
+        },
+      ],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+    });
+
+    final parsed = await ImportService().parse(json);
+    await ImportService().execute(parsed);
+
+    final saved = (await DatabaseHelper.instance.getHotspotsForScene(1)).single;
+    expect(saved.onGround, isFalse);
+  });
+
+  test('T19: on_ground inválido é rejeitado', () async {
+    final json = jsonEncode({
+      'version': 4,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Cena',
+          'image_path': 'assets/salar.jpg',
+          'created_at': DateTime.now().toIso8601String(),
+          'type': 'image',
+        },
+      ],
+      'hotspots': [
+        {
+          'id': 1,
+          'scene_id': 1,
+          'x_coord': 0.5,
+          'y_coord': 0.5,
+          'type': 'memory',
+          'label': 'Inválido',
+          'scale': 1.0,
+          'rotation': 0.0,
+          'zIndex': 0,
+          'on_ground': 2,
+        },
+      ],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('on_ground'),
+        ),
+      ),
+    );
+  });
+
+  test('T20: round-trip v4 preserva on_ground', () async {
+    final now = DateTime.now();
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Cena chão',
+        imagePath: 'assets/salar.jpg',
+        createdAt: now,
+        floorY: 0.5,
+      ),
+    );
+    await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: 0.2,
+        yCoord: 0.8,
+        type: 'memory',
+        label: 'Pousado',
+        onGround: true,
+      ),
+    );
+
+    final tempDir = await Directory.systemTemp.createTemp('ske_import_v4_');
+    final path = await DatabaseHelper.instance.exportDatabaseToJson(
+      directory: tempDir,
+    );
+    final json = await File(path).readAsString();
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 4);
+
+    final parsed = await ImportService().parse(json);
+    await ImportService().execute(parsed);
+
+    final saved = (await DatabaseHelper.instance.getHotspotsForScene(
+      sceneId,
+    )).single;
+    expect(saved.onGround, isTrue);
   });
 
   test('T17: tipos inválidos nas guias são rejeitados', () async {

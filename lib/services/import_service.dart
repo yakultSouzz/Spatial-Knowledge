@@ -105,6 +105,7 @@ class ImportService {
     'scale',
     'rotation',
     'zIndex',
+    'on_ground',
   };
 
   static const Set<String> _memoryColumns = {
@@ -152,13 +153,14 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version != 1 && version != 2 && version != 3) {
+    if (version != 1 && version != 2 && version != 3 && version != 4) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
     final scenes = _readList(decoded, 'scenes', _sceneColumns);
     _validateSceneGuideTypes(scenes);
     final hotspots = _readList(decoded, 'hotspots', _hotspotColumns);
+    _validateHotspotOnGround(hotspots);
     final memories = _readList(decoded, 'memories', _memoryColumns);
     final associations = _readList(
       decoded,
@@ -362,6 +364,22 @@ class ImportService {
             'scenes[$i].$column deve ser número ou nulo: $value',
           );
         }
+      }
+    }
+  }
+
+  void _validateHotspotOnGround(List<Map<String, dynamic>> hotspots) {
+    for (var i = 0; i < hotspots.length; i++) {
+      final row = hotspots[i];
+      final value = row['on_ground'];
+      if (value == null) {
+        row['on_ground'] = 0;
+        continue;
+      }
+      if (value is! int || (value != 0 && value != 1)) {
+        throw ImportException(
+          'hotspots[$i].on_ground deve ser inteiro 0/1 ou nulo: $value',
+        );
       }
     }
   }

@@ -9,15 +9,18 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('banco novo já nasce em v7 com colunas de guias', () async {
+  test('banco novo já nasce em v8 com colunas de guias e on_ground', () async {
     await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 7);
+    expect(version.first.values.first, 8);
 
     final columns = await db.rawQuery('PRAGMA table_info(scenes)');
     final names = columns.map((row) => row['name']).toSet();
+    final hotspotColumns = await db.rawQuery('PRAGMA table_info(hotspots)');
+    final hotspotNames = hotspotColumns.map((row) => row['name']).toSet();
+    expect(hotspotNames, contains('on_ground'));
     expect(
       names,
       containsAll(<String>[

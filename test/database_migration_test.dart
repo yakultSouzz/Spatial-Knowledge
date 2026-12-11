@@ -11,13 +11,13 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('migra v6 para v7 preservando cenas e criando guias nulas', () async {
-    final dir = await Directory.systemTemp.createTemp('ske_v6_');
-    final path = p.join(dir.path, 'ske_v6.db');
+  test('migra v7 para v8 preservando hotspots e on_ground por floor_y', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_v7_');
+    final path = p.join(dir.path, 'ske_v7.db');
 
-    final v6 = await openDatabase(
+    final v7 = await openDatabase(
       path,
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE scenes (
@@ -29,50 +29,97 @@ void main() {
             type TEXT DEFAULT 'image',
             width REAL,
             depth REAL,
-            height REAL
+            height REAL,
+            vp_mode INTEGER DEFAULT 0,
+            vp1_x REAL,
+            vp1_y REAL,
+            vp2_x REAL,
+            vp2_y REAL,
+            vp3_x REAL,
+            vp3_y REAL,
+            horizon_y REAL,
+            floor_y REAL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE hotspots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scene_id INTEGER NOT NULL,
+            x_coord REAL NOT NULL,
+            y_coord REAL NOT NULL,
+            type TEXT NOT NULL,
+            label TEXT NOT NULL,
+            targetSceneId INTEGER,
+            customIconPath TEXT,
+            scale REAL DEFAULT 1.0,
+            rotation REAL DEFAULT 0.0,
+            zIndex INTEGER DEFAULT 0,
+            FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
           )
         ''');
       },
     );
-    await v6.insert('scenes', {
+    await v7.insert('scenes', {
       'id': 7,
-      'name': 'Cena antiga',
+      'name': 'Cena com chão',
       'image_path': 'assets/salar.jpg',
       'created_at': DateTime.now().toIso8601String(),
       'type': 'image',
-      'width': null,
-      'depth': null,
-      'height': null,
+      'floor_y': 0.5,
     });
-    await v6.close();
+    await v7.insert('scenes', {
+      'id': 8,
+      'name': 'Cena sem chão',
+      'image_path': 'assets/salar.jpg',
+      'created_at': DateTime.now().toIso8601String(),
+      'type': 'image',
+      'floor_y': null,
+    });
+    await v7.insert('hotspots', {
+      'id': 1,
+      'scene_id': 7,
+      'x_coord': 0.2,
+      'y_coord': 0.9,
+      'type': 'memory',
+      'label': 'Pousado',
+      'scale': 1.0,
+      'rotation': 0.0,
+      'zIndex': 0,
+    });
+    await v7.insert('hotspots', {
+      'id': 2,
+      'scene_id': 8,
+      'x_coord': 0.8,
+      'y_coord': 0.2,
+      'type': 'memory',
+      'label': 'Flutuando',
+      'scale': 1.0,
+      'rotation': 0.0,
+      'zIndex': 0,
+    });
+    await v7.close();
 
     await DatabaseHelper.instance.initDb(databasePath: path);
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 7);
+    expect(version.first.values.first, 8);
 
-    final columns = await db.rawQuery('PRAGMA table_info(scenes)');
+    final columns = await db.rawQuery('PRAGMA table_info(hotspots)');
     final names = columns.map((row) => row['name']).toSet();
-    expect(names, containsAll(<String>['vp_mode', 'vp1_x', 'horizon_y']));
+    expect(names, contains('on_ground'));
 
-    final antiga = await DatabaseHelper.instance.getSceneById(7);
-    expect(antiga?.name, 'Cena antiga');
-    expect(antiga?.imagePath, 'assets/salar.jpg');
-    expect(antiga?.vpMode, 0);
-    expect(antiga?.vp1X, isNull);
-    expect(antiga?.horizonY, isNull);
+    final comChao = await DatabaseHelper.instance.getSceneById(7);
+    expect(comChao?.name, 'Cena com chão');
+    expect(comChao?.floorY, closeTo(0.5, 1e-9));
 
-    final updated = await DatabaseHelper.instance.updateSceneGuides(
-      7,
-      mode: 1,
-      vp1X: 0.5,
-      vp1Y: 0.5,
-      horizonY: 0.5,
-    );
-    expect(updated, 1);
-    final comGuia = await DatabaseHelper.instance.getSceneById(7);
-    expect(comGuia?.vpMode, 1);
-    expect(comGuia?.vp1X, closeTo(0.5, 1e-9));
+    final pousado = (await DatabaseHelper.instance.getHotspotsForScene(7)).single;
+    expect(pousado.label, 'Pousado');
+    expect(pousado.onGround, isTrue);
+
+    final flutuando =
+        (await DatabaseHelper.instance.getHotspotsForScene(8)).single;
+    expect(flutuando.label, 'Flutuando');
+    expect(flutuando.onGround, isFalse);
   });
 }
