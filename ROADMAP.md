@@ -6,7 +6,7 @@
 ## Fase 2: Imersão Visual (Em andamento)
 - [ ] Edição visual de cenas (trocar imagem de fundo) — a confirmar
 - [x] Moldes de perspectiva 1, 2 e 3 pontos (v1.1)
-- [x] Importação de backup
+- [x] Importação de backup (JSON e .zip com imagens)
 - [x] Protótipo de quarto 3 x 3 m em primeira pessoa
 
 ## Fase 2B: Construtor de ambientes (Próximo)
@@ -31,7 +31,7 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (schema v8 se o S4 não precisar de schema; v7 já é das guias)
+- [ ] **Passo B — Mundos e pastas aninhadas** (schema v9; v8 já é do chão por objeto)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
@@ -42,13 +42,14 @@ Ordem por dependência técnica:
 - [x] **S6 — Tema isekai no molde (`RoomScreen`)**
 - [x] **S4 — Chão pela perspectiva** (chão ligado por `floor_y`, escala por profundidade + sombra de contato)
 - [x] **S4.1 — Refinos do chão** (sombra centralizada, rótulo sem escala do chão, dica só sem horizonte)
+- [x] **S4.2 — Chão por objeto e backup com imagens** (schema v8 com `hotspots.on_ground`; switch por objeto; backup `.zip` v4 com fotos)
 - [ ] **S5 — Andar na direção do ponto de fuga**
 - [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis)
-- [ ] **Passo B — Mundos e pastas** (schema v8 se o S4 não precisar de schema; v7 já é das guias)
+- [ ] **Passo B — Mundos e pastas** (schema v9; v8 já é do chão por objeto)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas
-- Confirmar se o backup inclui as imagens.
+- [x] Backup `.zip` inclui as imagens locais (S4.2).
 - Assinatura fixa concluída (95b1d70), atualização por cima confirmada.
 
 ## Notas anteriores

@@ -83,7 +83,7 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 
 ## Ordem de construção
 1. **A** — tema + hub unificado de lugares (feito).
-2. **B** — mundos e pastas, schema v7.
+2. **B** — mundos e pastas, schema v9 (v8 já é do chão por objeto).
 3. **C** — notas com links, busca global e grafo.
 4. Peças criáveis pelo usuário e espaço infinito.
 
@@ -131,10 +131,11 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S6.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S6.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
+- **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
 - **Próximo S5** — andar na direção do VP, usando `groundDepth`/`groundYFromDepth`.
 - **S7** — recorte na peça, com slots auto-ajustáveis.
-- **Passo B** — mundos e pastas; schema **v8** (o v7 é das guias e agora também do `floor_y`). O S4 não precisou de schema novo, então o v8 segue reservado ao Passo B.
+- **Passo B** — mundos e pastas; schema **v9** (v7 = guias/`floor_y`; v8 = `hotspots.on_ground` do S4.2).
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

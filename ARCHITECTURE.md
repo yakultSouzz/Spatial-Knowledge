@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 7 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 8 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -26,6 +26,7 @@ Schema atual: versão 7 (`database_helper.dart`, migrações em `onUpgrade`).
 - `scale` REAL DEFAULT 1.0
 - `rotation` REAL DEFAULT 0.0
 - `zIndex` INTEGER DEFAULT 0
+- `on_ground` INTEGER NOT NULL DEFAULT 0 (`1` = pousado no chão; novos hotspots nascem `0`; migração v7→v8 marca `1` nas cenas com `floor_y`)
 
 3. `memories`
 - `id` INTEGER PK AUTOINCREMENT
@@ -50,7 +51,7 @@ Schema atual: versão 7 (`database_helper.dart`, migrações em `onUpgrade`).
 - `memory_id` INTEGER FK → `memories(id)` ON DELETE SET NULL
 - `z_order` INTEGER DEFAULT 0
 
-Backup JSON: versão 3 (exporta `scenes` com as guias, `scene_parts` e demais tabelas). A importação aceita v1, v2 e v3; versões maiores são rejeitadas.
+Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` e demais tabelas. A importação aceita v1–v4; versões maiores são rejeitadas. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 ## Stack
 
@@ -58,20 +59,21 @@ Backup JSON: versão 3 (exporta `scenes` com as guias, `scene_parts` e demais ta
 - UI: Flutter Material (`material_ui`)
 - Banco local: `sqflite` (+ `sqflite_common_ffi` em testes/dev)
 - Editor rich text: `flutter_quill`, `flutter_quill_extensions`
-- Mídia/arquivos: `image_picker`, `file_picker`, `path_provider`, `path`, `share_plus`
+- Mídia/arquivos: `image_picker`, `file_picker`, `path_provider`, `path`, `share_plus`, `archive`
 - Utilitário: `provider` está no `pubspec.yaml` (uso efetivo no app: a confirmar)
 
 ## Telas e serviços principais
 
 - `lib/main.dart`: inicialização e entrada do app.
-- `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup, entrada para o protótipo de quarto.
-- `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor) e escala/sombra dos hotspots no chão.
+- `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup JSON ou `.zip`, entrada para o protótipo de quarto.
+- `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
 - `lib/database/database_helper.dart`: CRUD, seed, exportação JSON, `replaceAllData`.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
+- `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
 
 ## Quarto (protótipo)
@@ -101,7 +103,8 @@ Backup JSON: versão 3 (exporta `scenes` com as guias, `scene_parts` e demais ta
 - **Chão ligado = `scenes.floor_y` não nulo.** Ligar o botão Chão no modo construtor grava `floor_y = horizonte atual`; desligar grava `floor_y = null`. Sem chão salvo, nada muda nos lugares antigos.
 - A grade é só memória de edição (modo construtor); a escala/sombra usam `floor_y` persistido e valem também no visualizador.
 - Escala do hotspot: `scale * g(y)` aplicado **só ao ícone**, onde `g(y) = clamp((y - floor_y) / (1 - floor_y), 0.5, 1)`; acima do horizonte, `scale` não muda. O rótulo mantém tamanho/legibilidade. O mínimo de 0,5 mantém o alvo de toque grande.
-- Sombra de contato: elipse suave atrás do hotspot (`IgnorePointer`, key `hotspot_ground_shadow_<id>`), centralizada sob a base do ícone pela largura real do hotspot; só abaixo do horizonte e com chão ligado; fica fora do `Column`.
+- **S4.2:** a escala/sombra só valem se `hotspots.on_ground = 1`; objeto flutuante mantém o tamanho original e não ganha sombra mesmo na cena com chão. O switch fica no diálogo de criação e no long-press de um hotspot no modo construtor.
+- Sombra de contato: elipse suave atrás do hotspot (`IgnorePointer`, key `hotspot_ground_shadow_<id>`), centralizada sob a base do ícone pela largura real do hotspot; só abaixo do horizonte, com chão ligado e `on_ground = 1`; fica fora do `Column`.
 - `groundDepth(y)`/`groundYFromDepth(depth)` preparam o S5 (andar na direção do VP).
 
 ## Proposta, ainda não implementada
