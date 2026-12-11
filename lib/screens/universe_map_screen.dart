@@ -15,12 +15,27 @@ class UniverseMapScreen extends StatefulWidget {
 }
 
 class _UniverseMapScreenState extends State<UniverseMapScreen> {
+  static const Size _canvasSize = Size(2000, 2000);
+  static const double _nodeWidth = 140;
+  static const double _nodeHeight = 64;
+
+  final TransformationController _transformController =
+      TransformationController();
   late Future<_UniverseMapData> _mapFuture;
+  List<Scene> _visibleScenes = const <Scene>[];
+  Size _mapViewport = Size.zero;
+  bool _needsFit = true;
 
   @override
   void initState() {
     super.initState();
     _mapFuture = _loadMapData();
+  }
+
+  @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
   }
 
   Future<_UniverseMapData> _loadMapData() async {
@@ -35,8 +50,68 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
 
   void _reload() {
     setState(() {
+      _needsFit = true;
       _mapFuture = _loadMapData();
     });
+  }
+
+  void _scheduleFit() {
+    if (!_needsFit || _visibleScenes.isEmpty || _mapViewport.isEmpty) {
+      return;
+    }
+    _needsFit = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      _fitMap();
+    });
+  }
+
+  void _fitMap() {
+    if (_visibleScenes.isEmpty || _mapViewport.isEmpty) {
+      return;
+    }
+    final positions = _scenePositions(_visibleScenes, _canvasSize);
+    Rect? bounds;
+    for (final scene in _visibleScenes) {
+      final id = scene.id;
+      if (id == null) {
+        continue;
+      }
+      final position = positions[id];
+      if (position == null) {
+        continue;
+      }
+      final nodeBounds = Rect.fromCenter(
+        center: position,
+        width: _nodeWidth,
+        height: _nodeHeight,
+      );
+      bounds = bounds == null ? nodeBounds : bounds.expandToInclude(nodeBounds);
+    }
+    if (bounds == null) {
+      return;
+    }
+    final padded = bounds.inflate(80);
+    final scale = math
+        .min(
+          _mapViewport.width / padded.width,
+          _mapViewport.height / padded.height,
+        )
+        .clamp(0.2, 1.0)
+        .toDouble();
+    final matrix = Matrix4.identity()
+      ..translateByDouble(_mapViewport.width / 2, _mapViewport.height / 2, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-padded.center.dx, -padded.center.dy, 0, 1);
+    _transformController.value = matrix;
+  }
+
+  void _fitFromButton() {
+    _needsFit = true;
+    _fitMap();
+    _needsFit = false;
   }
 
   Future<void> _openScene(Scene scene) async {
@@ -105,6 +180,15 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mapa-múndi'),
+        actions: [
+          IconButton(
+            key: const Key('map_fit_button'),
+            icon: const Icon(Icons.center_focus_strong),
+            color: IsekaiColors.gold,
+            tooltip: 'Enquadrar lugares',
+            onPressed: _fitFromButton,
+          ),
+        ],
       ),
       body: FutureBuilder<_UniverseMapData>(
         future: _mapFuture,
@@ -122,85 +206,93 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
             return const Center(child: Text('Nenhum lugar no mapa ainda.'));
           }
 
-          const canvasSize = Size(2000, 2000);
-          final positions = _scenePositions(data.scenes, canvasSize);
+          _visibleScenes = data.scenes;
+          final positions = _scenePositions(data.scenes, _canvasSize);
 
-          return InteractiveViewer(
-            key: const Key('universe_map_viewer'),
-            minScale: 0.2,
-            maxScale: 4.0,
-            constrained: false,
-            boundaryMargin: const EdgeInsets.all(200),
-            child: SizedBox(
-              width: canvasSize.width,
-              height: canvasSize.height,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _UniverseMapPainter(
-                        scenes: data.scenes,
-                        portals: data.portals,
-                        positions: positions,
-                      ),
-                    ),
-                  ),
-                  ...data.scenes.where((s) => s.id != null).map((scene) {
-                    final pos = positions[scene.id!];
-                    if (pos == null) return const SizedBox.shrink();
-                    const nodeWidth = 140.0;
-                    const nodeHeight = 64.0;
-                    return Positioned(
-                      key: Key('map_scene_node_${scene.id}'),
-                      left: pos.dx - nodeWidth / 2,
-                      top: pos.dy - nodeHeight / 2,
-                      width: nodeWidth,
-                      height: nodeHeight,
-                      child: GestureDetector(
-                        onTap: () => _openScene(scene),
-                        onLongPress: () => _confirmDeleteScene(scene),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1E1E1E),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.amber, width: 1.5),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.amber.withValues(alpha: 0.2),
-                                blurRadius: 8,
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.public,
-                                color: Colors.amber,
-                                size: 18,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                scene.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              _mapViewport = constraints.biggest;
+              _scheduleFit();
+              return InteractiveViewer(
+                key: const Key('universe_map_viewer'),
+                transformationController: _transformController,
+                minScale: 0.2,
+                maxScale: 4.0,
+                constrained: false,
+                boundaryMargin: const EdgeInsets.all(200),
+                child: SizedBox(
+                  width: _canvasSize.width,
+                  height: _canvasSize.height,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _UniverseMapPainter(
+                            scenes: data.scenes,
+                            portals: data.portals,
+                            positions: positions,
                           ),
                         ),
                       ),
-                    );
-                  }),
-                ],
-              ),
-            ),
+                      ...data.scenes.where((s) => s.id != null).map((scene) {
+                        final pos = positions[scene.id!];
+                        if (pos == null) return const SizedBox.shrink();
+                        return Positioned(
+                          key: Key('map_scene_node_${scene.id}'),
+                          left: pos.dx - _nodeWidth / 2,
+                          top: pos.dy - _nodeHeight / 2,
+                          width: _nodeWidth,
+                          height: _nodeHeight,
+                          child: GestureDetector(
+                            onTap: () => _openScene(scene),
+                            onLongPress: () => _confirmDeleteScene(scene),
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1E1E1E),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.amber,
+                                  width: 1.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.amber.withValues(alpha: 0.2),
+                                    blurRadius: 8,
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.public,
+                                    color: Colors.amber,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    scene.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -262,10 +354,14 @@ class _UniverseMapPainter extends CustomPainter {
     const size = 8.0;
     final path = Path()
       ..moveTo(tip.dx, tip.dy)
-      ..lineTo(tip.dx - unit.dx * size * 1.6 + normal.dx * size,
-          tip.dy - unit.dy * size * 1.6 + normal.dy * size)
-      ..lineTo(tip.dx - unit.dx * size * 1.6 - normal.dx * size,
-          tip.dy - unit.dy * size * 1.6 - normal.dy * size)
+      ..lineTo(
+        tip.dx - unit.dx * size * 1.6 + normal.dx * size,
+        tip.dy - unit.dy * size * 1.6 + normal.dy * size,
+      )
+      ..lineTo(
+        tip.dx - unit.dx * size * 1.6 - normal.dx * size,
+        tip.dy - unit.dy * size * 1.6 - normal.dy * size,
+      )
       ..close();
     canvas.drawPath(path, paint);
   }
