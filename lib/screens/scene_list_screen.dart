@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +7,7 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/universe_map_screen.dart';
+import 'package:ske/services/backup_service.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
@@ -468,7 +467,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
           key: const Key('export_backup_dialog'),
           title: const Text('Exportar backup'),
           content: const Text(
-            'O backup inclui todas as cenas, objetos e memórias. Imagens da galeria não serão incluídas neste arquivo, apenas os textos e caminhos.',
+            'O backup .zip inclui cenas, objetos, memórias e imagens da galeria. O arquivo pode ser grande, mas preserva as fotos para restaurar tudo depois.',
           ),
           actions: [
             TextButton(
@@ -490,8 +489,8 @@ class _SceneListScreenState extends State<SceneListScreen> {
     }
 
     try {
-      final path = await DatabaseHelper.instance.exportDatabaseToJson();
-      await Share.shareXFiles([XFile(path)], text: 'Backup do SKE');
+      final path = await BackupService().exportZip();
+      await Share.shareXFiles([XFile(path)], text: 'Backup do SKE (zip)');
       if (!mounted) {
         return;
       }
@@ -508,7 +507,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
     try {
       final pickResult = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['json'],
+        allowedExtensions: ['json', 'zip'],
       );
       if (pickResult == null || pickResult.files.isEmpty) {
         return;
@@ -517,83 +516,86 @@ class _SceneListScreenState extends State<SceneListScreen> {
       if (path == null) {
         return;
       }
-      final content = await File(path).readAsString();
-      final parsed = await ImportService().parse(content);
+      final prepared = await BackupService().prepare(path);
+      try {
+        if (!mounted) {
+          return;
+        }
+        final parsed = prepared.parsed;
 
-      if (!mounted) {
-        return;
-      }
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            key: const Key('import_backup_preview_dialog'),
-            title: const Text('Importar backup'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Substituir todo o universo por:\n'
-                    '• ${parsed.preview.sceneCount} cena(s)\n'
-                    '• ${parsed.preview.hotspotCount} objeto(s)\n'
-                    '• ${parsed.preview.memoryCount} memória(s)\n'
-                    '• ${parsed.preview.associationCount} associação(ões)',
-                  ),
-                  if (parsed.preview.exportedAt != null) ...[
-                    const SizedBox(height: 8),
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              key: const Key('import_backup_preview_dialog'),
+              title: const Text('Importar backup'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'Exportado em: '
-                      '${parsed.preview.exportedAt!.toIso8601String()}',
+                      'Substituir todo o universo por:\n'
+                      '• ${parsed.preview.sceneCount} cena(s)\n'
+                      '• ${parsed.preview.hotspotCount} objeto(s)\n'
+                      '• ${parsed.preview.memoryCount} memória(s)\n'
+                      '• ${parsed.preview.associationCount} associação(ões)',
                     ),
-                  ],
-                  if (parsed.preview.warnings.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    ...parsed.preview.warnings.map(
-                      (w) => Text(
-                        'Atenção: $w',
-                        style: const TextStyle(color: Colors.amber),
+                    if (parsed.preview.exportedAt != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Exportado em: '
+                        '${parsed.preview.exportedAt!.toIso8601String()}',
                       ),
+                    ],
+                    if (parsed.preview.warnings.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ...parsed.preview.warnings.map(
+                        (w) => Text(
+                          'Atenção: $w',
+                          style: const TextStyle(color: Colors.amber),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Essa operação apaga os dados atuais. '
+                      'Não pode ser desfeita.',
+                      style: TextStyle(color: Colors.redAccent),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Essa operação apaga os dados atuais. '
-                    'Não pode ser desfeita.',
-                    style: TextStyle(color: Colors.redAccent),
-                  ),
-                ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(
-                key: const Key('cancel_import_backup_button'),
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancelar'),
-              ),
-              TextButton(
-                key: const Key('confirm_import_backup_button'),
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Substituir Tudo'),
-              ),
-            ],
-          );
-        },
-      );
+              actions: [
+                TextButton(
+                  key: const Key('cancel_import_backup_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('confirm_import_backup_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Substituir Tudo'),
+                ),
+              ],
+            );
+          },
+        );
 
-      if (confirmed != true || !mounted) {
-        return;
+        if (confirmed != true || !mounted) {
+          return;
+        }
+
+        await prepared.execute();
+
+        if (!mounted) {
+          return;
+        }
+        _reloadScenes();
+        showIsekaiMessage(context, 'Universo substituído');
+      } finally {
+        await prepared.dispose();
       }
-
-      await ImportService().execute(parsed);
-
-      if (!mounted) {
-        return;
-      }
-      _reloadScenes();
-      showIsekaiMessage(context, 'Universo substituído');
     } on ImportException catch (e) {
       if (!mounted) {
         return;
@@ -657,9 +659,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
             color: IsekaiColors.surfaceHigh,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             border: Border(
-              top: BorderSide(
-                color: IsekaiColors.gold.withValues(alpha: 0.6),
-              ),
+              top: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.6)),
             ),
           ),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -682,10 +682,7 @@ class _SceneListScreenState extends State<SceneListScreen> {
                 const SizedBox(height: 6),
                 const Text(
                   'Escolha como este lugar entra no seu mundo.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: IsekaiColors.textMuted,
-                  ),
+                  style: TextStyle(fontSize: 13, color: IsekaiColors.textMuted),
                 ),
                 const SizedBox(height: 16),
                 IsekaiOptionTile(
@@ -874,10 +871,7 @@ class _EmptyPlacesState extends StatelessWidget {
             const Text(
               'Crie seu primeiro lugar para começar a construir seu mundo.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: IsekaiColors.textMuted,
-                height: 1.35,
-              ),
+              style: TextStyle(color: IsekaiColors.textMuted, height: 1.35),
             ),
             const SizedBox(height: 22),
             ElevatedButton.icon(

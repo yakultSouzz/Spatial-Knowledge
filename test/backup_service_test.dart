@@ -1,0 +1,255 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/scene.dart';
+import 'package:ske/services/backup_service.dart';
+import 'package:ske/services/import_service.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  setUp(() async {
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+    );
+  });
+
+  test('exporta zip com backup.json e imagens locais', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_export_');
+    addTearDown(() => dir.delete(recursive: true));
+    final sceneImage = File(p.join(dir.path, 'cena foto.png'))
+      ..writeAsBytesSync([1, 2, 3, 4]);
+    final iconImage = File(p.join(dir.path, 'icone.jpg'))
+      ..writeAsBytesSync([5, 6, 7]);
+
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: sceneImage.path,
+        createdAt: DateTime.utc(2026),
+        floorY: 0.5,
+      ),
+    );
+    await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: 0.5,
+        yCoord: 0.8,
+        type: 'memory',
+        label: 'Vaso',
+        customIconPath: iconImage.path,
+        onGround: true,
+      ),
+    );
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final names = archive.map((file) => file.name).toList();
+
+    expect(names, contains('backup.json'));
+    expect(names.where((name) => name.startsWith('images/')), hasLength(2));
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(
+      (backup['scenes'] as List).single['image_path'],
+      startsWith('images/'),
+    );
+    expect(
+      (backup['hotspots'] as List).single['customIconPath'],
+      startsWith('images/'),
+    );
+    expect((backup['hotspots'] as List).single['on_ground'], 1);
+    final imageEntry = archive.files.firstWhere(
+      (file) => file.name.startsWith('images/'),
+    );
+    expect(imageEntry.content, isNotEmpty);
+  });
+
+  test('importa zip, copia imagens e restaura caminhos', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_roundtrip_');
+    final mediaDir = await Directory.systemTemp.createTemp('ske_backup_media_');
+    addTearDown(() => dir.delete(recursive: true));
+    addTearDown(() => mediaDir.delete(recursive: true));
+    final imageBytes = [10, 20, 30, 40];
+    final sceneImage = File(p.join(dir.path, 'sala.png'))
+      ..writeAsBytesSync(imageBytes);
+
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: sceneImage.path,
+        createdAt: DateTime.utc(2026),
+        floorY: 0.5,
+      ),
+    );
+    await DatabaseHelper.instance.insertHotspot(
+      Hotspot(
+        sceneId: sceneId,
+        xCoord: 0.4,
+        yCoord: 0.8,
+        type: 'memory',
+        label: 'Mesa',
+        onGround: true,
+      ),
+    );
+    final zipPath = await BackupService().exportZip(directory: dir);
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+    );
+
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    expect(prepared.parsed.preview.sceneCount, 1);
+    expect(prepared.parsed.preview.missingSceneImages, 0);
+
+    await prepared.execute(mediaDirectory: mediaDir);
+
+    final scenes = await DatabaseHelper.instance.getAllScenes();
+    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(
+      scenes.single.id!,
+    );
+    expect(scenes.single.imagePath, startsWith(mediaDir.path));
+    expect(await File(scenes.single.imagePath).readAsBytes(), imageBytes);
+    expect(hotspots.single.onGround, isTrue);
+  });
+
+  test('zip com imagem ausente não falha e usa placeholder', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_missing_');
+    addTearDown(() => dir.delete(recursive: true));
+    final backup = {
+      'version': 4,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Sem foto',
+          'image_path': 'images/falta.jpg',
+          'created_at': DateTime.utc(2026).toIso8601String(),
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+    };
+    final zipPath = await _writeZip(dir, {
+      'backup.json': utf8.encode(jsonEncode(backup)),
+    });
+
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    expect(prepared.parsed.preview.missingSceneImages, 1);
+    await prepared.execute(mediaDirectory: dir);
+
+    final scenes = await DatabaseHelper.instance.getAllScenes();
+    expect(scenes.single.imagePath, 'assets/salar.jpg');
+  });
+
+  test('rejeita zip slip antes de alterar o banco', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_slip_');
+    addTearDown(() => dir.delete(recursive: true));
+    await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Original',
+        imagePath: 'assets/salar.jpg',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    final before = (await DatabaseHelper.instance.getAllScenes())
+        .map((scene) => scene.name)
+        .toList();
+    final backup = {
+      'version': 4,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+    };
+    final zipPath = await _writeZip(dir, {
+      'backup.json': utf8.encode(jsonEncode(backup)),
+      '../fora.jpg': [1, 2, 3],
+    });
+
+    await expectLater(
+      BackupService().prepare(zipPath),
+      throwsA(
+        isA<ImportException>().having(
+          (error) => error.message,
+          'message',
+          contains('inseguro'),
+        ),
+      ),
+    );
+    final after = (await DatabaseHelper.instance.getAllScenes())
+        .map((scene) => scene.name)
+        .toList();
+    expect(after, before);
+  });
+
+  test('backup inválido não substitui dados existentes', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_invalid_');
+    addTearDown(() => dir.delete(recursive: true));
+    await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Original',
+        imagePath: 'assets/salar.jpg',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    final backup = {
+      'version': 4,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': [
+        {
+          'id': 1,
+          'scene_id': 999,
+          'x_coord': 0.1,
+          'y_coord': 0.1,
+          'type': 'memory',
+          'label': 'Órfão',
+        },
+      ],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+    };
+    final zipPath = await _writeZip(dir, {
+      'backup.json': utf8.encode(jsonEncode(backup)),
+    });
+
+    await expectLater(
+      BackupService().prepare(zipPath),
+      throwsA(isA<ImportException>()),
+    );
+    final scenes = await DatabaseHelper.instance.getAllScenes();
+    expect(scenes.single.name, 'Original');
+  });
+}
+
+Future<String> _writeZip(Directory dir, Map<String, List<int>> entries) async {
+  final archive = Archive();
+  for (final entry in entries.entries) {
+    archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+  }
+  final path = p.join(dir.path, 'teste.zip');
+  await File(path).writeAsBytes(ZipEncoder().encode(archive));
+  return path;
+}
