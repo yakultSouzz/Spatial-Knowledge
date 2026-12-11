@@ -57,12 +57,7 @@ double resolveGroundHorizonY({
   if (saved != null) {
     return saved;
   }
-  return horizonYFromGuides(
-    mode: mode,
-    vp1Y: vp1Y,
-    vp2Y: vp2Y,
-    vp3Y: vp3Y,
-  );
+  return horizonYFromGuides(mode: mode, vp1Y: vp1Y, vp2Y: vp2Y, vp3Y: vp3Y);
 }
 
 /// Fator de escala de um ponto do chão em [y].
@@ -93,6 +88,72 @@ double? groundYFromDepth(double depth, double horizonY) {
     return null;
   }
   return horizonY + 1 / depth;
+}
+
+/// Ponto de fuga principal em X: modo 1 usa [vp1X]; modos 2 e 3 usam 0.5.
+double walkVanishingX(int mode, {double? vp1X}) {
+  if (mode == 1 && vp1X != null && vp1X.isFinite) {
+    return vp1X.clamp(0.0, 1.0);
+  }
+  return 0.5;
+}
+
+/// Fator de escala do andar para profundidade [z] (Z de [groundDepth]) e avanço [d].
+///
+/// Em [d] == 0 retorna 1. Objetos "passados" (z - d <= [passThreshold]) retornam null.
+double? walkFactor(double? z, double d, {double passThreshold = 0.05}) {
+  if (z == null || !z.isFinite || d <= 0) {
+    return 1.0;
+  }
+  final denom = z - d;
+  if (denom <= passThreshold) {
+    return null;
+  }
+  return z / denom;
+}
+
+/// Retorna se o ponto do chão com profundidade [z] foi "passado" ao avançar [d].
+bool isPassed(double? z, double d, {double passThreshold = 0.05}) {
+  if (z == null || !z.isFinite || d <= 0) {
+    return false;
+  }
+  return (z - d) <= passThreshold;
+}
+
+/// Posição na tela após avançar [d] em direção ao ponto de fuga (vx, h).
+///
+/// O resultado pode sair da malha lógica; os limites [-0.5..1.5] evitam
+/// coordenadas absurdas quando o avanço chega perto do objeto.
+(double x, double y) walkedPoint(
+  double x,
+  double y,
+  double horizonY,
+  double vanishingX,
+  double d, {
+  double passThreshold = 0.05,
+}) {
+  if (d <= 0) {
+    return (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+  }
+  final z = groundDepth(y, horizonY);
+  final factor = walkFactor(z, d, passThreshold: passThreshold);
+  if (factor == null) {
+    return (x, y);
+  }
+  final nx = vanishingX + (x - vanishingX) * factor;
+  final ny = horizonY + (y - horizonY) * factor;
+  return (nx.clamp(-0.5, 1.5), ny.clamp(-0.5, 1.5));
+}
+
+/// Fator de escala uniforme para o fundo ao andar [d], até [dMax].
+///
+/// Ex.: k = 0.35 => fundo cresce no máximo 35% em dMax (meia-paralaxe).
+double backgroundWalkScale(double d, double dMax, {double k = 0.35}) {
+  if (dMax <= 0 || d <= 0) {
+    return 1.0;
+  }
+  final t = (d / dMax).clamp(0.0, 1.0);
+  return 1.0 + k * t;
 }
 
 bool _isGround(double y, double horizonY) {

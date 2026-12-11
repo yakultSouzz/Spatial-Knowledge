@@ -26,6 +26,11 @@ class SceneViewer extends StatefulWidget {
 }
 
 class _SceneViewerState extends State<SceneViewer> {
+  static const double _walkPassThreshold = 0.05;
+  static const double _walkBackgroundK = 0.35;
+  static const double _walkStep = 0.30;
+  static const double _walkFallbackDistance = 1.8;
+
   late Future<_SceneData> _sceneDataFuture;
   late Scene _scene;
   bool isCreatingMode = false;
@@ -39,6 +44,12 @@ class _SceneViewerState extends State<SceneViewer> {
   int? _activeHotspotId;
   double? _gestureStartScale;
   double? _gestureStartRotation;
+  bool _walking = false;
+  double _walkD = 0;
+  double _lookDx = 0;
+  double? _walkDragStartD;
+  double? _walkDragStartLook;
+  Offset? _walkDragStartFocal;
 
   @override
   void initState() {
@@ -80,6 +91,9 @@ class _SceneViewerState extends State<SceneViewer> {
     setState(() {
       _showFloorGrid = turningOn;
       _floorY = floorY;
+      if (!turningOn) {
+        _resetWalk();
+      }
     });
     if (sceneId == null) {
       return;
@@ -109,6 +123,247 @@ class _SceneViewerState extends State<SceneViewer> {
       return _guideVps[2].dx;
     }
     return _guideVps.first.dx;
+  }
+
+  double get _walkVpX {
+    return walkVanishingX(
+      _guidesMode,
+      vp1X: _guideVps.isNotEmpty ? _guideVps.first.dx : null,
+    );
+  }
+
+  double get _walkMaxDistance {
+    final horizon = _floorY;
+    if (horizon == null) {
+      return _walkFallbackDistance;
+    }
+    double? nearest;
+    for (final hotspot in _hotspots) {
+      if (!hotspot.onGround) {
+        continue;
+      }
+      final z = groundDepth(hotspot.yCoord, horizon);
+      if (z != null && (nearest == null || z < nearest)) {
+        nearest = z;
+      }
+    }
+    if (nearest == null) {
+      return _walkFallbackDistance;
+    }
+    return (nearest - _walkPassThreshold).clamp(0.5, 6.0).toDouble();
+  }
+
+  double get _walkProgress {
+    final max = _walkMaxDistance;
+    if (max <= 0) {
+      return 0;
+    }
+    return (_walkD / max).clamp(0.0, 1.0).toDouble();
+  }
+
+  double _lookLimitForD(double d) {
+    final bg = backgroundWalkScale(d, _walkMaxDistance, k: _walkBackgroundK);
+    return ((bg - 1) * 0.35).clamp(0.0, 0.20).toDouble();
+  }
+
+  void _toggleWalking() {
+    setState(() {
+      _walking = !_walking;
+      _walkD = 0;
+      _lookDx = 0;
+      if (_walking) {
+        isCreatingMode = false;
+      }
+    });
+  }
+
+  void _resetWalk() {
+    _walking = false;
+    _walkD = 0;
+    _lookDx = 0;
+    _walkDragStartD = null;
+    _walkDragStartLook = null;
+    _walkDragStartFocal = null;
+  }
+
+  void _stepWalk(int direction) {
+    final next = (_walkD + direction * _walkStep)
+        .clamp(0.0, _walkMaxDistance)
+        .toDouble();
+    final limit = _lookLimitForD(next);
+    setState(() {
+      _walkD = next;
+      _lookDx = _lookDx.clamp(-limit, limit).toDouble();
+      if (next == 0) {
+        _lookDx = 0;
+      }
+    });
+  }
+
+  void _onWalkPanStart(DragStartDetails details) {
+    _walkDragStartD = _walkD;
+    _walkDragStartLook = _lookDx;
+    _walkDragStartFocal = details.localPosition;
+  }
+
+  void _onWalkPanUpdate(DragUpdateDetails details, BoxConstraints constraints) {
+    final startD = _walkDragStartD;
+    final startLook = _walkDragStartLook;
+    final startFocal = _walkDragStartFocal;
+    if (startD == null || startLook == null || startFocal == null) {
+      return;
+    }
+    if (constraints.maxHeight <= 0 || constraints.maxWidth <= 0) {
+      return;
+    }
+    final delta = details.localPosition - startFocal;
+    final nextD = (startD - delta.dy / constraints.maxHeight * _walkMaxDistance)
+        .clamp(0.0, _walkMaxDistance)
+        .toDouble();
+    final limit = _lookLimitForD(nextD);
+    final nextLook = (startLook - delta.dx / constraints.maxWidth * limit * 2)
+        .clamp(-limit, limit)
+        .toDouble();
+    setState(() {
+      _walkD = nextD;
+      _lookDx = nextD == 0 ? 0 : nextLook;
+    });
+  }
+
+  void _onWalkPanEnd(DragEndDetails details) {
+    _walkDragStartD = null;
+    _walkDragStartLook = null;
+    _walkDragStartFocal = null;
+  }
+
+  ({double x, double y, double scale, bool passed}) _walkedHotspot(
+    Hotspot hotspot,
+  ) {
+    final horizon = _floorY!;
+    final vx = _walkVpX;
+    final backgroundScale = backgroundWalkScale(
+      _walkD,
+      _walkMaxDistance,
+      k: _walkBackgroundK,
+    );
+    if (hotspot.onGround) {
+      final z = groundDepth(hotspot.yCoord, horizon);
+      if (z != null) {
+        final factor = walkFactor(z, _walkD, passThreshold: _walkPassThreshold);
+        if (factor == null) {
+          return (
+            x: hotspot.xCoord,
+            y: hotspot.yCoord,
+            scale: hotspot.scale,
+            passed: true,
+          );
+        }
+        final point = walkedPoint(
+          hotspot.xCoord,
+          hotspot.yCoord,
+          horizon,
+          vx,
+          _walkD,
+          passThreshold: _walkPassThreshold,
+        );
+        final ground = groundScale(hotspot.yCoord, horizon, minScale: 0.5);
+        return (
+          x: point.$1 + _lookDx,
+          y: point.$2,
+          scale: hotspot.scale * (ground ?? 1.0) * factor,
+          passed: false,
+        );
+      }
+    }
+    return (
+      x: vx + (hotspot.xCoord - vx) * backgroundScale + _lookDx,
+      y: horizon + (hotspot.yCoord - horizon) * backgroundScale,
+      scale: hotspot.scale * backgroundScale,
+      passed: false,
+    );
+  }
+
+  Matrix4 _walkImageMatrix(BoxConstraints constraints) {
+    final horizon = _floorY ?? defaultGroundHorizonY;
+    final vp = Offset(
+      _walkVpX * constraints.maxWidth,
+      horizon * constraints.maxHeight,
+    );
+    final scale = backgroundWalkScale(
+      _walkD,
+      _walkMaxDistance,
+      k: _walkBackgroundK,
+    );
+    final look = _lookDx * constraints.maxWidth;
+    return Matrix4.identity()
+      ..translateByDouble(vp.dx + look, vp.dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-vp.dx, -vp.dy, 0, 1);
+  }
+
+  Widget _buildWalkingImage(String imagePath, BoxConstraints constraints) {
+    final image = _buildSceneImage(imagePath);
+    if (!_walking || _floorY == null) {
+      return image;
+    }
+    return ClipRect(
+      child: Transform(
+        transform: _walkImageMatrix(constraints),
+        alignment: Alignment.topLeft,
+        child: image,
+      ),
+    );
+  }
+
+  Widget _buildWalkBar() {
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('walk_bar'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: IsekaiColors.background.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: IsekaiColors.gold.withValues(alpha: 0.6)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Arraste para cima para avançar',
+              style: TextStyle(color: IsekaiColors.textMuted, fontSize: 11),
+            ),
+            Row(
+              children: [
+                TextButton(
+                  key: const Key('walk_back_button'),
+                  onPressed: _walkD <= 0 ? null : () => _stepWalk(-1),
+                  child: const Text('◀ Passo'),
+                ),
+                Expanded(
+                  child: Text(
+                    'Distância ${(_walkProgress * 100).round()}%',
+                    key: const Key('walk_distance_label'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: IsekaiColors.goldSoft,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('walk_forward_button'),
+                  onPressed: _walkD >= _walkMaxDistance
+                      ? null
+                      : () => _stepWalk(1),
+                  child: const Text('Passo ▶'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _persistGuides(int mode, List<Offset> vps) async {
@@ -197,6 +452,16 @@ class _SceneViewerState extends State<SceneViewer> {
                   : 'Chão: conferir horizonte',
               onPressed: _toggleFloorGrid,
             ),
+          if (!isBuilderMode && _floorY != null)
+            IconButton(
+              key: const Key('walk_toggle_button'),
+              icon: Icon(
+                Icons.directions_walk,
+                color: _walking ? IsekaiColors.gold : null,
+              ),
+              tooltip: _walking ? 'Sair do modo Andar' : 'Andar',
+              onPressed: _toggleWalking,
+            ),
           IconButton(
             key: const Key('edit_scene_button'),
             icon: const Icon(Icons.edit),
@@ -205,14 +470,16 @@ class _SceneViewerState extends State<SceneViewer> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        key: const Key('add_hotspot_button'),
-        backgroundColor: IsekaiColors.gold,
-        foregroundColor: IsekaiColors.background,
-        tooltip: 'Adicionar hotspot',
-        onPressed: _enableCreatingMode,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: _walking
+          ? null
+          : FloatingActionButton(
+              key: const Key('add_hotspot_button'),
+              backgroundColor: IsekaiColors.gold,
+              foregroundColor: IsekaiColors.background,
+              tooltip: 'Adicionar hotspot',
+              onPressed: _enableCreatingMode,
+              child: const Icon(Icons.add),
+            ),
       body: FutureBuilder<_SceneData>(
         future: _sceneDataFuture,
         builder: (context, snapshot) {
@@ -248,7 +515,10 @@ class _SceneViewerState extends State<SceneViewer> {
                                 sceneData.scene,
                               )
                             : null,
-                        child: _buildSceneImage(sceneData.scene.imagePath),
+                        child: _buildWalkingImage(
+                          sceneData.scene.imagePath,
+                          constraints,
+                        ),
                       ),
                     ),
                     if (isBuilderMode)
@@ -271,9 +541,27 @@ class _SceneViewerState extends State<SceneViewer> {
                           ),
                         ),
                       ),
+                    if (_walking && !isBuilderMode)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          key: const Key('walk_gesture_area'),
+                          behavior: HitTestBehavior.opaque,
+                          onPanStart: _onWalkPanStart,
+                          onPanUpdate: (details) =>
+                              _onWalkPanUpdate(details, constraints),
+                          onPanEnd: _onWalkPanEnd,
+                        ),
+                      ),
                     ...sceneData.hotspots.map(
                       (hotspot) => _buildHotspot(context, hotspot, constraints),
                     ),
+                    if (_walking && !isBuilderMode)
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 12,
+                        child: _buildWalkBar(),
+                      ),
                     if (isBuilderMode && _showFloorGrid && !_hasGuideHorizon)
                       Positioned(
                         left: 12,
@@ -343,6 +631,11 @@ class _SceneViewerState extends State<SceneViewer> {
       vp2Y: currentScene.vp2Y,
       vp3Y: currentScene.vp3Y,
     );
+    if (_walking) {
+      _walkD = _walkD.clamp(0.0, _walkMaxDistance).toDouble();
+      final limit = _lookLimitForD(_walkD);
+      _lookDx = _lookDx.clamp(-limit, limit).toDouble();
+    }
     return _SceneData(currentScene, hotspots);
   }
 
@@ -351,6 +644,7 @@ class _SceneViewerState extends State<SceneViewer> {
       isBuilderMode = !isBuilderMode;
       if (isBuilderMode) {
         isCreatingMode = false;
+        _resetWalk();
       }
     });
     final messenger = ScaffoldMessenger.of(context);
@@ -1041,106 +1335,120 @@ class _SceneViewerState extends State<SceneViewer> {
     Hotspot hotspot,
     BoxConstraints constraints,
   ) {
+    final walking = _walking && !isBuilderMode && _floorY != null;
+    final walk = walking ? _walkedHotspot(hotspot) : null;
     final groundFactor = _floorY == null || !hotspot.onGround
         ? null
         : groundScale(hotspot.yCoord, _floorY!, minScale: 0.5);
-    final effectiveScale = hotspot.scale * (groundFactor ?? 1.0);
+    final effectiveScale = walk?.scale ?? hotspot.scale * (groundFactor ?? 1.0);
     final iconSize = hotspot.customIconPath != null ? 50.0 : 32.0;
     final shadowWidth = iconSize * 0.9 * effectiveScale;
     final shadowHeight = shadowWidth * 0.3;
     final shadowTop = iconSize * (1 + effectiveScale) / 2 + 2;
     final markerKey = hotspot.id ?? hotspot.label.hashCode;
-    return Positioned(
-      left: hotspot.xCoord * constraints.maxWidth,
-      top: hotspot.yCoord * constraints.maxHeight,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          if (groundFactor != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: shadowTop,
-              child: IgnorePointer(
-                child: Center(
-                  child: Container(
-                    key: Key('hotspot_ground_shadow_$markerKey'),
-                    width: shadowWidth,
-                    height: shadowHeight,
-                    decoration: BoxDecoration(
-                      color: IsekaiColors.background.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.all(
-                        Radius.elliptical(shadowWidth / 2, shadowHeight / 2),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: IsekaiColors.background.withValues(
-                            alpha: 0.30,
-                          ),
-                          blurRadius: 6,
-                          spreadRadius: 1,
-                        ),
-                      ],
+    final x = walk?.x ?? hotspot.xCoord;
+    final y = walk?.y ?? hotspot.yCoord;
+    final content = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (groundFactor != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: shadowTop,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  key: Key('hotspot_ground_shadow_$markerKey'),
+                  width: shadowWidth,
+                  height: shadowHeight,
+                  decoration: BoxDecoration(
+                    color: IsekaiColors.background.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.all(
+                      Radius.elliptical(shadowWidth / 2, shadowHeight / 2),
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: IsekaiColors.background.withValues(alpha: 0.30),
+                        blurRadius: 6,
+                        spreadRadius: 1,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          Transform.rotate(
-            angle: hotspot.rotation,
-            child: GestureDetector(
-              key: Key('hotspot_${hotspot.id}'),
-              onTap: isBuilderMode
-                  ? null
-                  : hotspot.id == null && hotspot.targetSceneId == null
-                  ? null
-                  : () => _handleHotspotTap(context, hotspot),
-              onLongPress: hotspot.id == null
-                  ? null
-                  : isBuilderMode
-                  ? () => _showEditHotspotDialog(hotspot)
-                  : () => _confirmDeleteHotspot(hotspot.id!),
-              onScaleStart: isBuilderMode
-                  ? (_) => _onHotspotScaleStart(hotspot)
-                  : null,
-              onScaleUpdate: isBuilderMode
-                  ? (details) =>
-                        _onHotspotScaleUpdate(details, hotspot, constraints)
-                  : null,
-              onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Transform.scale(
-                    key: Key('hotspot_visual_scale_$markerKey'),
-                    scale: effectiveScale,
-                    child: _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
+          ),
+        Transform.rotate(
+          angle: hotspot.rotation,
+          child: GestureDetector(
+            key: Key('hotspot_${hotspot.id}'),
+            onTap: isBuilderMode
+                ? null
+                : hotspot.id == null && hotspot.targetSceneId == null
+                ? null
+                : () => _handleHotspotTap(context, hotspot),
+            onLongPress: hotspot.id == null
+                ? null
+                : isBuilderMode
+                ? () => _showEditHotspotDialog(hotspot)
+                : () => _confirmDeleteHotspot(hotspot.id!),
+            onScaleStart: isBuilderMode
+                ? (_) => _onHotspotScaleStart(hotspot)
+                : null,
+            onScaleUpdate: isBuilderMode
+                ? (details) =>
+                      _onHotspotScaleUpdate(details, hotspot, constraints)
+                : null,
+            onScaleEnd: isBuilderMode ? (_) => _onHotspotScaleEnd() : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Transform.scale(
+                  key: Key('hotspot_visual_scale_$markerKey'),
+                  scale: effectiveScale,
+                  child: _buildHotspotIcon(hotspot, isBuilder: isBuilderMode),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
                   ),
-                  const SizedBox(height: 4),
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      hotspot.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
-                    ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(4),
                   ),
-                ],
-              ),
+                  child: Text(
+                    hotspot.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+    return Positioned(
+      left: x * constraints.maxWidth,
+      top: y * constraints.maxHeight,
+      child: walking
+          ? AnimatedOpacity(
+              key: Key('hotspot_walk_opacity_$markerKey'),
+              opacity: (walk?.passed ?? false) ? 0 : 1,
+              duration: const Duration(milliseconds: 120),
+              child: IgnorePointer(
+                key: Key('hotspot_walk_ignore_$markerKey'),
+                ignoring: walk?.passed ?? false,
+                child: content,
+              ),
+            )
+          : content,
     );
   }
 
@@ -1165,8 +1473,7 @@ class _SceneViewerState extends State<SceneViewer> {
                   'Objetos pousados mudam de tamanho com a distância e ganham sombra. Objetos flutuando mantêm o tamanho.',
                 ),
                 value: onGround,
-                onChanged: (value) =>
-                    setDialogState(() => onGround = value),
+                onChanged: (value) => setDialogState(() => onGround = value),
               ),
               actions: [
                 TextButton(
