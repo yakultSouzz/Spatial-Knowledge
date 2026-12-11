@@ -397,6 +397,7 @@ class _SceneViewerState extends State<SceneViewer> {
       scale: scale ?? hotspot.scale,
       rotation: rotation ?? hotspot.rotation,
       zIndex: hotspot.zIndex,
+      onGround: hotspot.onGround,
     );
   }
 
@@ -665,6 +666,7 @@ class _SceneViewerState extends State<SceneViewer> {
     var selectedType = 'memory';
     int? selectedTargetSceneId;
     String? selectedCustomIconPath;
+    var onGround = false;
     showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -766,6 +768,18 @@ class _SceneViewerState extends State<SceneViewer> {
                             ),
                           ],
                           const SizedBox(height: 12),
+                          SwitchListTile(
+                            key: const Key('hotspot_on_ground_switch'),
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Pousado no chão'),
+                            subtitle: const Text(
+                              'Objetos pousados mudam de tamanho com a distância e ganham sombra. Objetos flutuando mantêm o tamanho.',
+                            ),
+                            value: onGround,
+                            onChanged: (value) =>
+                                setDialogState(() => onGround = value),
+                          ),
+                          const SizedBox(height: 12),
                           OutlinedButton.icon(
                             key: const Key('add_hotspot_icon_button'),
                             icon: const Icon(Icons.image),
@@ -831,6 +845,7 @@ class _SceneViewerState extends State<SceneViewer> {
                             titleController.text.trim(),
                             selectedTargetSceneId!,
                             selectedCustomIconPath,
+                            onGround,
                           );
                           return;
                         }
@@ -842,6 +857,7 @@ class _SceneViewerState extends State<SceneViewer> {
                           titleController.text.trim(),
                           contentController.text.trim(),
                           selectedCustomIconPath,
+                          onGround,
                         );
                       },
                       child: const Text('Salvar'),
@@ -867,6 +883,7 @@ class _SceneViewerState extends State<SceneViewer> {
     String title,
     int targetSceneId,
     String? customIconPath,
+    bool onGround,
   ) async {
     if (title.isEmpty) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -895,6 +912,7 @@ class _SceneViewerState extends State<SceneViewer> {
         label: title,
         targetSceneId: targetSceneId,
         customIconPath: customIconPath,
+        onGround: onGround,
       ),
     );
 
@@ -922,6 +940,7 @@ class _SceneViewerState extends State<SceneViewer> {
     String title,
     String content,
     String? customIconPath,
+    bool onGround,
   ) async {
     if (title.isEmpty) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -950,6 +969,7 @@ class _SceneViewerState extends State<SceneViewer> {
         type: 'memory',
         label: title,
         customIconPath: customIconPath,
+        onGround: onGround,
       ),
     );
     await DatabaseHelper.instance.insertAssociation(
@@ -1021,7 +1041,7 @@ class _SceneViewerState extends State<SceneViewer> {
     Hotspot hotspot,
     BoxConstraints constraints,
   ) {
-    final groundFactor = _floorY == null
+    final groundFactor = _floorY == null || !hotspot.onGround
         ? null
         : groundScale(hotspot.yCoord, _floorY!, minScale: 0.5);
     final effectiveScale = hotspot.scale * (groundFactor ?? 1.0);
@@ -1075,8 +1095,10 @@ class _SceneViewerState extends State<SceneViewer> {
                   : hotspot.id == null && hotspot.targetSceneId == null
                   ? null
                   : () => _handleHotspotTap(context, hotspot),
-              onLongPress: isBuilderMode || hotspot.id == null
+              onLongPress: hotspot.id == null
                   ? null
+                  : isBuilderMode
+                  ? () => _showEditHotspotDialog(hotspot)
                   : () => _confirmDeleteHotspot(hotspot.id!),
               onScaleStart: isBuilderMode
                   ? (_) => _onHotspotScaleStart(hotspot)
@@ -1120,6 +1142,57 @@ class _SceneViewerState extends State<SceneViewer> {
         ],
       ),
     );
+  }
+
+  Future<void> _showEditHotspotDialog(Hotspot hotspot) async {
+    final hotspotId = hotspot.id;
+    if (hotspotId == null) {
+      return;
+    }
+    var onGround = hotspot.onGround;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              title: Text('Editar ${hotspot.label}'),
+              content: SwitchListTile(
+                key: const Key('hotspot_on_ground_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pousado no chão'),
+                subtitle: const Text(
+                  'Objetos pousados mudam de tamanho com a distância e ganham sombra. Objetos flutuando mantêm o tamanho.',
+                ),
+                value: onGround,
+                onChanged: (value) =>
+                    setDialogState(() => onGround = value),
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('cancel_hotspot_ground_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_hotspot_ground_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (saved != true || !mounted) {
+      return;
+    }
+    await DatabaseHelper.instance.updateHotspotOnGround(hotspotId, onGround);
+    if (!mounted) {
+      return;
+    }
+    _updateHotspotLocally(hotspot.copyWith(onGround: onGround));
   }
 
   Future<void> _confirmDeleteHotspot(int hotspotId) async {

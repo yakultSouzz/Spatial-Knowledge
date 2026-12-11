@@ -35,33 +35,42 @@ Future<int> _buildScene({
     horizonY: mode > 0 ? 0.5 : null,
     floorY: floorY,
   );
-  await DatabaseHelper.instance.insertHotspot(
+  for (final hotspot in [
     Hotspot(
       sceneId: sceneId,
       xCoord: 0.2,
       yCoord: 0.9,
       type: 'memory',
       label: 'Perto',
+      onGround: true,
     ),
-  );
-  await DatabaseHelper.instance.insertHotspot(
     Hotspot(
       sceneId: sceneId,
       xCoord: 0.5,
       yCoord: 0.6,
       type: 'memory',
       label: 'Longe',
+      onGround: true,
     ),
-  );
-  await DatabaseHelper.instance.insertHotspot(
     Hotspot(
       sceneId: sceneId,
       xCoord: 0.8,
       yCoord: 0.2,
       type: 'memory',
       label: 'Acima',
+      onGround: true,
     ),
-  );
+    Hotspot(
+      sceneId: sceneId,
+      xCoord: 0.35,
+      yCoord: 0.7,
+      type: 'memory',
+      label: 'Flutuante',
+      onGround: false,
+    ),
+  ]) {
+    await DatabaseHelper.instance.insertHotspot(hotspot);
+  }
   return sceneId;
 }
 
@@ -138,14 +147,20 @@ void main() {
     final perto = idsComChao['Perto']!;
     final longe = idsComChao['Longe']!;
     final acima = idsComChao['Acima']!;
+    final flutuante = idsComChao['Flutuante']!;
 
     expect(comChao.floorY, 0.5);
     expect(_scale(tester, perto), greaterThan(_scale(tester, longe)));
     expect(_scale(tester, longe), lessThan(1));
     expect(_scale(tester, acima), closeTo(1, 1e-9));
+    expect(_scale(tester, flutuante), closeTo(1, 1e-9));
     expect(find.byKey(Key('hotspot_ground_shadow_$perto')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$longe')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$acima')), findsNothing);
+    expect(
+      find.byKey(Key('hotspot_ground_shadow_$flutuante')),
+      findsNothing,
+    );
 
     expect(
       tester.getCenter(find.byKey(Key('hotspot_ground_shadow_$perto'))).dx,
@@ -174,6 +189,57 @@ void main() {
     expect(
       tester.getTopLeft(find.byKey(const Key('floor_hint'))).dy,
       lessThan(tester.getTopLeft(find.byKey(const Key('add_hotspot_button'))).dy),
+    );
+  });
+
+  testWidgets('interruptor Pousado no chão persiste e muda o desenho', (
+    tester,
+  ) async {
+    late Scene scene;
+    late int flutuanteId;
+
+    await tester.runAsync(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+      final sceneId = await _buildScene(name: 'Toggle', floorY: 0.5);
+      scene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
+      flutuanteId = (await DatabaseHelper.instance.getHotspotsForScene(sceneId))
+          .firstWhere((hotspot) => hotspot.label == 'Flutuante')
+          .id!;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: scene)));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await _settle(tester);
+
+    expect(_scale(tester, flutuanteId), closeTo(1, 1e-9));
+    expect(
+      find.byKey(Key('hotspot_ground_shadow_$flutuanteId')),
+      findsNothing,
+    );
+
+    await tester.longPress(find.byKey(Key('hotspot_$flutuanteId')));
+    await _settle(tester);
+    expect(find.byKey(const Key('hotspot_on_ground_switch')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('hotspot_on_ground_switch')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('save_hotspot_ground_button')));
+    await _settle(tester);
+
+    expect(_scale(tester, flutuanteId), lessThan(1));
+    expect(
+      find.byKey(Key('hotspot_ground_shadow_$flutuanteId')),
+      findsOneWidget,
+    );
+
+    final persisted = await tester.runAsync(
+      () => DatabaseHelper.instance.getHotspotsForScene(scene.id!),
+    );
+    expect(
+      persisted!.firstWhere((hotspot) => hotspot.id == flutuanteId).onGround,
+      isTrue,
     );
   });
 }
