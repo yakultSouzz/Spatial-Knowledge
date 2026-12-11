@@ -43,12 +43,13 @@ Ordem por dependência técnica:
 - [x] **S4 — Chão pela perspectiva** (chão ligado por `floor_y`, escala por profundidade + sombra de contato)
 - [x] **S4.1 — Refinos do chão** (sombra centralizada, rótulo sem escala do chão, dica só sem horizonte)
 - [x] **S4.2 — Chão por objeto e backup com imagens** (schema v8 com `hotspots.on_ground`; switch por objeto; backup `.zip` v4 com fotos)
-- [ ] **S5 — Andar na direção do ponto de fuga**
+- [x] **S5 — Andar na direção do ponto de fuga** (avançar/recuar no chão, fundo em meia-paralaxe e objeto passado oculto)
 - [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis)
 - [ ] **Passo B — Mundos e pastas** (schema v9; v8 já é do chão por objeto)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas
+- [x] Mapa-múndi abre enquadrando os lugares, com botão **Enquadrar lugares**.
 - [x] Backup `.zip` inclui as imagens locais (S4.2).
 - Assinatura fixa concluída (95b1d70), atualização por cima confirmada.
 

@@ -69,7 +69,7 @@ Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com 
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
-- `lib/screens/universe_map_screen.dart`: mapa do universo (graph view).
+- `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e tem o botão **Enquadrar lugares** (`map_fit_button`).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
 - `lib/database/database_helper.dart`: CRUD, seed, exportação JSON, `replaceAllData`.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
@@ -105,7 +105,18 @@ Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com 
 - Escala do hotspot: `scale * g(y)` aplicado **só ao ícone**, onde `g(y) = clamp((y - floor_y) / (1 - floor_y), 0.5, 1)`; acima do horizonte, `scale` não muda. O rótulo mantém tamanho/legibilidade. O mínimo de 0,5 mantém o alvo de toque grande.
 - **S4.2:** a escala/sombra só valem se `hotspots.on_ground = 1`; objeto flutuante mantém o tamanho original e não ganha sombra mesmo na cena com chão. O switch fica no diálogo de criação e no long-press de um hotspot no modo construtor.
 - Sombra de contato: elipse suave atrás do hotspot (`IgnorePointer`, key `hotspot_ground_shadow_<id>`), centralizada sob a base do ícone pela largura real do hotspot; só abaixo do horizonte, com chão ligado e `on_ground = 1`; fica fora do `Column`.
-- `groundDepth(y)`/`groundYFromDepth(depth)` preparam o S5 (andar na direção do VP).
+- `groundDepth(y)`/`groundYFromDepth(depth)` são a base do S5.
+
+## Andar na direção do ponto de fuga (S5)
+
+`lib/geometry/ground_plane.dart` + `SceneViewer`:
+- Só no modo visualização e com `floor_y != null`; o botão `walk_toggle_button` entra na AppBar e sair do modo zera `d`/olhar. O construtor desliga o andar.
+- Avanço `d` em unidades de profundidade: `Z = 1 / (y - floor_y)`; objeto no chão escala por `Z / (Z - d)`. Em `d = 0` tudo fica idêntico ao S4. `dMax` é `Z` do objeto pousado mais próximo menos `passThreshold`, limitado a `0.5..6.0` (sem objetos pousados, `1.8`).
+- `passThreshold = 0.05`: quando `Z - d` chega nesse limite, o objeto é "passado", some com `AnimatedOpacity` curta e fica `IgnorePointer`; recuar o traz de volta.
+- Foto e objetos flutuantes usam meia-paralaxe: `1 + k * (d / dMax)`, com `k = 0.35`, em torno de `(vx, horizonte)`. `vx` é `vp1_x` no modo 1 e `0.5` nos modos 2/3.
+- Posição no chão: `x' = vx + (x - vx) * Z/(Z-d)` e `y' = h + (y - h) * Z/(Z-d)`; o ícone reusa `groundScale(y)` multiplicada pelo mesmo fator, o que equivale à escala da profundidade nova. O rótulo continua sem escala.
+- Controles: arraste vertical avança/recua (altura da tela = `dMax`), arraste horizontal olha dentro da margem da foto; barra `◀ Passo` / `Passo ▶` (`walk_step = 0.30`), `walk_bar` e `walk_distance_label`.
+- Sem persistência da posição de caminhada e sem consulta ao banco por frame. Ao chegar ao limite, a barra mostra a distância e o botão desabilita.
 
 ## Proposta, ainda não implementada
 
