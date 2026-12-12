@@ -1,17 +1,25 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/services/file_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
 /// Molde de ambiente em primeira pessoa com persistência.
 /// D11=SIM, D12=A, D13=A, D14=A.
 class RoomScreen extends StatefulWidget {
-  const RoomScreen({super.key, this.sceneId});
+  const RoomScreen({super.key, this.sceneId, this.pickDressedImage});
 
   final int? sceneId;
+
+  /// Optional test hook. Returns an already persisted image path.
+  final Future<String?> Function()? pickDressedImage;
 
   static void resetSession() => _RoomScreenState.reset();
 
@@ -26,6 +34,17 @@ const double _margin = 0.4;
 const double _colHalf = 0.2;
 const double _colGap = 0.2;
 const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
+const String _dressIdle =
+    'Toque em uma parede, no chão ou no teto para vesti-lo.';
+const int _dressSubdivisions = 12;
+const Map<String, double> _dressShade = {
+  'piece_wall_front': 0.08,
+  'piece_wall_right': 0.12,
+  'piece_wall_back': 0.16,
+  'piece_wall_left': 0.20,
+  'piece_floor': 0.10,
+  'piece_ceiling': 0.04,
+};
 
 class _V {
   const _V(this.x, this.y, this.z);
@@ -53,7 +72,15 @@ const Map<String, _Dims> _presets = {
 };
 
 class _Piece {
-  const _Piece(this.name, this.color, this.origin, this.du, this.dv, this.w, this.h);
+  const _Piece(
+    this.name,
+    this.color,
+    this.origin,
+    this.du,
+    this.dv,
+    this.w,
+    this.h,
+  );
   final String name;
   final Color color;
   final _V origin;
@@ -62,10 +89,10 @@ class _Piece {
   final double w;
   final double h;
   _V at(double u, double v) => _V(
-        origin.x + du.x * u + dv.x * v,
-        origin.y + du.y * u + dv.y * v,
-        origin.z + du.z * u + dv.z * v,
-      );
+    origin.x + du.x * u + dv.x * v,
+    origin.y + du.y * u + dv.y * v,
+    origin.z + du.z * u + dv.z * v,
+  );
 }
 
 List<_Piece> _buildPieces(_Dims d) {
@@ -73,42 +100,98 @@ List<_Piece> _buildPieces(_Dims d) {
   final z = d.length / 2;
   const up = _V(0, 1, 0);
   return [
-    _Piece('Parede da frente', IsekaiMoldColors.wallFront, _V(-x, 0, -z),
-        const _V(1, 0, 0), up, d.width, d.height),
-    _Piece('Parede da direita', IsekaiMoldColors.wallRight, _V(x, 0, -z),
-        const _V(0, 0, 1), up, d.length, d.height),
-    _Piece('Parede de trás', IsekaiMoldColors.wallBack, _V(x, 0, z),
-        const _V(-1, 0, 0), up, d.width, d.height),
-    _Piece('Parede da esquerda', IsekaiMoldColors.wallLeft, _V(-x, 0, z),
-        const _V(0, 0, -1), up, d.length, d.height),
-    _Piece('Chão', IsekaiMoldColors.floor, _V(-x, 0, z), const _V(1, 0, 0),
-        const _V(0, 0, -1), d.width, d.length),
-    _Piece('Teto', IsekaiMoldColors.ceiling, _V(-x, d.height, -z),
-        const _V(1, 0, 0), const _V(0, 0, 1), d.width, d.length),
+    _Piece(
+      'Parede da frente',
+      IsekaiMoldColors.wallFront,
+      _V(-x, 0, -z),
+      const _V(1, 0, 0),
+      up,
+      d.width,
+      d.height,
+    ),
+    _Piece(
+      'Parede da direita',
+      IsekaiMoldColors.wallRight,
+      _V(x, 0, -z),
+      const _V(0, 0, 1),
+      up,
+      d.length,
+      d.height,
+    ),
+    _Piece(
+      'Parede de trás',
+      IsekaiMoldColors.wallBack,
+      _V(x, 0, z),
+      const _V(-1, 0, 0),
+      up,
+      d.width,
+      d.height,
+    ),
+    _Piece(
+      'Parede da esquerda',
+      IsekaiMoldColors.wallLeft,
+      _V(-x, 0, z),
+      const _V(0, 0, -1),
+      up,
+      d.length,
+      d.height,
+    ),
+    _Piece(
+      'Chão',
+      IsekaiMoldColors.floor,
+      _V(-x, 0, z),
+      const _V(1, 0, 0),
+      const _V(0, 0, -1),
+      d.width,
+      d.length,
+    ),
+    _Piece(
+      'Teto',
+      IsekaiMoldColors.ceiling,
+      _V(-x, d.height, -z),
+      const _V(1, 0, 0),
+      const _V(0, 0, 1),
+      d.width,
+      d.length,
+    ),
   ];
 }
 
 String? _slugForPiece(String name) {
   switch (name) {
-    case 'Parede da frente': return 'piece_wall_front';
-    case 'Parede da direita': return 'piece_wall_right';
-    case 'Parede de trás': return 'piece_wall_back';
-    case 'Parede da esquerda': return 'piece_wall_left';
-    case 'Chão': return 'piece_floor';
-    case 'Teto': return 'piece_ceiling';
-    default: return null;
+    case 'Parede da frente':
+      return 'piece_wall_front';
+    case 'Parede da direita':
+      return 'piece_wall_right';
+    case 'Parede de trás':
+      return 'piece_wall_back';
+    case 'Parede da esquerda':
+      return 'piece_wall_left';
+    case 'Chão':
+      return 'piece_floor';
+    case 'Teto':
+      return 'piece_ceiling';
+    default:
+      return null;
   }
 }
 
 String? _pieceNameFromSlug(String slug) {
   switch (slug) {
-    case 'piece_wall_front': return 'Parede da frente';
-    case 'piece_wall_right': return 'Parede da direita';
-    case 'piece_wall_back': return 'Parede de trás';
-    case 'piece_wall_left': return 'Parede da esquerda';
-    case 'piece_floor': return 'Chão';
-    case 'piece_ceiling': return 'Teto';
-    default: return null;
+    case 'piece_wall_front':
+      return 'Parede da frente';
+    case 'piece_wall_right':
+      return 'Parede da direita';
+    case 'piece_wall_back':
+      return 'Parede de trás';
+    case 'piece_wall_left':
+      return 'Parede da esquerda';
+    case 'piece_floor':
+      return 'Chão';
+    case 'piece_ceiling':
+      return 'Teto';
+    default:
+      return null;
   }
 }
 
@@ -128,14 +211,18 @@ class _Column {
 
   String get name => 'Coluna $localId';
 
-  _Column copyWith({double? x, double? z, int? memoryId, bool clearMemory = false}) =>
-      _Column(
-        scenePartId: scenePartId,
-        localId: localId,
-        x: x ?? this.x,
-        z: z ?? this.z,
-        memoryId: clearMemory ? null : (memoryId ?? this.memoryId),
-      );
+  _Column copyWith({
+    double? x,
+    double? z,
+    int? memoryId,
+    bool clearMemory = false,
+  }) => _Column(
+    scenePartId: scenePartId,
+    localId: localId,
+    x: x ?? this.x,
+    z: z ?? this.z,
+    memoryId: clearMemory ? null : (memoryId ?? this.memoryId),
+  );
 
   bool blocks(double px, double pz) =>
       (px - x).abs() < _colHalf + _colGap &&
@@ -167,8 +254,11 @@ class _RoomScreenState extends State<RoomScreen> {
   _Camera _cam = _startFor(const _Dims(3, 3, 2.7));
   List<_Column> _columns = const [];
   Map<String, int> _pieceMemories = {};
+  Map<String, String> _pieceImagePaths = {};
+  Map<String, ui.Image> _pieceImages = {};
   String _hint = _idle;
   bool _plan = false;
+  bool _dress = false;
   int? _selectedLocalId;
   int? _draggingLocalId;
 
@@ -176,6 +266,14 @@ class _RoomScreenState extends State<RoomScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    for (final image in _pieceImages.values) {
+      image.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -197,30 +295,49 @@ class _RoomScreenState extends State<RoomScreen> {
 
     final columns = <_Column>[];
     final pieceMemories = <String, int>{};
+    final pieceImagePaths = <String, String>{};
     var nextLocalId = 1;
     for (final p in parts) {
       if (p.partType == 'column') {
-        columns.add(_Column(
-          scenePartId: p.id,
-          localId: nextLocalId++,
-          x: p.x,
-          z: p.z,
-          memoryId: p.memoryId,
-        ));
+        columns.add(
+          _Column(
+            scenePartId: p.id,
+            localId: nextLocalId++,
+            x: p.x,
+            z: p.z,
+            memoryId: p.memoryId,
+          ),
+        );
       } else if (p.partType.startsWith('piece_')) {
         final name = _pieceNameFromSlug(p.partType);
-        if (name != null && p.memoryId != null) {
+        if (name == null) continue;
+        if (p.memoryId != null) {
           pieceMemories[name] = p.memoryId!;
+        }
+        final path = p.imagePath?.trim();
+        if (path != null && path.isNotEmpty) {
+          pieceImagePaths[p.partType] = path;
         }
       }
     }
 
-    final dims = _Dims(
-      scene.width ?? 3,
-      scene.depth ?? 3,
-      scene.height ?? 2.7,
-    );
+    final pieceImages = <String, ui.Image>{};
+    for (final entry in pieceImagePaths.entries) {
+      final image = await _decodeImage(entry.value);
+      if (image != null) {
+        pieceImages[entry.key] = image;
+      }
+    }
+    if (!mounted) {
+      for (final image in pieceImages.values) {
+        image.dispose();
+      }
+      return;
+    }
+
+    final dims = _Dims(scene.width ?? 3, scene.depth ?? 3, scene.height ?? 2.7);
     final sceneName = scene.name.trim();
+    final oldImages = _pieceImages.values.toList();
     setState(() {
       _sceneId = sid;
       _sceneName = sceneName.isEmpty ? 'Molde' : sceneName;
@@ -228,16 +345,42 @@ class _RoomScreenState extends State<RoomScreen> {
       _pieces = _buildPieces(dims);
       _columns = columns;
       _pieceMemories = pieceMemories;
+      _pieceImagePaths = pieceImagePaths;
+      _pieceImages = pieceImages;
       _cam = _freeStart(dims);
       _loading = false;
     });
+    for (final image in oldImages) {
+      image.dispose();
+    }
+  }
+
+  Future<ui.Image?> _decodeImage(String path) async {
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return null;
+      final bytes = file.readAsBytesSync();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      return frame.image;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _pickImagePath() async {
+    final override = widget.pickDressedImage;
+    if (override != null) return override();
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    return FileService().saveImagePermanently(picked.path);
   }
 
   bool _blocked(double x, double z) => _columns.any((c) => c.blocks(x, z));
 
   void _move(double forward, double side, [double turn = 0]) {
     setState(() {
-      _hint = _idle;
+      _hint = _dress ? _dressIdle : _idle;
       final yaw = _cam.yaw + turn;
       final s = math.sin(yaw);
       final c = math.cos(yaw);
@@ -277,17 +420,19 @@ class _RoomScreenState extends State<RoomScreen> {
       final nc = c.copyWith(x: nx, z: nz);
       adjusted.add(nc);
       if (c.scenePartId != null) {
-        await DatabaseHelper.instance.updateScenePart(ScenePart(
-          id: c.scenePartId!,
-          sceneId: sid,
-          partType: 'column',
-          x: nx,
-          z: nz,
-          width: _colHalf * 2,
-          height: result.height,
-          depth: _colHalf * 2,
-          memoryId: c.memoryId,
-        ));
+        await DatabaseHelper.instance.updateScenePart(
+          ScenePart(
+            id: c.scenePartId!,
+            sceneId: sid,
+            partType: 'column',
+            x: nx,
+            z: nz,
+            width: _colHalf * 2,
+            height: result.height,
+            depth: _colHalf * 2,
+            memoryId: c.memoryId,
+          ),
+        );
       }
     }
     await DatabaseHelper.instance.updateSceneDimensions(
@@ -320,9 +465,9 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   double _planScale(Size size) => math.min(
-        (size.width - 32) / _dims.width,
-        (size.height - 32) / _dims.length,
-      );
+    (size.width - 32) / _dims.width,
+    (size.height - 32) / _dims.length,
+  );
 
   Offset _toWorld(Offset p, Size size) =>
       (p - size.center(Offset.zero)) / _planScale(size);
@@ -344,10 +489,12 @@ class _RoomScreenState extends State<RoomScreen> {
     final x = ((world.dx * 4).round() / 4).clamp(-limX, limX);
     final z = ((world.dy * 4).round() / 4).clamp(-limZ, limZ);
     final onViewer = _Column(localId: 0, x: x, z: z).blocks(_cam.x, _cam.z);
-    final onColumn = _columns.any((c) =>
-        c.localId != ignoreLocalId &&
-        (c.x - x).abs() < _colHalf * 2 &&
-        (c.z - z).abs() < _colHalf * 2);
+    final onColumn = _columns.any(
+      (c) =>
+          c.localId != ignoreLocalId &&
+          (c.x - x).abs() < _colHalf * 2 &&
+          (c.z - z).abs() < _colHalf * 2,
+    );
     return onViewer || onColumn ? null : Offset(x, z);
   }
 
@@ -364,18 +511,22 @@ class _RoomScreenState extends State<RoomScreen> {
     }
     final spot = _spot(_toWorld(p, size));
     if (spot == null) {
-      setState(() => _hint = 'Aí não cabe: há outra coluna ou você está nesse lugar.');
+      setState(
+        () => _hint = 'Aí não cabe: há outra coluna ou você está nesse lugar.',
+      );
       return;
     }
-    final partId = await DatabaseHelper.instance.insertScenePart(ScenePart(
-      sceneId: sid,
-      partType: 'column',
-      x: spot.dx,
-      z: spot.dy,
-      width: _colHalf * 2,
-      height: _dims.height,
-      depth: _colHalf * 2,
-    ));
+    final partId = await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: sid,
+        partType: 'column',
+        x: spot.dx,
+        z: spot.dy,
+        width: _colHalf * 2,
+        height: _dims.height,
+        depth: _colHalf * 2,
+      ),
+    );
     if (!mounted) return;
     setState(() {
       final nextLocal = _columns.isEmpty
@@ -418,17 +569,19 @@ class _RoomScreenState extends State<RoomScreen> {
       orElse: () => const _Column(localId: 0, x: 0, z: 0),
     );
     if (col.scenePartId == null) return;
-    await DatabaseHelper.instance.updateScenePart(ScenePart(
-      id: col.scenePartId!,
-      sceneId: sid,
-      partType: 'column',
-      x: col.x,
-      z: col.z,
-      width: _colHalf * 2,
-      height: _dims.height,
-      depth: _colHalf * 2,
-      memoryId: col.memoryId,
-    ));
+    await DatabaseHelper.instance.updateScenePart(
+      ScenePart(
+        id: col.scenePartId!,
+        sceneId: sid,
+        partType: 'column',
+        x: col.x,
+        z: col.z,
+        width: _colHalf * 2,
+        height: _dims.height,
+        depth: _colHalf * 2,
+        memoryId: col.memoryId,
+      ),
+    );
   }
 
   Future<void> _removeSelected() async {
@@ -454,9 +607,22 @@ class _RoomScreenState extends State<RoomScreen> {
   void _togglePlan() {
     setState(() {
       _plan = !_plan;
+      _dress = false;
       _selectedLocalId = null;
       _draggingLocalId = null;
-      _hint = _plan ? 'Toque para criar uma coluna. Arraste para mover.' : _idle;
+      _hint = _plan
+          ? 'Toque para criar uma coluna. Arraste para mover.'
+          : _idle;
+    });
+  }
+
+  void _toggleDress() {
+    setState(() {
+      _dress = !_dress;
+      _plan = false;
+      _selectedLocalId = null;
+      _draggingLocalId = null;
+      _hint = _dress ? _dressIdle : _idle;
     });
   }
 
@@ -493,28 +659,36 @@ class _RoomScreenState extends State<RoomScreen> {
     String? pieceName = pieceIndex == null ? null : _pieces[pieceIndex].name;
     _Column? hitColumn;
 
-    for (final col in _columns) {
-      var enter = double.negativeInfinity;
-      var exit = double.infinity;
-      var miss = false;
-      void slab(double d, double origin, double center) {
-        if (d == 0) {
-          if ((origin - center).abs() > _colHalf) miss = true;
-          return;
+    if (!_dress) {
+      for (final col in _columns) {
+        var enter = double.negativeInfinity;
+        var exit = double.infinity;
+        var miss = false;
+        void slab(double d, double origin, double center) {
+          if (d == 0) {
+            if ((origin - center).abs() > _colHalf) miss = true;
+            return;
+          }
+          final a = (center - _colHalf - origin) / d;
+          final b = (center + _colHalf - origin) / d;
+          enter = math.max(enter, math.min(a, b));
+          exit = math.min(exit, math.max(a, b));
         }
-        final a = (center - _colHalf - origin) / d;
-        final b = (center + _colHalf - origin) / d;
-        enter = math.max(enter, math.min(a, b));
-        exit = math.min(exit, math.max(a, b));
-      }
 
-      slab(dx, _cam.x, col.x);
-      slab(dz, _cam.z, col.z);
-      if (miss || enter > exit || enter <= 0 || enter >= best) continue;
-      final height = _eye + dy * enter;
-      if (height < 0 || height > _dims.height) continue;
-      best = enter;
-      hitColumn = col;
+        slab(dx, _cam.x, col.x);
+        slab(dz, _cam.z, col.z);
+        if (miss || enter > exit || enter <= 0 || enter >= best) continue;
+        final height = _eye + dy * enter;
+        if (height < 0 || height > _dims.height) continue;
+        best = enter;
+        hitColumn = col;
+      }
+    }
+
+    if (_dress) {
+      if (pieceName == null) return;
+      _openDressSheet(pieceName);
+      return;
     }
 
     final targetName = hitColumn?.name ?? pieceName;
@@ -528,6 +702,156 @@ class _RoomScreenState extends State<RoomScreen> {
     } else {
       _openMemoryForPiece(pieceName!);
     }
+  }
+
+  Future<void> _openDressSheet(String pieceName) async {
+    final slug = _slugForPiece(pieceName);
+    if (slug == null) return;
+    final hasImage = _pieceImagePaths.containsKey(slug);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          key: const Key('dress_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                pieceName,
+                textAlign: TextAlign.center,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                hasImage ? 'Esta peça já está vestida.' : 'Sem imagem.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const Key('dress_pick_button'),
+                onPressed: () => Navigator.of(sheetContext).pop('pick'),
+                icon: const Icon(Icons.photo_library),
+                label: const Text('Escolher imagem'),
+              ),
+              if (hasImage) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  key: const Key('dress_remove_button'),
+                  onPressed: () => Navigator.of(sheetContext).pop('remove'),
+                  icon: const Icon(Icons.hide_image),
+                  label: const Text('Remover imagem'),
+                ),
+              ],
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.of(sheetContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'remove') {
+      await _setPieceImage(slug, null);
+      return;
+    }
+    final path = await _pickImagePath();
+    if (!mounted || path == null) return;
+    await _setPieceImage(slug, path);
+  }
+
+  Future<void> _setPieceImage(String slug, String? path) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final normalized = path?.trim();
+    final removing = normalized == null || normalized.isEmpty;
+    final newImage = removing ? null : await _decodeImage(normalized);
+    if (!mounted) {
+      newImage?.dispose();
+      return;
+    }
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
+    final matches = parts.where((p) => p.partType == slug).toList();
+    final existing = matches.isEmpty ? null : matches.first;
+    if (removing) {
+      if (existing == null) return;
+      final hasImage = (existing.imagePath ?? '').trim().isNotEmpty;
+      if (!hasImage) return;
+      if (existing.memoryId == null) {
+        if (existing.id != null) {
+          await DatabaseHelper.instance.deleteScenePart(existing.id!);
+        }
+      } else {
+        await DatabaseHelper.instance.updateScenePart(
+          _piecePart(existing, imagePath: null),
+        );
+      }
+    } else if (existing == null) {
+      await DatabaseHelper.instance.insertScenePart(
+        ScenePart(
+          sceneId: sid,
+          partType: slug,
+          width: 0,
+          height: 0,
+          imagePath: normalized,
+        ),
+      );
+    } else {
+      await DatabaseHelper.instance.updateScenePart(
+        _piecePart(existing, imagePath: normalized),
+      );
+    }
+    if (!mounted) {
+      newImage?.dispose();
+      return;
+    }
+
+    final oldImage = _pieceImages[slug];
+    final pieceName = _pieceNameFromSlug(slug)?.toLowerCase() ?? 'peça';
+    setState(() {
+      if (removing) {
+        _pieceImagePaths.remove(slug);
+        _pieceImages.remove(slug);
+        _hint = 'Imagem removida de: $pieceName.';
+      } else {
+        _pieceImagePaths[slug] = normalized;
+        if (newImage != null) {
+          _pieceImages[slug] = newImage;
+        } else {
+          _pieceImages.remove(slug);
+        }
+        _hint = 'Imagem aplicada em: $pieceName.';
+      }
+    });
+    oldImage?.dispose();
+  }
+
+  ScenePart _piecePart(
+    ScenePart existing, {
+    required String? imagePath,
+    int? memoryId,
+  }) {
+    return ScenePart(
+      id: existing.id,
+      sceneId: existing.sceneId,
+      partType: existing.partType,
+      x: existing.x,
+      y: existing.y,
+      z: existing.z,
+      width: existing.width,
+      height: existing.height,
+      depth: existing.depth,
+      rotation: existing.rotation,
+      color: existing.color,
+      imagePath: imagePath,
+      memoryId: memoryId ?? existing.memoryId,
+      zOrder: existing.zOrder,
+    );
   }
 
   Future<void> _openMemoryForColumn(_Column col) async {
@@ -605,7 +929,7 @@ class _RoomScreenState extends State<RoomScreen> {
       if (pieceName != null) {
         final slug = _slugForPiece(pieceName);
         if (slug != null) {
-          await _deletePiecePart(slug);
+          await _clearPieceMemory(slug);
         }
         if (!mounted) return;
         setState(() {
@@ -613,16 +937,18 @@ class _RoomScreenState extends State<RoomScreen> {
           _hint = 'Esse lugar está sem memória.';
         });
       } else if (column != null && partId != null) {
-        await DatabaseHelper.instance.updateScenePart(ScenePart(
-          id: partId,
-          sceneId: sid,
-          partType: 'column',
-          x: column.x,
-          z: column.z,
-          width: _colHalf * 2,
-          height: _dims.height,
-          depth: _colHalf * 2,
-        ));
+        await DatabaseHelper.instance.updateScenePart(
+          ScenePart(
+            id: partId,
+            sceneId: sid,
+            partType: 'column',
+            x: column.x,
+            z: column.z,
+            width: _colHalf * 2,
+            height: _dims.height,
+            depth: _colHalf * 2,
+          ),
+        );
         if (!mounted) return;
         setState(() {
           final idx = _columns.indexWhere((c) => c.localId == column.localId);
@@ -637,21 +963,25 @@ class _RoomScreenState extends State<RoomScreen> {
 
     int mid;
     if (memoryId == null) {
-      mid = await DatabaseHelper.instance.insertMemory(Memory(
-        title: title,
-        contentMarkdown: text,
-        createdAt: now,
-        updatedAt: now,
-      ));
+      mid = await DatabaseHelper.instance.insertMemory(
+        Memory(
+          title: title,
+          contentMarkdown: text,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
     } else {
       mid = memoryId;
-      await DatabaseHelper.instance.updateMemory(Memory(
-        id: memoryId,
-        title: title,
-        contentMarkdown: text,
-        createdAt: now,
-        updatedAt: now,
-      ));
+      await DatabaseHelper.instance.updateMemory(
+        Memory(
+          id: memoryId,
+          title: title,
+          contentMarkdown: text,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
     }
 
     if (pieceName != null) {
@@ -665,17 +995,19 @@ class _RoomScreenState extends State<RoomScreen> {
         _hint = 'Memória guardada em: ${pieceName.toLowerCase()}.';
       });
     } else if (column != null && partId != null) {
-      await DatabaseHelper.instance.updateScenePart(ScenePart(
-        id: partId,
-        sceneId: sid,
-        partType: 'column',
-        x: column.x,
-        z: column.z,
-        width: _colHalf * 2,
-        height: _dims.height,
-        depth: _colHalf * 2,
-        memoryId: mid,
-      ));
+      await DatabaseHelper.instance.updateScenePart(
+        ScenePart(
+          id: partId,
+          sceneId: sid,
+          partType: 'column',
+          x: column.x,
+          z: column.z,
+          width: _colHalf * 2,
+          height: _dims.height,
+          depth: _colHalf * 2,
+          memoryId: mid,
+        ),
+      );
       if (!mounted) return;
       setState(() {
         final idx = _columns.indexWhere((c) => c.localId == column.localId);
@@ -693,50 +1025,74 @@ class _RoomScreenState extends State<RoomScreen> {
     final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
     final existing = parts.where((p) => p.partType == slug).toList();
     if (existing.isEmpty) {
-      await DatabaseHelper.instance.insertScenePart(ScenePart(
-        sceneId: sid,
-        partType: slug,
-        width: 0,
-        height: 0,
-        depth: 0,
-        memoryId: memoryId,
-      ));
+      await DatabaseHelper.instance.insertScenePart(
+        ScenePart(
+          sceneId: sid,
+          partType: slug,
+          width: 0,
+          height: 0,
+          depth: 0,
+          memoryId: memoryId,
+        ),
+      );
     } else {
-      await DatabaseHelper.instance.updateScenePart(ScenePart(
-        id: existing.first.id,
-        sceneId: sid,
-        partType: slug,
-        width: 0,
-        height: 0,
-        depth: 0,
-        memoryId: memoryId,
-      ));
+      final part = existing.first;
+      await DatabaseHelper.instance.updateScenePart(
+        _piecePart(part, imagePath: part.imagePath, memoryId: memoryId),
+      );
     }
   }
 
-  Future<void> _deletePiecePart(String slug) async {
+  Future<void> _clearPieceMemory(String slug) async {
     final sid = _sceneId;
     if (sid == null) return;
     final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
-    for (final p in parts) {
-      if (p.partType == slug && p.id != null) {
-        await DatabaseHelper.instance.deleteScenePart(p.id!);
-        return;
-      }
+    final existing = parts.where((p) => p.partType == slug).toList();
+    if (existing.isEmpty) return;
+    final part = existing.first;
+    if (part.id == null) return;
+    final hasImage = (part.imagePath ?? '').trim().isNotEmpty;
+    if (!hasImage) {
+      await DatabaseHelper.instance.deleteScenePart(part.id!);
+      return;
     }
+    await DatabaseHelper.instance.updateScenePart(
+      ScenePart(
+        id: part.id,
+        sceneId: part.sceneId,
+        partType: part.partType,
+        x: part.x,
+        y: part.y,
+        z: part.z,
+        width: part.width,
+        height: part.height,
+        depth: part.depth,
+        rotation: part.rotation,
+        color: part.color,
+        imagePath: part.imagePath,
+        zOrder: part.zOrder,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return Scaffold(
       appBar: AppBar(
         title: Text(_sceneName),
         actions: [
+          Tooltip(
+            message: _dress ? 'Sair do modo vestir' : 'Vestir peças do molde',
+            child: TextButton.icon(
+              key: const Key('dress_mode_button'),
+              onPressed: _toggleDress,
+              icon: Icon(_dress ? Icons.close : Icons.wallpaper),
+              label: Text(_dress ? 'Pronto' : 'Vestir'),
+            ),
+          ),
           TextButton.icon(
             onPressed: _togglePlan,
             icon: Icon(_plan ? Icons.directions_walk : Icons.map),
@@ -764,19 +1120,30 @@ class _RoomScreenState extends State<RoomScreen> {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final size = Size(constraints.maxWidth, constraints.maxHeight);
+                  final size = Size(
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  );
                   if (_plan) {
                     return GestureDetector(
                       key: const Key('plan_view'),
                       behavior: HitTestBehavior.opaque,
                       onTapUp: (d) => _planTap(d.localPosition, size),
-                      onPanDown: (d) =>
-                          _draggingLocalId = _columnAt(d.localPosition, size)?.localId,
-                      onPanUpdate: (d) => _planDragUpdate(d.localPosition, size),
+                      onPanDown: (d) => _draggingLocalId = _columnAt(
+                        d.localPosition,
+                        size,
+                      )?.localId,
+                      onPanUpdate: (d) =>
+                          _planDragUpdate(d.localPosition, size),
                       onPanEnd: (_) => _planDragEnd(),
                       child: CustomPaint(
                         size: size,
-                        painter: _PlanPainter(_dims, _columns, _cam, _selectedLocalId),
+                        painter: _PlanPainter(
+                          _dims,
+                          _columns,
+                          _cam,
+                          _selectedLocalId,
+                        ),
                       ),
                     );
                   }
@@ -789,7 +1156,13 @@ class _RoomScreenState extends State<RoomScreen> {
                     child: ClipRect(
                       child: CustomPaint(
                         size: size,
-                        painter: _RoomPainter(_pieces, _columns, _dims.height, _cam),
+                        painter: _RoomPainter(
+                          _pieces,
+                          _columns,
+                          _dims.height,
+                          _cam,
+                          _pieceImages,
+                        ),
                       ),
                     ),
                   );
@@ -804,10 +1177,7 @@ class _RoomScreenState extends State<RoomScreen> {
                     onPressed: () => _move(0, -0.25),
                     child: const Text('◀ Passo'),
                   ),
-                TextButton(
-                  onPressed: _editDims,
-                  child: Text(_dims.label),
-                ),
+                TextButton(onPressed: _editDims, child: Text(_dims.label)),
                 if (!_plan)
                   TextButton(
                     onPressed: () => _move(0, 0.25),
@@ -815,7 +1185,9 @@ class _RoomScreenState extends State<RoomScreen> {
                   ),
                 if (_plan)
                   TextButton(
-                    onPressed: _selectedLocalId == null ? null : _removeSelected,
+                    onPressed: _selectedLocalId == null
+                        ? null
+                        : _removeSelected,
                     child: const Text('Remover coluna'),
                   ),
               ],
@@ -836,16 +1208,19 @@ class _MemoryDialog extends StatefulWidget {
 }
 
 class _MemoryDialogState extends State<_MemoryDialog> {
-  late final TextEditingController _title =
-      TextEditingController(text: widget.initial[0]);
-  late final TextEditingController _text =
-      TextEditingController(text: widget.initial[1]);
+  late final TextEditingController _title = TextEditingController(
+    text: widget.initial[0],
+  );
+  late final TextEditingController _text = TextEditingController(
+    text: widget.initial[1],
+  );
   @override
   void dispose() {
     _title.dispose();
     _text.dispose();
     super.dispose();
   }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -861,8 +1236,7 @@ class _MemoryDialogState extends State<_MemoryDialog> {
           TextField(
             controller: _text,
             maxLines: 4,
-            decoration:
-                const InputDecoration(labelText: 'O que lembrar aqui?'),
+            decoration: const InputDecoration(labelText: 'O que lembrar aqui?'),
           ),
         ],
       ),
@@ -872,10 +1246,8 @@ class _MemoryDialogState extends State<_MemoryDialog> {
           child: const Text('Fechar'),
         ),
         TextButton(
-          onPressed: () => Navigator.pop(
-            context,
-            [_title.text.trim(), _text.text.trim()],
-          ),
+          onPressed: () =>
+              Navigator.pop(context, [_title.text.trim(), _text.text.trim()]),
           child: const Text('Guardar'),
         ),
       ],
@@ -892,8 +1264,14 @@ class _DimsDialog extends StatefulWidget {
 
 class _DimsDialogState extends State<_DimsDialog> {
   late _Dims _value = widget.initial;
-  Widget _slider(String label, double value, double min, double max,
-      double step, ValueChanged<double> onChanged) {
+  Widget _slider(
+    String label,
+    double value,
+    double min,
+    double max,
+    double step,
+    ValueChanged<double> onChanged,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -908,6 +1286,7 @@ class _DimsDialogState extends State<_DimsDialog> {
       ],
     );
   }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -929,8 +1308,7 @@ class _DimsDialogState extends State<_DimsDialog> {
               ],
             ),
             _slider('Largura', _value.width, 2, 20, 0.5, (v) {
-              setState(
-                  () => _value = _Dims(v, _value.length, _value.height));
+              setState(() => _value = _Dims(v, _value.length, _value.height));
             }),
             _slider('Comprimento', _value.length, 2, 20, 0.5, (v) {
               setState(() => _value = _Dims(_value.width, v, _value.height));
@@ -956,11 +1334,12 @@ class _DimsDialogState extends State<_DimsDialog> {
 }
 
 class _RoomPainter extends CustomPainter {
-  _RoomPainter(this.pieces, this.columns, this.height, this.cam);
+  _RoomPainter(this.pieces, this.columns, this.height, this.cam, this.images);
   final List<_Piece> pieces;
   final List<_Column> columns;
   final double height;
   final _Camera cam;
+  final Map<String, ui.Image> images;
 
   _V _view(_V p) {
     final dx = p.x - cam.x;
@@ -968,6 +1347,12 @@ class _RoomPainter extends CustomPainter {
     final s = math.sin(cam.yaw);
     final c = math.cos(cam.yaw);
     return _V(dx * c + dz * s, p.y - _eye, dx * s - dz * c);
+  }
+
+  _V _viewDirection(_V v) {
+    final s = math.sin(cam.yaw);
+    final c = math.cos(cam.yaw);
+    return _V(v.x * c + v.z * s, v.y, v.x * s - v.z * c);
   }
 
   _V _cut(_V a, _V b) {
@@ -989,8 +1374,7 @@ class _RoomPainter extends CustomPainter {
     }
     if (clipped.length < 3) return;
     canvas.drawPath(
-      Path()
-        ..addPolygon([for (final p in clipped) _project(p, size, f)], true),
+      Path()..addPolygon([for (final p in clipped) _project(p, size, f)], true),
       paint,
     );
   }
@@ -1004,35 +1388,162 @@ class _RoomPainter extends CustomPainter {
     canvas.drawLine(_project(a, size, f), _project(b, size, f), paint);
   }
 
-  void _piece(Canvas canvas, Size size, double f, _Piece p,
-      {Color? edgeColor}) {
-    _fill(
-      canvas,
-      size,
-      f,
-      [p.at(0, 0), p.at(p.w, 0), p.at(p.w, p.h), p.at(0, p.h)],
-      Paint()..color = p.color,
+  Paint _edgePaint(_Piece p, Color? edgeColor) {
+    return Paint()
+      ..color =
+          edgeColor ??
+          Color.lerp(
+            p.color,
+            IsekaiColors.background,
+            IsekaiMoldColors.gridEdgeStrength,
+          )!
+      ..strokeWidth = 2;
+  }
+
+  void _textured(
+    Canvas canvas,
+    Size size,
+    double f,
+    _Piece p,
+    String slug,
+    ui.Image image, {
+    Color? edgeColor,
+  }) {
+    _fill(canvas, size, f, [
+      p.at(0, 0),
+      p.at(p.w, 0),
+      p.at(p.w, p.h),
+      p.at(0, p.h),
+    ], Paint()..color = p.color);
+
+    final uvRect = ImageUvRect.cover(
+      faceAspectWOverH: p.w / p.h,
+      imageWidth: image.width.toDouble(),
+      imageHeight: image.height.toDouble(),
     );
+    final origin = _view(p.origin);
+    final du = _viewDirection(_V(p.du.x * p.w, p.du.y * p.w, p.du.z * p.w));
+    final dv = _viewDirection(_V(p.dv.x * p.h, p.dv.y * p.h, p.dv.z * p.h));
+    final mesh = subdivideFaceQuad(
+      ox: origin.x,
+      oy: origin.y,
+      oz: origin.z,
+      dux: du.x,
+      duy: du.y,
+      duz: du.z,
+      dvx: dv.x,
+      dvy: dv.y,
+      dvz: dv.z,
+      nx: _dressSubdivisions,
+      ny: _dressSubdivisions,
+      uvRect: uvRect,
+    );
+    final clipped = clipTrianglesNearPlane(mesh, _near);
+    if (clipped.isNotEmpty) {
+      final positions = <Offset>[];
+      final textureCoordinates = <Offset>[];
+      final indices = <int>[];
+      for (final tri in clipped) {
+        final base = positions.length;
+        for (final vertex in [tri.a, tri.b, tri.c]) {
+          positions.add(_project(_V(vertex.x, vertex.y, vertex.z), size, f));
+          textureCoordinates.add(vertexUvPixels(vertex, uvRect));
+        }
+        indices.addAll([base, base + 1, base + 2]);
+      }
+      final paint = Paint()
+        ..shader = ui.ImageShader(
+          image,
+          ui.TileMode.clamp,
+          ui.TileMode.clamp,
+          Matrix4.identity().storage,
+        );
+      final vertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: textureCoordinates,
+        indices: indices,
+      );
+      canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
+      vertices.dispose();
+
+      final shade = (_dressShade[slug] ?? 0.1).clamp(0.0, 0.3);
+      if (shade > 0) {
+        final overlay = Paint()
+          ..color = const Color(0xFF000000).withValues(alpha: shade);
+        for (var i = 0; i < positions.length; i += 3) {
+          canvas.drawPath(
+            Path()..addPolygon([
+              positions[i],
+              positions[i + 1],
+              positions[i + 2],
+            ], true),
+            overlay,
+          );
+        }
+      }
+    }
+
+    final edge = _edgePaint(p, edgeColor);
+    _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
+    _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
+    _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
+    _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
+  }
+
+  void _piece(
+    Canvas canvas,
+    Size size,
+    double f,
+    _Piece p, {
+    Color? edgeColor,
+  }) {
+    final slug = _slugForPiece(p.name);
+    final image = slug == null ? null : images[slug];
+    if (slug != null && image != null) {
+      _textured(canvas, size, f, p, slug, image, edgeColor: edgeColor);
+      return;
+    }
+    _fill(canvas, size, f, [
+      p.at(0, 0),
+      p.at(p.w, 0),
+      p.at(p.w, p.h),
+      p.at(0, p.h),
+    ], Paint()..color = p.color);
     final minor = Paint()
-      ..color = Color.lerp(p.color, IsekaiColors.background,
-          IsekaiMoldColors.gridMinorStrength)!
+      ..color = Color.lerp(
+        p.color,
+        IsekaiColors.background,
+        IsekaiMoldColors.gridMinorStrength,
+      )!
       ..strokeWidth = 1;
     final major = Paint()
-      ..color = Color.lerp(p.color, IsekaiColors.background,
-          IsekaiMoldColors.gridMajorStrength)!
+      ..color = Color.lerp(
+        p.color,
+        IsekaiColors.background,
+        IsekaiMoldColors.gridMajorStrength,
+      )!
       ..strokeWidth = 1.5;
-    final edge = Paint()
-      ..color = edgeColor ??
-          Color.lerp(p.color, IsekaiColors.background,
-              IsekaiMoldColors.gridEdgeStrength)!
-      ..strokeWidth = 2;
+    final edge = _edgePaint(p, edgeColor);
     for (var i = 1; i * 0.5 < p.w; i++) {
-      _line(canvas, size, f, p.at(i * 0.5, 0), p.at(i * 0.5, p.h),
-          i.isEven ? major : minor);
+      _line(
+        canvas,
+        size,
+        f,
+        p.at(i * 0.5, 0),
+        p.at(i * 0.5, p.h),
+        i.isEven ? major : minor,
+      );
     }
     for (var i = 1; i * 0.5 < p.h; i++) {
-      _line(canvas, size, f, p.at(0, i * 0.5), p.at(p.w, i * 0.5),
-          i.isEven ? major : minor);
+      _line(
+        canvas,
+        size,
+        f,
+        p.at(0, i * 0.5),
+        p.at(p.w, i * 0.5),
+        i.isEven ? major : minor,
+      );
     }
     _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
     _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
@@ -1051,17 +1562,45 @@ class _RoomPainter extends CustomPainter {
     final z1 = c.z + _colHalf;
     return [
       if (cam.z < z0)
-        _Piece(c.name, light, _V(x0, 0, z0), const _V(1, 0, 0), up, side,
-            height),
+        _Piece(
+          c.name,
+          light,
+          _V(x0, 0, z0),
+          const _V(1, 0, 0),
+          up,
+          side,
+          height,
+        ),
       if (cam.z > z1)
-        _Piece(c.name, light, _V(x1, 0, z1), const _V(-1, 0, 0), up, side,
-            height),
+        _Piece(
+          c.name,
+          light,
+          _V(x1, 0, z1),
+          const _V(-1, 0, 0),
+          up,
+          side,
+          height,
+        ),
       if (cam.x < x0)
         _Piece(
-            c.name, dark, _V(x0, 0, z1), const _V(0, 0, -1), up, side, height),
+          c.name,
+          dark,
+          _V(x0, 0, z1),
+          const _V(0, 0, -1),
+          up,
+          side,
+          height,
+        ),
       if (cam.x > x1)
         _Piece(
-            c.name, dark, _V(x1, 0, z0), const _V(0, 0, 1), up, side, height),
+          c.name,
+          dark,
+          _V(x1, 0, z0),
+          const _V(0, 0, 1),
+          up,
+          side,
+          height,
+        ),
     ];
   }
 
@@ -1077,8 +1616,7 @@ class _RoomPainter extends CustomPainter {
     final ordered = [...columns]..sort((a, b) => dist(b).compareTo(dist(a)));
     for (final c in ordered) {
       for (final face in _faces(c)) {
-        _piece(canvas, size, f, face,
-            edgeColor: IsekaiMoldColors.columnEdge);
+        _piece(canvas, size, f, face, edgeColor: IsekaiMoldColors.columnEdge);
       }
     }
   }
@@ -1087,7 +1625,8 @@ class _RoomPainter extends CustomPainter {
   bool shouldRepaint(covariant _RoomPainter oldDelegate) =>
       oldDelegate.cam != cam ||
       oldDelegate.pieces != pieces ||
-      oldDelegate.columns != columns;
+      oldDelegate.columns != columns ||
+      oldDelegate.images != images;
 }
 
 class _PlanPainter extends CustomPainter {
