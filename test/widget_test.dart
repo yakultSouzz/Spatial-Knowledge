@@ -183,7 +183,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text('Toque na imagem para adicionar um ponto'),
+      find.text('[Toque na imagem para adicionar um ponto]'),
       findsAtLeastNWidgets(1),
     );
 
@@ -360,7 +360,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Salar Editado'), findsWidgets);
-    expect(find.text('Cena atualizada com sucesso'), findsAtLeastNWidgets(1));
+    expect(find.text('[Cena atualizada]'), findsAtLeastNWidgets(1));
 
     await tester.runAsync(() async {
       final scene = await DatabaseHelper.instance.getSceneById(1);
@@ -465,7 +465,7 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.text('Nenhuma memória associada'), findsOneWidget);
+    expect(find.text('[Nenhuma memória associada]'), findsOneWidget);
 
     await tester.runAsync(() async {
       await DatabaseHelper.instance.deleteHotspot(hotspotId);
@@ -492,7 +492,7 @@ void main() {
 
     expect(
       find.text(
-        'Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado',
+        '[Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado]',
       ),
       findsOneWidget,
     );

@@ -157,10 +157,7 @@ void main() {
     expect(find.byKey(Key('hotspot_ground_shadow_$perto')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$longe')), findsOneWidget);
     expect(find.byKey(Key('hotspot_ground_shadow_$acima')), findsNothing);
-    expect(
-      find.byKey(Key('hotspot_ground_shadow_$flutuante')),
-      findsNothing,
-    );
+    expect(find.byKey(Key('hotspot_ground_shadow_$flutuante')), findsNothing);
 
     expect(
       tester.getCenter(find.byKey(Key('hotspot_ground_shadow_$perto'))).dx,
@@ -188,7 +185,9 @@ void main() {
     expect(find.byKey(const Key('floor_hint')), findsOneWidget);
     expect(
       tester.getTopLeft(find.byKey(const Key('floor_hint'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const Key('add_hotspot_button'))).dy),
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('add_hotspot_button'))).dy,
+      ),
     );
   });
 
@@ -215,10 +214,7 @@ void main() {
     await _settle(tester);
 
     expect(_scale(tester, flutuanteId), closeTo(1, 1e-9));
-    expect(
-      find.byKey(Key('hotspot_ground_shadow_$flutuanteId')),
-      findsNothing,
-    );
+    expect(find.byKey(Key('hotspot_ground_shadow_$flutuanteId')), findsNothing);
 
     await tester.longPress(find.byKey(Key('hotspot_$flutuanteId')));
     await _settle(tester);
@@ -241,5 +237,81 @@ void main() {
       persisted!.firstWhere((hotspot) => hotspot.id == flutuanteId).onGround,
       isTrue,
     );
+  });
+
+  testWidgets('chão ligado acompanha o arraste do VP e atualiza floor_y', (
+    tester,
+  ) async {
+    late Scene scene;
+    late int hotspotId;
+
+    await tester.runAsync(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+      final sceneId = await _buildScene(name: 'Chão dinâmico', floorY: 0.5);
+      scene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
+      hotspotId = (await DatabaseHelper.instance.getHotspotsForScene(sceneId))
+          .firstWhere((hotspot) => hotspot.label == 'Perto')
+          .id!;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: scene)));
+    await _settle(tester);
+    final before = _scale(tester, hotspotId);
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('vp_0')), findsOneWidget);
+
+    await tester.drag(find.byKey(const Key('vp_0')), const Offset(0, 40));
+    await _settle(tester);
+
+    late Scene saved;
+    await tester.runAsync(() async {
+      saved = (await DatabaseHelper.instance.getSceneById(scene.id!))!;
+    });
+
+    expect(saved.floorY, isNotNull);
+    expect(saved.vp1Y, greaterThan(0.5));
+    expect(saved.floorY, closeTo(saved.vp1Y!, 1e-9));
+    expect(_scale(tester, hotspotId), lessThan(before));
+  });
+
+  testWidgets('chão desligado mantém floor_y nulo ao arrastar o VP', (
+    tester,
+  ) async {
+    late Scene scene;
+    late int hotspotId;
+
+    await tester.runAsync(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+      final sceneId = await _buildScene(
+        name: 'Sem chão dinâmico',
+        floorY: null,
+      );
+      scene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
+      hotspotId = (await DatabaseHelper.instance.getHotspotsForScene(sceneId))
+          .firstWhere((hotspot) => hotspot.label == 'Perto')
+          .id!;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: scene)));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const Key('builder_mode_button')));
+    await _settle(tester);
+    await tester.drag(find.byKey(const Key('vp_0')), const Offset(0, 40));
+    await _settle(tester);
+
+    late Scene saved;
+    await tester.runAsync(() async {
+      saved = (await DatabaseHelper.instance.getSceneById(scene.id!))!;
+    });
+
+    expect(saved.floorY, isNull);
+    expect(_scale(tester, hotspotId), closeTo(1, 1e-9));
   });
 }

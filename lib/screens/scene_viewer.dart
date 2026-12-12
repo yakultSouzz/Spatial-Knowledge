@@ -71,18 +71,22 @@ class _SceneViewerState extends State<SceneViewer> {
     if (!mounted) {
       return;
     }
+    final newHorizon = horizonYFromGuides(
+      mode: mode,
+      vp1Y: vps.isNotEmpty ? vps[0].dy : null,
+      vp2Y: vps.length >= 2 ? vps[1].dy : null,
+      vp3Y: vps.length >= 3 ? vps[2].dy : null,
+    );
+    final nextFloorY = _floorY != null ? newHorizon : null;
     setState(() {
       _guidesMode = mode;
       _guideVps = List<Offset>.of(vps);
-      _horizonY = resolveGroundHorizonY(
-        mode: mode,
-        horizonY: _scene.horizonY,
-        vp1Y: vps.isNotEmpty ? vps[0].dy : null,
-        vp2Y: vps.length >= 2 ? vps[1].dy : null,
-        vp3Y: vps.length >= 3 ? vps[2].dy : null,
-      );
+      _horizonY = newHorizon;
+      if (_floorY != null) {
+        _floorY = newHorizon;
+      }
     });
-    unawaited(_persistGuides(mode, vps));
+    unawaited(_persistGuides(mode, vps, floorY: nextFloorY));
   }
 
   Future<void> _toggleFloorGrid() async {
@@ -367,16 +371,23 @@ class _SceneViewerState extends State<SceneViewer> {
     );
   }
 
-  Future<void> _persistGuides(int mode, List<Offset> vps) async {
+  Future<void> _persistGuides(
+    int mode,
+    List<Offset> vps, {
+    required double? floorY,
+  }) async {
     final sceneId = _scene.id;
     if (sceneId == null) {
       return;
     }
-    final horizon = vps.length >= 2
-        ? (vps[0].dy + vps[1].dy) / 2
-        : vps.isNotEmpty
-        ? vps.first.dy
-        : null;
+    final horizon = vps.isEmpty
+        ? null
+        : horizonYFromGuides(
+            mode: mode,
+            vp1Y: vps[0].dy,
+            vp2Y: vps.length >= 2 ? vps[1].dy : null,
+            vp3Y: vps.length >= 3 ? vps[2].dy : null,
+          );
     await DatabaseHelper.instance.updateSceneGuides(
       sceneId,
       mode: mode,
@@ -387,7 +398,7 @@ class _SceneViewerState extends State<SceneViewer> {
       vp3X: vps.length >= 3 ? vps[2].dx : null,
       vp3Y: vps.length >= 3 ? vps[2].dy : null,
       horizonY: horizon,
-      floorY: _floorY,
+      floorY: floorY,
     );
   }
 
@@ -648,16 +659,11 @@ class _SceneViewerState extends State<SceneViewer> {
         _resetWalk();
       }
     });
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          isBuilderMode
-              ? 'Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado'
-              : 'Modo Construtor desativado',
-        ),
-      ),
+    showIsekaiMessage(
+      context,
+      isBuilderMode
+          ? 'Modo Construtor: Arraste e pinça os objetos. O zoom da imagem está desativado'
+          : 'Modo Construtor desativado',
     );
   }
 
@@ -881,8 +887,9 @@ class _SceneViewerState extends State<SceneViewer> {
                     final name = nameController.text.trim();
                     final imagePath = imagePathController.text.trim();
                     if (name.isEmpty || imagePath.isEmpty) {
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        const SnackBar(content: Text('Preencha nome e imagem')),
+                      showIsekaiMessage(
+                        dialogContext,
+                        'Preencha nome e imagem',
                       );
                       return;
                     }
@@ -904,11 +911,7 @@ class _SceneViewerState extends State<SceneViewer> {
                       _scene = updatedScene;
                       _sceneDataFuture = _loadSceneData();
                     });
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Cena atualizada com sucesso'),
-                      ),
-                    );
+                    showIsekaiMessage(context, 'Cena atualizada');
                   },
                   child: const Text('Salvar'),
                 ),
@@ -928,9 +931,7 @@ class _SceneViewerState extends State<SceneViewer> {
       isCreatingMode = true;
       isBuilderMode = false;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Toque na imagem para adicionar um ponto')),
-    );
+    showIsekaiMessage(context, 'Toque na imagem para adicionar um ponto');
   }
 
   void _handleImageTap(
@@ -959,6 +960,32 @@ class _SceneViewerState extends State<SceneViewer> {
     return scene.type == 'environment'
         ? '${scene.name} · ambiente'
         : scene.name;
+  }
+
+  Widget _buildOnGroundControl({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Pousado no chão')),
+            Switch(
+              key: const Key('hotspot_on_ground_switch'),
+              value: value,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+        Text(
+          'Objetos pousados mudam de tamanho com a distância e ganham sombra. '
+          'Objetos flutuando mantêm o tamanho.',
+          style: TextStyle(fontSize: 12, color: IsekaiColors.textMuted),
+        ),
+      ],
+    );
   }
 
   void _showCreateHotspotDialog(int sceneId, double x, double y) {
@@ -1071,13 +1098,7 @@ class _SceneViewerState extends State<SceneViewer> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          SwitchListTile(
-                            key: const Key('hotspot_on_ground_switch'),
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Pousado no chão'),
-                            subtitle: const Text(
-                              'Objetos pousados mudam de tamanho com a distância e ganham sombra. Objetos flutuando mantêm o tamanho.',
-                            ),
+                          _buildOnGroundControl(
                             value: onGround,
                             onChanged: (value) =>
                                 setDialogState(() => onGround = value),
@@ -1133,10 +1154,9 @@ class _SceneViewerState extends State<SceneViewer> {
                       onPressed: () {
                         if (selectedType == 'portal') {
                           if (selectedTargetSceneId == null) {
-                            ScaffoldMessenger.of(dialogContext).showSnackBar(
-                              const SnackBar(
-                                content: Text('Selecione a cena de destino'),
-                              ),
+                            showIsekaiMessage(
+                              dialogContext,
+                              'Selecione a cena de destino',
                             );
                             return;
                           }
@@ -1189,9 +1209,7 @@ class _SceneViewerState extends State<SceneViewer> {
     bool onGround,
   ) async {
     if (title.isEmpty) {
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        const SnackBar(content: Text('Informe o título do portal')),
-      );
+      showIsekaiMessage(dialogContext, 'Informe o título do portal');
       return;
     }
     final targetScene = await DatabaseHelper.instance.getSceneById(
@@ -1201,9 +1219,7 @@ class _SceneViewerState extends State<SceneViewer> {
       if (!dialogContext.mounted) {
         return;
       }
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        const SnackBar(content: Text('Cena de destino não encontrada')),
-      );
+      showIsekaiMessage(dialogContext, 'Destino não encontrado');
       return;
     }
     await DatabaseHelper.instance.insertHotspot(
@@ -1230,9 +1246,7 @@ class _SceneViewerState extends State<SceneViewer> {
       isCreatingMode = false;
       _sceneDataFuture = _loadSceneData();
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Portal criado com sucesso')));
+    showIsekaiMessage(context, 'Portal criado');
   }
 
   Future<void> _createHotspotAndMemory(
@@ -1246,9 +1260,7 @@ class _SceneViewerState extends State<SceneViewer> {
     bool onGround,
   ) async {
     if (title.isEmpty) {
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        const SnackBar(content: Text('Informe o título da memória')),
-      );
+      showIsekaiMessage(dialogContext, 'Informe o título da memória');
       return;
     }
 
@@ -1294,9 +1306,7 @@ class _SceneViewerState extends State<SceneViewer> {
       isCreatingMode = false;
       _sceneDataFuture = _loadSceneData();
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Hotspot criado com sucesso')));
+    showIsekaiMessage(context, 'Hotspot criado');
   }
 
   Widget _buildHotspotIcon(Hotspot hotspot, {required bool isBuilder}) {
@@ -1474,13 +1484,7 @@ class _SceneViewerState extends State<SceneViewer> {
           builder: (dialogContext, setDialogState) {
             return AlertDialog(
               title: Text('Editar ${hotspot.label}'),
-              content: SwitchListTile(
-                key: const Key('hotspot_on_ground_switch'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Pousado no chão'),
-                subtitle: const Text(
-                  'Objetos pousados mudam de tamanho com a distância e ganham sombra. Objetos flutuando mantêm o tamanho.',
-                ),
+              content: _buildOnGroundControl(
                 value: onGround,
                 onChanged: (value) => setDialogState(() => onGround = value),
               ),
@@ -1509,6 +1513,7 @@ class _SceneViewerState extends State<SceneViewer> {
       return;
     }
     _updateHotspotLocally(hotspot.copyWith(onGround: onGround));
+    showIsekaiMessage(context, 'Hotspot atualizado');
   }
 
   Future<void> _confirmDeleteHotspot(int hotspotId) async {
@@ -1553,8 +1558,7 @@ class _SceneViewerState extends State<SceneViewer> {
     setState(() {
       _sceneDataFuture = _loadSceneData();
     });
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Ponto excluído')));
+    showIsekaiMessage(context, 'Hotspot excluído');
   }
 
   Future<void> _handleHotspotTap(BuildContext context, Hotspot hotspot) async {
@@ -1605,9 +1609,7 @@ class _SceneViewerState extends State<SceneViewer> {
       return;
     }
     if (memory == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nenhuma memória associada')),
-      );
+      showIsekaiMessage(context, 'Nenhuma memória associada');
       return;
     }
     await Navigator.of(context).push<void>(
