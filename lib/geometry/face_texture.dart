@@ -1,0 +1,262 @@
+/// Face texturing helpers for RoomScreen (pure math, no Flutter widgets).
+///
+/// Assumptions:
+/// - The face quad is defined by origin o and edge vectors uAxis/vAxis:
+///   p(u,v) = o + u*uAxis + v*vAxis
+///   with u in [0,1], v in [0,1] (parametric local coordinates).
+/// - Each local vertex has param (u,v) and UV = (uvLeft + s*uvW, uvTop + t*uvH) where
+///   (s,t) = (u,u*v variant unused; here s=u,w=v by default for axis-aligned cover mapping).
+/// - UV space is in image pixels (used with drawVertices textureCoordinates in pixels).
+/// - Near-plane clipping uses the same rule as RoomScreen._cut in view space: split
+///   when z crosses zNear; UV is linearly interpolated by the same t as (z - a.z)/(b.z-a.z).
+/// - Triangles are in order (a,b,c) in param space; clipped outputs preserve winding.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+const double faceTextureEpsilon = 1e-9;
+
+class FaceVertex3 {
+  const FaceVertex3({
+    required this.x,
+    required this.y,
+    required this.z,
+    required this.u,
+    required this.v,
+  });
+
+  final double x;
+  final double y;
+  final double z;
+  final double u;
+  final double v;
+}
+
+class FaceUvTriangle {
+  const FaceUvTriangle(this.a, this.b, this.c);
+
+  final FaceVertex3 a;
+  final FaceVertex3 b;
+  final FaceVertex3 c;
+}
+
+class ImageUvRect {
+  const ImageUvRect({
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+  });
+
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  static ImageUvRect cover({
+    required double faceAspectWOverH,
+    required double imageWidth,
+    required double imageHeight,
+  }) {
+    if (imageWidth <= 0 ||
+        imageHeight <= 0 ||
+        faceAspectWOverH.isNaN ||
+        faceAspectWOverH.isInfinite ||
+        faceAspectWOverH <= 0) {
+      return const ImageUvRect(left: 0, top: 0, width: 0, height: 0);
+    }
+    final imageAspect = imageWidth / imageHeight;
+    if ((imageAspect - faceAspectWOverH).abs() < faceTextureEpsilon) {
+      return ImageUvRect(
+        left: 0,
+        top: 0,
+        width: imageWidth,
+        height: imageHeight,
+      );
+    }
+    if (imageAspect > faceAspectWOverH) {
+      final drawW = imageHeight * faceAspectWOverH;
+      final left = (imageWidth - drawW) / 2;
+      return ImageUvRect(left: left, top: 0, width: drawW, height: imageHeight);
+    }
+    final drawH = imageWidth / faceAspectWOverH;
+    final top = (imageHeight - drawH) / 2;
+    return ImageUvRect(left: 0, top: top, width: imageWidth, height: drawH);
+  }
+}
+
+List<FaceUvTriangle> subdivideFaceQuad({
+  required double ox,
+  required double oy,
+  required double oz,
+  required double dux,
+  required double duy,
+  required double duz,
+  required double dvx,
+  required double dvy,
+  required double dvz,
+  required int nx,
+  required int ny,
+  required ImageUvRect uvRect,
+}) {
+  final segX = nx < 1 ? 1 : nx;
+  final segY = ny < 1 ? 1 : ny;
+  final triangles = <FaceUvTriangle>[];
+  for (var iy = 0; iy < segY; iy++) {
+    final v0 = iy / segY;
+    final v1 = (iy + 1) / segY;
+    for (var ix = 0; ix < segX; ix++) {
+      final u0 = ix / segX;
+      final u1 = (ix + 1) / segX;
+      final p00 = _vertex(
+        ox,
+        oy,
+        oz,
+        dux,
+        duy,
+        duz,
+        dvx,
+        dvy,
+        dvz,
+        u0,
+        v0,
+        uvRect,
+      );
+      final p10 = _vertex(
+        ox,
+        oy,
+        oz,
+        dux,
+        duy,
+        duz,
+        dvx,
+        dvy,
+        dvz,
+        u1,
+        v0,
+        uvRect,
+      );
+      final p11 = _vertex(
+        ox,
+        oy,
+        oz,
+        dux,
+        duy,
+        duz,
+        dvx,
+        dvy,
+        dvz,
+        u1,
+        v1,
+        uvRect,
+      );
+      final p01 = _vertex(
+        ox,
+        oy,
+        oz,
+        dux,
+        duy,
+        duz,
+        dvx,
+        dvy,
+        dvz,
+        u0,
+        v1,
+        uvRect,
+      );
+      triangles.add(FaceUvTriangle(p00, p10, p11));
+      triangles.add(FaceUvTriangle(p00, p11, p01));
+    }
+  }
+  return triangles;
+}
+
+FaceVertex3 _vertex(
+  double ox,
+  double oy,
+  double oz,
+  double dux,
+  double duy,
+  double duz,
+  double dvx,
+  double dvy,
+  double dvz,
+  double u,
+  double v,
+  ImageUvRect uvRect,
+) {
+  final x = ox + dux * u + dvx * v;
+  final y = oy + duy * u + dvy * v;
+  final z = oz + duz * u + dvz * v;
+  return FaceVertex3(x: x, y: y, z: z, u: u, v: v);
+}
+
+Offset vertexUvPixels(FaceVertex3 v, ImageUvRect uvRect) {
+  return Offset(
+    uvRect.left + v.u * uvRect.width,
+    uvRect.top + v.v * uvRect.height,
+  );
+}
+
+FaceVertex3 _lerpVertex(FaceVertex3 a, FaceVertex3 b, double t) {
+  return FaceVertex3(
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+    u: a.u + (b.u - a.u) * t,
+    v: a.v + (b.v - a.v) * t,
+  );
+}
+
+List<FaceUvTriangle> clipTriangleNearPlane(FaceUvTriangle tri, double zNear) {
+  final a = tri.a;
+  final b = tri.b;
+  final c = tri.c;
+  final insideA = a.z >= zNear;
+  final insideB = b.z >= zNear;
+  final insideC = c.z >= zNear;
+  final insideCount = (insideA ? 1 : 0) + (insideB ? 1 : 0) + (insideC ? 1 : 0);
+  if (insideCount == 3) {
+    return <FaceUvTriangle>[tri];
+  }
+  if (insideCount == 0) {
+    return const <FaceUvTriangle>[];
+  }
+  final verts = <FaceVertex3>[a, b, c];
+  final inside = <bool>[insideA, insideB, insideC];
+  final out = <FaceVertex3>[];
+  for (var i = 0; i < 3; i++) {
+    final j = (i + 1) % 3;
+    final vi = verts[i];
+    final vj = verts[j];
+    if (inside[i]) {
+      out.add(vi);
+    }
+    if (inside[i] != inside[j]) {
+      final dz = vj.z - vi.z;
+      final t = dz.abs() < faceTextureEpsilon ? 0.0 : (zNear - vi.z) / dz;
+      out.add(_lerpVertex(vi, vj, t.clamp(0.0, 1.0)));
+    }
+  }
+  if (out.length < 3) {
+    return const <FaceUvTriangle>[];
+  }
+  if (out.length == 3) {
+    return <FaceUvTriangle>[FaceUvTriangle(out[0], out[1], out[2])];
+  }
+  return <FaceUvTriangle>[
+    FaceUvTriangle(out[0], out[1], out[2]),
+    FaceUvTriangle(out[0], out[2], out[3]),
+  ];
+}
+
+List<FaceUvTriangle> clipTrianglesNearPlane(
+  List<FaceUvTriangle> triangles,
+  double zNear,
+) {
+  final result = <FaceUvTriangle>[];
+  for (final tri in triangles) {
+    result.addAll(clipTriangleNearPlane(tri, zNear));
+  }
+  return result;
+}
