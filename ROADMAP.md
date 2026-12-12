@@ -35,7 +35,7 @@ Ordem por dependência técnica:
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
-## Lugar unificado (S1, S2, S3, S4 e S6 feitos, 10/12/2026)
+## Lugar unificado (S1–S6 feitos, 11/12/2026)
 - [x] **S1 — Remover paralaxe/sensor do visualizador**
 - [x] **S2 — Schema v7 com guias de perspectiva persistidas**
 - [x] **S3 — Backup v3 com guias de perspectiva**
@@ -44,11 +44,13 @@ Ordem por dependência técnica:
 - [x] **S4.1 — Refinos do chão** (sombra centralizada, rótulo sem escala do chão, dica só sem horizonte)
 - [x] **S4.2 — Chão por objeto e backup com imagens** (schema v8 com `hotspots.on_ground`; switch por objeto; backup `.zip` v4 com fotos)
 - [x] **S5 — Andar na direção do ponto de fuga** (avançar/recuar no chão, fundo em meia-paralaxe e objeto passado oculto)
-- [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis)
+- [x] **S5.1 — Portal de foto para ambiente e refinos** (dropdown com ambientes, `RoomScreen` no destino, avisos `[ ... ]`, diálogo do chão e `floor_y` acompanhando as guias)
+- [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis; inclui portais ambiente → foto)
 - [ ] **Passo B — Mundos e pastas** (schema v9; v8 já é do chão por objeto)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas
+- [x] Portal de foto para ambiente abre `RoomScreen`; destino excluído vira órfão e avisa `[Destino não encontrado]`.
 - [x] Mapa-múndi abre enquadrando os lugares, com botão **Enquadrar lugares**.
 - [x] Backup `.zip` inclui as imagens locais (S4.2).
 - Assinatura fixa concluída (95b1d70), atualização por cima confirmada.

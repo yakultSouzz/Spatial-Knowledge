@@ -131,12 +131,14 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S6.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
 - **S5 — andar na direção do ponto de fuga (11/12/2026):** com chão ligado, o botão Andar entra na AppBar. `Z/(Z-d)` escala o chão, a foto/flutuantes usam meia-paralaxe `1 + 0,35·(d/dMax)` e o objeto passado some (opacidade + `IgnorePointer`) até recuar. Sem persistir posição e sem consultar o banco por frame.
 - **Mapa-múndi enquadrado (11/12/2026):** o mapa abre com fit automático nos lugares e ganhou o botão **Enquadrar lugares**; a investigação de ambientes no mapa continua pendente.
-- **S7** — recorte na peça, com slots auto-ajustáveis.
+- **S5.1 — foto → portal → ambiente (11/12/2026):** o fluxo desejado é usar um PNG de redemoinho como portal na foto e atravessar para um ambiente construído (`RoomScreen`). O dropdown agora lista fotos e ambientes; o caminho de volta (ambiente → foto) ainda não existe e fica para o S7, quando peças do molde puderem virar portais. Portais órfãos avisam `[Destino não encontrado]`; excluir o ambiente não limpa o hotspot, só o deixa órfão.
+- **S5.1 — refinos (11/12/2026):** avisos do visualizador no formato `[ ... ]`, diálogo do chão com a explicação em largura total e `floor_y` atualizado junto das guias quando o Chão está ligado.
+- **S7** — recorte na peça, com slots auto-ajustáveis; é onde entram os portais de ambiente → foto.
 - **Passo B** — mundos e pastas; schema **v9** (v7 = guias/`floor_y`; v8 = `hotspots.on_ground` do S4.2).
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

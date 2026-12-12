@@ -118,6 +118,16 @@ Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com 
 - Controles: arraste vertical avança/recua (altura da tela = `dMax`), arraste horizontal olha dentro da margem da foto; barra `◀ Passo` / `Passo ▶` (`walk_step = 0.30`), `walk_bar` e `walk_distance_label`.
 - Sem persistência da posição de caminhada e sem consulta ao banco por frame. Ao chegar ao limite, a barra mostra a distância e o botão desabilita.
 
+## Portais de foto para ambiente (S5.1)
+
+`SceneViewer` + `RoomScreen`:
+- O dropdown de destino do portal lista cenas de foto e ambientes; ambientes aparecem com o sufixo discreto `· ambiente`. A cena de origem continua fora da lista.
+- Tocar num portal cujo destino é foto abre outro `SceneViewer`; destino `type == 'environment'` abre `RoomScreen(sceneId: ...)`. A seta da AppBar volta para a tela de origem nos dois casos.
+- Portal órfão (destino excluído ou id inexistente) não quebra: mostra `[Destino não encontrado]` via `showIsekaiMessage` e mantém o hotspot.
+- **Excluir um ambiente não limpa os portais que apontavam para ele.** A opção mais simples e segura foi deixar o hotspot como órfão: sem schema novo, sem escrita extra e com o aviso acima ao tocar. O mapa-múndi continua listando só fotos e não desenha arestas para ambientes.
+- **S5.1 — horizonte do chão:** quando as guias mudam (fim do arraste ou troca de modo) e `floor_y != null`, o `SceneViewer` deriva o novo horizonte dos VPs e grava `floor_y` junto das guias numa única chamada `updateSceneGuides`; o desenho é atualizado no mesmo `setState`. Com `floor_y == null`, continua nulo.
+- **S5.1 — mensagens e diálogo:** todos os avisos do `SceneViewer` usam `showIsekaiMessage` (`[ ... ]`); o controle “Pousado no chão” fica em linha com o switch e a explicação ocupa a largura total abaixo, tanto na criação quanto no long-press.
+
 ## Proposta, ainda não implementada
 
 - **Ambiente = Scene com `type='environment'`**. Sem tabela `ambientes`. Justificativa: hub já lista scenes, portais (`targetSceneId`) já funcionam entre scenes, backup já cobre scenes.
