@@ -21,7 +21,7 @@ Ordem por dependência técnica:
 - [ ] Ambiente vazio e peças acrescentadas pelo usuário (parede, chão, teto, divisória)
 - [ ] Moldes volumétricos (caixa, cilindro/vaso)
 - [ ] Biblioteca de recortes (qualquer imagem, tirando fundo ou escolhendo o que fica)
-- [ ] Vestir molde com recorte retangular (sem warp — Fase 3)
+- [x] Vestir molde com recorte retangular (sem warp — Fase 3) — S7.1
 - [ ] Empilhar recortes
 - [ ] Memórias ligadas a peças e recortes
 - [x] Remover o parallax por giroscópio
@@ -31,7 +31,7 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (schema v9; v8 já é do chão por objeto)
+- [ ] **Passo B — Mundos e pastas aninhadas** (schema v10; S7.2 consome o v9)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
@@ -45,8 +45,9 @@ Ordem por dependência técnica:
 - [x] **S4.2 — Chão por objeto e backup com imagens** (schema v8 com `hotspots.on_ground`; switch por objeto; backup `.zip` v4 com fotos)
 - [x] **S5 — Andar na direção do ponto de fuga** (avançar/recuar no chão, fundo em meia-paralaxe e objeto passado oculto)
 - [x] **S5.1 — Portal de foto para ambiente e refinos** (dropdown com ambientes, `RoomScreen` no destino, avisos `[ ... ]`, diálogo do chão e `floor_y` acompanhando as guias)
-- [ ] **S7 — Recorte de foto na peça** (slots auto-ajustáveis; inclui portais ambiente → foto)
-- [ ] **Passo B — Mundos e pastas** (schema v9; v8 já é do chão por objeto)
+- [x] **S7.1 — Vestir peças do molde com imagens** (paredes, chão e teto; `image_path` em `scene_parts`, sem schema novo)
+- [ ] **S7.2 — Colunas e peças volumétricas como slots; portal ambiente → foto** (schema v9)
+- [ ] **Passo B — Mundos e pastas** (schema v10)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas

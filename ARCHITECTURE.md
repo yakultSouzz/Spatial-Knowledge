@@ -47,11 +47,11 @@ Schema atual: versão 8 (`database_helper.dart`, migrações em `onUpgrade`).
 - `part_type` TEXT NOT NULL (`piece_*` e `column`)
 - `x`, `y`, `z`, `width`, `height`, `depth`, `rotation` REAL
 - `color` INTEGER (ARGB)
-- `image_path` TEXT (reservado para recortes; nulo no fluxo atual)
+- `image_path` TEXT (imagem da face `piece_*` no S7.1; nulo quando a peça está vazia)
 - `memory_id` INTEGER FK → `memories(id)` ON DELETE SET NULL
 - `z_order` INTEGER DEFAULT 0
 
-Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` e demais tabelas. A importação aceita v1–v4; versões maiores são rejeitadas. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 4. `scene_parts.image_path` já entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` e demais tabelas. A importação aceita v1–v4; versões maiores são rejeitadas. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 ## Stack
 
@@ -68,6 +68,7 @@ Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com 
 - `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup JSON ou `.zip`, entrada para o protótipo de quarto.
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
+- `lib/geometry/face_texture.dart`: matemática pura da texturização de faces (subdivisão N×N, recorte no plano próximo preservando UV e recorte `cover`).
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e tem o botão **Enquadrar lugares** (`map_fit_button`).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
@@ -81,12 +82,21 @@ Backup: versão 4. O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com 
 `lib/screens/room_screen.dart`:
 - Desenho em `CustomPaint`/Canvas (sem modelo 3D).
 - Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores, colunas e memórias persistem no banco (`scenes`/`scene_parts`).
-- Seis peças planas (`_Piece`) com cor própria e malha de 50 cm / 1 m para escala: frente, direita, trás, esquerda, chão e teto.
+- Seis peças planas (`_Piece`) com cor própria e malha de 50 cm / 1 m para escala: frente, direita, trás, esquerda, chão e teto. A partir do S7.1 cada face também pode receber uma imagem (`scene_parts.image_path`).
 - Vista "Planta": cria, move (arrasto) e remove colunas (40 x 40 cm) em grade de 25 cm; posição do observador e direção do olhar exibidas.
 - Colunas aparecem no 3D (faces voltadas para a câmera), têm colisão com margem e memória por toque.
 - Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral; margem de 40 cm nas paredes.
 - Toque usa raio/projeção para identificar peça ou coluna; distância máxima `_reach = 1.8` m.
-- Memórias ficam no banco: peças fixas e colunas guardam `memory_id` em `scene_parts`.
+- Memórias ficam no banco: peças fixas e colunas guardam `memory_id` em `scene_parts`; a mesma linha de peça pode ter `memory_id` e `image_path`.
+- **Vestir (S7.1):** botão `Vestir` (`dress_mode_button`) ignora colunas e o alcance de 1,8 m; tocar numa face abre a folha `dress_sheet` com escolher/remover imagem. As keys `dress_pick_button` e `dress_remove_button` fecham o fluxo.
+
+## Texturização de faces (S7.1)
+
+- `lib/geometry/face_texture.dart` concentra a matemática pura: subdivide o quad em N×N (N = 12 no `RoomScreen`), interpola UV ao recortar triângulos contra `_near` e calcula o retângulo `cover` da imagem.
+- Face com imagem: preenche a cor base da peça, aplica `drawVertices` com `ImageShader` (UV em pixels) e desenha as arestas por cima; a grade fica desligada na face vestida. Transparência da imagem deixa a cor base aparecer.
+- Escurecimento por face em preto com alpha 0,04–0,20 (frente 0,08; direita 0,12; trás 0,16; esquerda 0,20; chão 0,10; teto 0,04) para manter a leitura da geometria.
+- `_load` mapeia `part_type` → `image_path` e carrega cada `ui.Image` uma vez; `dispose` ao trocar/remover/sair. Arquivo ausente ou inválido cai na cor sólida sem quebrar.
+- Ao remover imagem, `image_path` vira nulo e a linha só é apagada se `memory_id` também for nulo. Ao limpar a memória de uma peça vestida, a linha e a imagem permanecem. Sem schema novo.
 
 ## Overlay de perspectiva
 
