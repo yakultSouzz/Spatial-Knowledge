@@ -12,6 +12,7 @@ import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/room_screen.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
 import 'package:ske/widgets/perspective_guides_overlay.dart';
@@ -954,6 +955,12 @@ class _SceneViewerState extends State<SceneViewer> {
     _showCreateHotspotDialog(sceneId, x, y);
   }
 
+  String _portalTargetLabel(Scene scene) {
+    return scene.type == 'environment'
+        ? '${scene.name} · ambiente'
+        : scene.name;
+  }
+
   void _showCreateHotspotDialog(int sceneId, double x, double y) {
     final titleController = TextEditingController();
     final contentController = TextEditingController();
@@ -973,7 +980,9 @@ class _SceneViewerState extends State<SceneViewer> {
                 final availableScenes = allScenes
                     .where(
                       (scene) =>
-                          scene.id != sceneId && scene.type != 'environment',
+                          scene.id != sceneId &&
+                          (scene.type == 'image' ||
+                              scene.type == 'environment'),
                     )
                     .toList();
                 if (selectedType == 'portal' &&
@@ -1050,7 +1059,7 @@ class _SceneViewerState extends State<SceneViewer> {
                                   .map(
                                     (s) => DropdownMenuItem<int>(
                                       value: s.id,
-                                      child: Text(s.name),
+                                      child: Text(_portalTargetLabel(s)),
                                     ),
                                   )
                                   .toList(),
@@ -1558,16 +1567,21 @@ class _SceneViewerState extends State<SceneViewer> {
         return;
       }
       if (targetScene == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cena de destino não encontrada')),
-        );
+        showIsekaiMessage(context, 'Destino não encontrado');
+        return;
+      }
+      final targetId = targetScene.id;
+      if (targetScene.type == 'environment' && targetId == null) {
+        showIsekaiMessage(context, 'Destino não encontrado');
         return;
       }
       await Navigator.of(context).push<void>(
         PageRouteBuilder<void>(
           transitionDuration: const Duration(milliseconds: 500),
           reverseTransitionDuration: const Duration(milliseconds: 500),
-          pageBuilder: (_, _, _) => SceneViewer(scene: targetScene),
+          pageBuilder: (_, _, _) => targetScene.type == 'environment'
+              ? RoomScreen(sceneId: targetId)
+              : SceneViewer(scene: targetScene),
           transitionsBuilder: (_, animation, _, child) {
             return FadeTransition(opacity: animation, child: child);
           },
