@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
@@ -254,6 +257,7 @@ class _RoomScreenState extends State<RoomScreen> {
   List<_Column> _columns = const [];
   Map<String, int> _pieceMemories = {};
   Map<String, String> _pieceImagePaths = {};
+  Map<String, int> _pieceTargets = {};
   Map<String, ui.Image> _pieceImages = {};
   String _hint = _idle;
   bool _plan = false;
@@ -295,6 +299,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final columns = <_Column>[];
     final pieceMemories = <String, int>{};
     final pieceImagePaths = <String, String>{};
+    final pieceTargets = <String, int>{};
     var nextLocalId = 1;
     for (final p in parts) {
       if (p.partType == 'column') {
@@ -316,6 +321,9 @@ class _RoomScreenState extends State<RoomScreen> {
         final path = p.imagePath?.trim();
         if (path != null && path.isNotEmpty) {
           pieceImagePaths[p.partType] = path;
+        }
+        if (p.targetSceneId != null) {
+          pieceTargets[p.partType] = p.targetSceneId!;
         }
       }
     }
@@ -345,6 +353,7 @@ class _RoomScreenState extends State<RoomScreen> {
       _columns = columns;
       _pieceMemories = pieceMemories;
       _pieceImagePaths = pieceImagePaths;
+      _pieceTargets = pieceTargets;
       _pieceImages = pieceImages;
       _cam = _freeStart(dims);
       _loading = false;
@@ -625,7 +634,7 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
-  void _tap(Offset p, Size size) {
+  Future<void> _tap(Offset p, Size size) async {
     final f = _focal(size);
     final a = (p.dx - size.width / 2) / f;
     final dy = (size.height / 2 - p.dy) / f;
@@ -697,9 +706,100 @@ class _RoomScreenState extends State<RoomScreen> {
       return;
     }
     if (hitColumn != null) {
-      _openMemoryForColumn(hitColumn);
-    } else {
-      _openMemoryForPiece(pieceName!);
+      await _openMemoryForColumn(hitColumn);
+      return;
+    }
+    final slug = _slugForPiece(pieceName!);
+    if (slug != null && _pieceTargets.containsKey(slug)) {
+      await _openPortalFaceSheet(pieceName, slug);
+      return;
+    }
+    await _openMemoryForPiece(pieceName);
+  }
+
+  Future<void> _openPortalFaceSheet(String pieceName, String slug) async {
+    final targetId = _pieceTargets[slug];
+    if (targetId == null) return;
+    final target = await DatabaseHelper.instance.getSceneById(targetId);
+    if (!mounted) return;
+    if (target == null) {
+      showIsekaiMessage(context, 'Destino não encontrado');
+      return;
+    }
+    final memoryId = _pieceMemories[pieceName];
+    final memory = memoryId == null
+        ? null
+        : await DatabaseHelper.instance.getMemoryById(memoryId);
+    if (!mounted) return;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          key: const Key('portal_face_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                target.name,
+                textAlign: TextAlign.center,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Portal em ${pieceName.toLowerCase()}.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const Key('portal_cross_button'),
+                onPressed: () => Navigator.of(sheetContext).pop('cross'),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Atravessar'),
+              ),
+              if (memory != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('portal_memory_button'),
+                  onPressed: () => Navigator.of(sheetContext).pop('memory'),
+                  icon: const Icon(Icons.menu_book),
+                  label: const Text('Abrir memória'),
+                ),
+              ],
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.of(sheetContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'memory' && memory != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => MemoryViewerScreen(memory: memory),
+        ),
+      );
+      return;
+    }
+    if (action == 'cross') {
+      final id = target.id;
+      if (target.type == 'environment' && id == null) {
+        showIsekaiMessage(context, 'Destino não encontrado');
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => target.type == 'environment'
+              ? RoomScreen(sceneId: id)
+              : SceneViewer(scene: target),
+        ),
+      );
     }
   }
 
@@ -707,6 +807,11 @@ class _RoomScreenState extends State<RoomScreen> {
     final slug = _slugForPiece(pieceName);
     if (slug == null) return;
     final hasImage = _pieceImagePaths.containsKey(slug);
+    final targetId = _pieceTargets[slug];
+    final target = targetId == null
+        ? null
+        : await DatabaseHelper.instance.getSceneById(targetId);
+    if (!mounted) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -743,6 +848,20 @@ class _RoomScreenState extends State<RoomScreen> {
                   label: const Text('Remover imagem'),
                 ),
               ],
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('dress_portal_button'),
+                onPressed: () => Navigator.of(sheetContext).pop('portal'),
+                icon: const Icon(Icons.explore),
+                label: const Text('Portal para…'),
+              ),
+              if (targetId != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Portal → ${target?.name ?? '[Destino não encontrado]'}',
+                  textAlign: TextAlign.center,
+                ),
+              ],
               const SizedBox(height: 4),
               TextButton(
                 onPressed: () => Navigator.of(sheetContext).pop(),
@@ -754,6 +873,10 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'portal') {
+      await _openPortalPicker(pieceName, slug);
+      return;
+    }
     if (action == 'remove') {
       await _setPieceImage(slug, null);
       return;
@@ -761,6 +884,134 @@ class _RoomScreenState extends State<RoomScreen> {
     final path = await _pickImagePath();
     if (!mounted || path == null) return;
     await _setPieceImage(slug, path);
+  }
+
+  String _portalPlaceDetail(Scene scene) {
+    if (scene.type != 'environment') return 'Foto';
+    return '${_fmt(scene.width ?? 3)} × ${_fmt(scene.depth ?? 3)} × '
+        '${_fmt(scene.height ?? 2.7)} m';
+  }
+
+  IconData _portalPlaceIcon(Scene scene) {
+    return scene.type == 'environment'
+        ? Icons.meeting_room
+        : Icons.photo_camera;
+  }
+
+  Future<void> _openPortalPicker(String pieceName, String slug) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final scenes = await DatabaseHelper.instance.getAllScenes();
+    if (!mounted) return;
+    final places = scenes
+        .where(
+          (scene) =>
+              scene.id != sid &&
+              (scene.type == 'image' || scene.type == 'environment'),
+        )
+        .toList();
+    final currentId = _pieceTargets[slug];
+
+    final selected = await showModalBottomSheet<Object?>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          key: const Key('dress_portal_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Portal em ${pieceName.toLowerCase()}',
+                textAlign: TextAlign.center,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              if (places.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'Nenhum outro lugar disponível.',
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      if (currentId != null)
+                        ListTile(
+                          key: const Key('dress_portal_clear'),
+                          leading: const Icon(Icons.link_off),
+                          title: const Text('Sem portal'),
+                          subtitle: const Text('Remover destino desta face'),
+                          onTap: () => Navigator.of(sheetContext).pop('clear'),
+                        ),
+                      for (final scene in places)
+                        ListTile(
+                          key: Key('dress_portal_target_${scene.id}'),
+                          leading: Icon(_portalPlaceIcon(scene)),
+                          title: Text(
+                            scene.type == 'environment'
+                                ? '${scene.name} · ambiente'
+                                : scene.name,
+                          ),
+                          subtitle: Text(_portalPlaceDetail(scene)),
+                          trailing: scene.id == currentId
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => Navigator.of(sheetContext).pop(scene.id),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.of(sheetContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    if (selected == 'clear') {
+      await _clearPiecePortal(slug);
+      return;
+    }
+    if (selected is int) {
+      await _setPiecePortal(slug, selected);
+    }
+  }
+
+  Future<void> _setPiecePortal(String slug, int targetSceneId) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    await DatabaseHelper.instance.setPiecePortalTarget(
+      sid,
+      slug,
+      targetSceneId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _pieceTargets[slug] = targetSceneId;
+      _hint = 'Portal ligado nesta face.';
+    });
+  }
+
+  Future<void> _clearPiecePortal(String slug) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    await DatabaseHelper.instance.clearPiecePortalTarget(sid, slug);
+    if (!mounted) return;
+    setState(() {
+      _pieceTargets.remove(slug);
+      _hint = 'Portal removido desta face.';
+    });
   }
 
   Future<void> _setPieceImage(String slug, String? path) async {
@@ -781,7 +1032,7 @@ class _RoomScreenState extends State<RoomScreen> {
       if (existing == null) return;
       final hasImage = (existing.imagePath ?? '').trim().isNotEmpty;
       if (!hasImage) return;
-      if (existing.memoryId == null) {
+      if (existing.memoryId == null && existing.targetSceneId == null) {
         if (existing.id != null) {
           await DatabaseHelper.instance.deleteScenePart(existing.id!);
         }
@@ -849,6 +1100,7 @@ class _RoomScreenState extends State<RoomScreen> {
       color: existing.color,
       imagePath: imagePath,
       memoryId: memoryId ?? existing.memoryId,
+      targetSceneId: existing.targetSceneId,
       zOrder: existing.zOrder,
     );
   }
@@ -1051,26 +1303,12 @@ class _RoomScreenState extends State<RoomScreen> {
     final part = existing.first;
     if (part.id == null) return;
     final hasImage = (part.imagePath ?? '').trim().isNotEmpty;
-    if (!hasImage) {
+    if (!hasImage && part.targetSceneId == null) {
       await DatabaseHelper.instance.deleteScenePart(part.id!);
       return;
     }
     await DatabaseHelper.instance.updateScenePart(
-      ScenePart(
-        id: part.id,
-        sceneId: part.sceneId,
-        partType: part.partType,
-        x: part.x,
-        y: part.y,
-        z: part.z,
-        width: part.width,
-        height: part.height,
-        depth: part.depth,
-        rotation: part.rotation,
-        color: part.color,
-        imagePath: part.imagePath,
-        zOrder: part.zOrder,
-      ),
+      part.copyWith(clearMemory: true),
     );
   }
 
@@ -1156,15 +1394,35 @@ class _RoomScreenState extends State<RoomScreen> {
                     onPanUpdate: (d) =>
                         _move(-d.delta.dy * 0.007, 0, d.delta.dx * 0.006),
                     child: ClipRect(
-                      child: CustomPaint(
-                        size: size,
-                        painter: _RoomPainter(
-                          _pieces,
-                          _columns,
-                          _dims.height,
-                          _cam,
-                          _pieceImages,
-                        ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CustomPaint(
+                            size: size,
+                            painter: _RoomPainter(
+                              _pieces,
+                              _columns,
+                              _dims.height,
+                              _cam,
+                              _pieceImages,
+                              _pieceTargets.keys.toSet(),
+                            ),
+                          ),
+                          if (_pieceTargets.isNotEmpty)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: IgnorePointer(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final slug in _pieceTargets.keys)
+                                      SizedBox(key: Key('portal_face_$slug')),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   );
@@ -1336,12 +1594,20 @@ class _DimsDialogState extends State<_DimsDialog> {
 }
 
 class _RoomPainter extends CustomPainter {
-  _RoomPainter(this.pieces, this.columns, this.height, this.cam, this.images);
+  _RoomPainter(
+    this.pieces,
+    this.columns,
+    this.height,
+    this.cam,
+    this.images,
+    this.portals,
+  );
   final List<_Piece> pieces;
   final List<_Column> columns;
   final double height;
   final _Camera cam;
   final Map<String, ui.Image> images;
+  final Set<String> portals;
 
   _V _view(_V p) {
     final dx = p.x - cam.x;
@@ -1390,7 +1656,7 @@ class _RoomPainter extends CustomPainter {
     canvas.drawLine(_project(a, size, f), _project(b, size, f), paint);
   }
 
-  Paint _edgePaint(_Piece p, Color? edgeColor) {
+  Paint _edgePaint(_Piece p, Color? edgeColor, {double width = 2}) {
     return Paint()
       ..color =
           edgeColor ??
@@ -1399,7 +1665,7 @@ class _RoomPainter extends CustomPainter {
             IsekaiColors.background,
             IsekaiMoldColors.gridEdgeStrength,
           )!
-      ..strokeWidth = 2;
+      ..strokeWidth = width;
   }
 
   void _textured(
@@ -1410,6 +1676,7 @@ class _RoomPainter extends CustomPainter {
     String slug,
     ui.Image image, {
     Color? edgeColor,
+    bool portal = false,
   }) {
     _fill(canvas, size, f, [
       p.at(0, 0),
@@ -1487,7 +1754,11 @@ class _RoomPainter extends CustomPainter {
       }
     }
 
-    final edge = _edgePaint(p, edgeColor);
+    final edge = _edgePaint(
+      p,
+      portal ? IsekaiColors.gold : edgeColor,
+      width: portal ? 4 : 2,
+    );
     _line(canvas, size, f, p.at(0, 0), p.at(p.w, 0), edge);
     _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
     _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
@@ -1503,8 +1774,18 @@ class _RoomPainter extends CustomPainter {
   }) {
     final slug = _slugForPiece(p.name);
     final image = slug == null ? null : images[slug];
+    final portal = slug != null && portals.contains(slug);
     if (slug != null && image != null) {
-      _textured(canvas, size, f, p, slug, image, edgeColor: edgeColor);
+      _textured(
+        canvas,
+        size,
+        f,
+        p,
+        slug,
+        image,
+        edgeColor: portal ? IsekaiColors.gold : edgeColor,
+        portal: portal,
+      );
       return;
     }
     _fill(canvas, size, f, [
@@ -1527,7 +1808,11 @@ class _RoomPainter extends CustomPainter {
         IsekaiMoldColors.gridMajorStrength,
       )!
       ..strokeWidth = 1.5;
-    final edge = _edgePaint(p, edgeColor);
+    final edge = _edgePaint(
+      p,
+      portal ? IsekaiColors.gold : edgeColor,
+      width: portal ? 4 : 2,
+    );
     for (var i = 1; i * 0.5 < p.w; i++) {
       _line(
         canvas,
@@ -1629,7 +1914,8 @@ class _RoomPainter extends CustomPainter {
       oldDelegate.cam != cam ||
       oldDelegate.pieces != pieces ||
       oldDelegate.columns != columns ||
-      oldDelegate.images != images;
+      oldDelegate.images != images ||
+      oldDelegate.portals != portals;
 }
 
 class _PlanPainter extends CustomPainter {

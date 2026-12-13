@@ -7,7 +7,9 @@ import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/room_screen.dart';
+import 'package:ske/screens/scene_viewer.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<void> _settle(WidgetTester tester) async {
@@ -69,6 +71,34 @@ void main() {
         width: 3,
         depth: 3,
         height: 2.7,
+      ),
+    );
+  }
+
+  Future<int> insertPhoto(String name) {
+    return DatabaseHelper.instance.insertScene(
+      Scene(
+        name: name,
+        imagePath: '/nao-existe.png',
+        createdAt: DateTime.utc(2026, 1, 1),
+        type: 'image',
+      ),
+    );
+  }
+
+  Future<int> insertPortal({
+    required int sceneId,
+    required int targetSceneId,
+    int? memoryId,
+  }) {
+    return DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: sceneId,
+        partType: 'piece_wall_front',
+        width: 0,
+        height: 0,
+        memoryId: memoryId,
+        targetSceneId: targetSceneId,
       ),
     );
   }
@@ -440,6 +470,213 @@ void main() {
     expect(find.text('Parede da frente'), findsOneWidget);
     expect(find.text('Lembrança'), findsOneWidget);
     expect(find.byKey(const Key('dress_sheet')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('define portal pela folha do Vestir na peça certa', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int targetId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem portal');
+      targetId = await insertPhoto('Foto destino');
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('dress_mode_button')));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('room_view'))));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('dress_portal_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dress_portal_sheet')), findsOneWidget);
+    final targetTile = find.byKey(Key('dress_portal_target_$targetId'));
+    await tester.ensureVisible(targetTile);
+    await tester.tap(targetTile);
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+
+    final parts = await _db(
+      tester,
+      () => DatabaseHelper.instance.getScenePartsForScene(sceneId),
+    );
+    expect(parts, hasLength(1));
+    expect(parts.single.partType, 'piece_wall_front');
+    expect(parts.single.targetSceneId, targetId);
+    expect(
+      find.byKey(const Key('portal_face_piece_wall_front')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Sem portal limpa destino e some a marca visual', (tester) async {
+    late int sceneId;
+    late int targetId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem limpar');
+      targetId = await insertPhoto('Destino limpar');
+      await insertPortal(sceneId: sceneId, targetSceneId: targetId);
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    expect(
+      find.byKey(const Key('portal_face_piece_wall_front')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('dress_mode_button')));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('room_view'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dress_portal_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dress_portal_clear')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+
+    final parts = await _db(
+      tester,
+      () => DatabaseHelper.instance.getScenePartsForScene(sceneId),
+    );
+    expect(parts, isEmpty);
+    expect(find.byKey(const Key('portal_face_piece_wall_front')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('face-portal perto abre folha e atravessa para ambiente', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int targetId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem ambiente');
+      targetId = await insertEnvironment('Destino ambiente');
+      await insertPortal(sceneId: sceneId, targetSceneId: targetId);
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    final view = find.byKey(const Key('room_view'));
+    await tester.drag(view, const Offset(0, -400));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(view));
+    await _settleIo(tester);
+
+    expect(find.byKey(const Key('portal_face_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('portal_cross_button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('portal_cross_button')));
+    await _settle(tester);
+
+    expect(find.widgetWithText(AppBar, 'Destino ambiente'), findsOneWidget);
+
+    await tester.pageBack();
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'Origem ambiente'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('face-portal perto atravessa para foto no SceneViewer', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int targetId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem para foto');
+      targetId = await insertPhoto('Foto portal');
+      await insertPortal(sceneId: sceneId, targetSceneId: targetId);
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    final view = find.byKey(const Key('room_view'));
+    await tester.drag(view, const Offset(0, -400));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(view));
+    await _settleIo(tester);
+
+    await tester.tap(find.byKey(const Key('portal_cross_button')));
+    await _settle(tester);
+    expect(find.byType(SceneViewer), findsOneWidget);
+
+    await tester.pageBack();
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'Origem para foto'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('portal órfão avisa sem quebrar nem apagar a peça', (
+    tester,
+  ) async {
+    late int sceneId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem órfã');
+      await insertPortal(sceneId: sceneId, targetSceneId: 999999);
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    final view = find.byKey(const Key('room_view'));
+    await tester.drag(view, const Offset(0, -400));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(view));
+    await _settleIo(tester);
+
+    expect(find.text('[Destino não encontrado]'), findsOneWidget);
+    expect(find.byKey(const Key('portal_face_sheet')), findsNothing);
+    final parts = await _db(
+      tester,
+      () => DatabaseHelper.instance.getScenePartsForScene(sceneId),
+    );
+    expect(parts.single.targetSceneId, 999999);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('face com memória e portal mostra as duas ações', (tester) async {
+    late int sceneId;
+    late int targetId;
+    await _db(tester, () async {
+      sceneId = await insertEnvironment('Origem dupla');
+      targetId = await insertEnvironment('Destino dupla');
+      final now = DateTime.utc(2026, 1, 1);
+      final memoryId = await DatabaseHelper.instance.insertMemory(
+        Memory(
+          title: 'Memória da face',
+          contentMarkdown: 'Texto',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await insertPortal(
+        sceneId: sceneId,
+        targetSceneId: targetId,
+        memoryId: memoryId,
+      );
+      return true;
+    });
+
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settle(tester);
+    final view = find.byKey(const Key('room_view'));
+    await tester.drag(view, const Offset(0, -400));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(view));
+    await _settleIo(tester);
+
+    expect(find.byKey(const Key('portal_cross_button')), findsOneWidget);
+    expect(find.byKey(const Key('portal_memory_button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('portal_memory_button')));
+    await _settle(tester);
+    expect(find.byType(MemoryViewerScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
