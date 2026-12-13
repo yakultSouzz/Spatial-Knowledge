@@ -138,9 +138,17 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Vestir ignora colunas e o alcance de 1,8 m; portais ambiente → foto, colunas e peças volumétricas ficam para o S7.2.
 - Fora de escopo agora: remover fundo, recortar região da imagem, escolher esticar × cobrir por peça e empilhar recortes.
 
+## DECISÕES — S7.2: portais do molde (13/12/2026)
+
+- O fluxo agora é **foto ↔ ambiente nos dois sentidos**: um hotspot leva da foto ao ambiente (S5.1) e uma face do molde leva do ambiente à foto ou a outro ambiente.
+- **Portal é propriedade da face**, não um objeto separado: `scene_parts.target_scene_id` guarda o destino na mesma linha que pode ter `image_path` e `memory_id`.
+- A face pode ser vestida e portal ao mesmo tempo; tocar perto abre as duas ações. Portal órfão não é apagado; avisa `[Destino não encontrado]`.
+- Sem FK em `target_scene_id`: excluir o destino deixa o portal órfão, como já ocorria com hotspots. A limpeza só acontece quando o usuário escolhe `Sem portal`.
+- Fica para o **S7.3**: colunas e peças volumétricas como slots, com sombra e escala por profundidade.
+
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
@@ -149,5 +157,6 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S5.1 — foto → portal → ambiente (11/12/2026):** o fluxo desejado é usar um PNG de redemoinho como portal na foto e atravessar para um ambiente construído (`RoomScreen`). O dropdown agora lista fotos e ambientes; o caminho de volta (ambiente → foto) ainda não existe e fica para o S7, quando peças do molde puderem virar portais. Portais órfãos avisam `[Destino não encontrado]`; excluir o ambiente não limpa o hotspot, só o deixa órfão.
 - **S5.1 — refinos (11/12/2026):** avisos do visualizador no formato `[ ... ]`, diálogo do chão com a explicação em largura total e `floor_y` atualizado junto das guias quando o Chão está ligado.
 - **S7.1 — vestir peças (12/12/2026):** paredes, chão e teto recebem qualquer imagem por `scene_parts.image_path`, com cache `ui.Image`, `cover`, subdivisão 12×12 e recorte no plano próximo. Sem schema novo. Remover imagem não apaga memória.
-- **S7.2 — slots e portal ambiente → foto:** colunas e peças volumétricas como slots; schema **v9**. Depois vem o **Passo B — mundos e pastas** (schema **v10**; v8 = `hotspots.on_ground` do S4.2).
+- **S7.2 — portais do molde (13/12/2026):** faces viram portais para foto/ambiente com `scene_parts.target_scene_id`; schema **v9** e backup **v5**. O fluxo foto ↔ ambiente agora funciona nos dois sentidos.
+- **S7.3 — slots volumétricos (próximo):** colunas e peças volumétricas como slots, com sombra e escala por profundidade. Depois vem o **Passo B — mundos e pastas** (schema **v10**; v8 = `hotspots.on_ground` do S4.2).
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

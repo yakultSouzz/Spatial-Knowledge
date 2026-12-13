@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 8 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 9 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -49,9 +49,10 @@ Schema atual: versão 8 (`database_helper.dart`, migrações em `onUpgrade`).
 - `color` INTEGER (ARGB)
 - `image_path` TEXT (imagem da face `piece_*` no S7.1; nulo quando a peça está vazia)
 - `memory_id` INTEGER FK → `memories(id)` ON DELETE SET NULL
+- `target_scene_id` INTEGER (destino do portal da face; nulo = sem portal; **sem FK**)
 - `z_order` INTEGER DEFAULT 0
 
-Backup: versão 4. `scene_parts.image_path` já entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` e demais tabelas. A importação aceita v1–v4; versões maiores são rejeitadas. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 5. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`) e demais tabelas. A importação aceita v1–v5; v6+ é rejeitada. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Se um destino não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 ## Stack
 
@@ -88,15 +89,16 @@ Backup: versão 4. `scene_parts.image_path` já entra no `.zip` (`saveImagesAndR
 - Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral; margem de 40 cm nas paredes.
 - Toque usa raio/projeção para identificar peça ou coluna; distância máxima `_reach = 1.8` m.
 - Memórias ficam no banco: peças fixas e colunas guardam `memory_id` em `scene_parts`; a mesma linha de peça pode ter `memory_id` e `image_path`.
-- **Vestir (S7.1):** botão `Vestir` (`dress_mode_button`) ignora colunas e o alcance de 1,8 m; tocar numa face abre a folha `dress_sheet` com escolher/remover imagem. As keys `dress_pick_button` e `dress_remove_button` fecham o fluxo.
+- **Vestir (S7.1/S7.2):** botão só com ícone na AppBar (`dress_mode_button`, tooltip `Vestir`), com destaque dourado quando ligado; a dica curta é `Toque em uma face para vesti-la.` O modo ignora colunas e o alcance de 1,8 m; tocar numa face abre a folha `dress_sheet` com escolher/remover imagem e `dress_portal_button` (`Portal para…`). Keys `dress_pick_button` e `dress_remove_button` fecham o fluxo de imagem.
+- **Portais de face (S7.2):** a folha do Vestir lista fotos e ambientes (exceto o próprio), grava `scene_parts.target_scene_id` e mostra o destino atual (`Portal → nome`); `Sem portal` limpa o campo. Face com destino ganha aresta dourada mais grossa; a key estrutural é `portal_face_<part_type>`. Sem Vestir, tocar na face dentro de 1,8 m abre `portal_face_sheet` com `Atravessar` (`portal_cross_button`) e, se houver, `Abrir memória` (`portal_memory_button`). Foto abre `SceneViewer`; ambiente abre `RoomScreen(sceneId: destino)`. Portal órfão avisa `[Destino não encontrado]`, mantém a peça e não é apagado.
 
 ## Texturização de faces (S7.1)
 
 - `lib/geometry/face_texture.dart` concentra a matemática pura: subdivide o quad em N×N (N = 12 no `RoomScreen`), interpola UV ao recortar triângulos contra `_near` e calcula o retângulo `cover` da imagem.
-- Face com imagem: preenche a cor base da peça, aplica `drawVertices` com `ImageShader` (UV em pixels) e desenha as arestas por cima; a grade fica desligada na face vestida. Transparência da imagem deixa a cor base aparecer.
+- Face com imagem: preenche a cor base da peça, aplica `drawVertices` com `ImageShader` (UV em pixels) e desenha as arestas por cima; a grade fica desligada na face vestida. Transparência da imagem deixa a cor base aparecer. O `ImageShader` usa `FilterQuality.medium`; antes o default `none` deixava a face ampliada serrilhada/pixelada. A decodificação continua em resolução cheia (`instantiateImageCodec` sem `targetWidth`/`targetHeight`).
 - Escurecimento por face em preto com alpha 0,04–0,20 (frente 0,08; direita 0,12; trás 0,16; esquerda 0,20; chão 0,10; teto 0,04) para manter a leitura da geometria.
 - `_load` mapeia `part_type` → `image_path` e carrega cada `ui.Image` uma vez; `dispose` ao trocar/remover/sair. Arquivo ausente ou inválido cai na cor sólida sem quebrar.
-- Ao remover imagem, `image_path` vira nulo e a linha só é apagada se `memory_id` também for nulo. Ao limpar a memória de uma peça vestida, a linha e a imagem permanecem. Sem schema novo.
+- Ao remover imagem, `image_path` vira nulo; a linha só é apagada se `memory_id` e `target_scene_id` também forem nulos. Ao limpar a memória de uma peça vestida ou com portal, a linha permanece. Naquele passo não houve schema novo; o destino do portal entra no v9 (`S7.2`).
 
 ## Overlay de perspectiva
 
@@ -132,7 +134,7 @@ Backup: versão 4. `scene_parts.image_path` já entra no `.zip` (`saveImagesAndR
 
 `SceneViewer` + `RoomScreen`:
 - O dropdown de destino do portal lista cenas de foto e ambientes; ambientes aparecem com o sufixo discreto `· ambiente`. A cena de origem continua fora da lista.
-- Tocar num portal cujo destino é foto abre outro `SceneViewer`; destino `type == 'environment'` abre `RoomScreen(sceneId: ...)`. A seta da AppBar volta para a tela de origem nos dois casos.
+- Tocar num portal cujo destino é foto abre outro `SceneViewer`; destino `type == 'environment'` abre `RoomScreen(sceneId: ...)`. A seta da AppBar volta para a tela de origem nos dois casos. O caminho inverso ambiente → foto/ambiente foi implementado no S7.2 pelas faces do molde.
 - Portal órfão (destino excluído ou id inexistente) não quebra: mostra `[Destino não encontrado]` via `showIsekaiMessage` e mantém o hotspot.
 - **Excluir um ambiente não limpa os portais que apontavam para ele.** A opção mais simples e segura foi deixar o hotspot como órfão: sem schema novo, sem escrita extra e com o aviso acima ao tocar. O mapa-múndi continua listando só fotos e não desenha arestas para ambientes.
 - **S5.1 — horizonte do chão:** quando as guias mudam (fim do arraste ou troca de modo) e `floor_y != null`, o `SceneViewer` deriva o novo horizonte dos VPs e grava `floor_y` junto das guias numa única chamada `updateSceneGuides`; o desenho é atualizado no mesmo `setState`. Com `floor_y == null`, continua nulo.
