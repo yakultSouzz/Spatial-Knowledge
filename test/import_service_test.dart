@@ -296,7 +296,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 4);
+    expect(parsed.preview.backupVersion, 5);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -339,10 +339,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 4);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 4);
+    expect(parsed.preview.backupVersion, 5);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -385,10 +385,10 @@ void main() {
     expect(saved?.horizonY, isNull);
   });
 
-  test('T15: versão 5 é rejeitada', () async {
+  test('T15: versão 6 é rejeitada', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 5, "scenes": [], "hotspots": [], '
+        '{"version": 6, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -534,14 +534,13 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 4);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
 
-    final saved = (await DatabaseHelper.instance.getHotspotsForScene(
-      sceneId,
-    )).single;
+    final saved = (await DatabaseHelper.instance.getHotspotsForScene(sceneId))
+        .single;
     expect(saved.onGround, isTrue);
   });
 
@@ -573,5 +572,161 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('T21: round-trip v5 preserva target_scene_id da peça', () async {
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final now = DateTime.now();
+    final originId = await DatabaseHelper.instance.insertScene(
+      Scene(name: 'Origem', imagePath: '', createdAt: now, type: 'environment'),
+    );
+    final targetId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Destino',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+      ),
+    );
+    await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: originId,
+        partType: 'piece_wall_front',
+        width: 0,
+        height: 0,
+        targetSceneId: targetId,
+      ),
+    );
+
+    final tempDir = await Directory.systemTemp.createTemp('ske_import_v5_');
+    final path = await DatabaseHelper.instance.exportDatabaseToJson(
+      directory: tempDir,
+    );
+    final json = await File(path).readAsString();
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 5);
+    await ImportService().execute(parsed);
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
+    expect(parts.single.targetSceneId, targetId);
+  });
+
+  test('T22: backup v4 sem target_scene_id importa como nulo', () async {
+    final json = jsonEncode({
+      'version': 4,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Origem v4',
+          'image_path': '',
+          'created_at': DateTime.now().toIso8601String(),
+          'type': 'environment',
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': [
+        {
+          'id': 1,
+          'scene_id': 1,
+          'part_type': 'piece_wall_front',
+          'width': 0,
+          'height': 0,
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    await ImportService().execute(parsed);
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(1);
+    expect(parts.single.targetSceneId, isNull);
+  });
+
+  test('T23: target_scene_id com texto é rejeitado', () async {
+    final json = jsonEncode({
+      'version': 5,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Origem',
+          'image_path': '',
+          'created_at': DateTime.now().toIso8601String(),
+          'type': 'environment',
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': [
+        {
+          'id': 1,
+          'scene_id': 1,
+          'part_type': 'piece_wall_front',
+          'width': 0,
+          'height': 0,
+          'target_scene_id': 'não é inteiro',
+        },
+      ],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('target_scene_id'),
+        ),
+      ),
+    );
+  });
+
+  test('T24: destino inexistente vira nulo com aviso', () async {
+    final json = jsonEncode({
+      'version': 5,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Origem',
+          'image_path': '',
+          'created_at': DateTime.now().toIso8601String(),
+          'type': 'environment',
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': [
+        {
+          'id': 1,
+          'scene_id': 1,
+          'part_type': 'piece_wall_front',
+          'width': 0,
+          'height': 0,
+          'target_scene_id': 999,
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.sceneParts.single['target_scene_id'], isNull);
+    expect(
+      parsed.preview.warnings.any((w) => w.contains('destino ausente')),
+      isTrue,
+    );
+    await ImportService().execute(parsed);
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(1);
+    expect(parts.single.targetSceneId, isNull);
   });
 }

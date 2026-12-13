@@ -30,7 +30,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 8,
+        version: 9,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -41,7 +41,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 8,
+        version: 9,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,7 +52,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 8,
+      version: 9,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -134,6 +134,11 @@ class DatabaseHelper {
         'WHERE scene_id IN (SELECT id FROM scenes WHERE floor_y IS NOT NULL)',
       );
     }
+    if (oldVersion < 9) {
+      await db.execute(
+        'ALTER TABLE scene_parts ADD COLUMN target_scene_id INTEGER',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -210,6 +215,7 @@ class DatabaseHelper {
         color INTEGER,
         image_path TEXT,
         memory_id INTEGER,
+        target_scene_id INTEGER,
         z_order INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
@@ -499,6 +505,65 @@ class DatabaseHelper {
     return db.delete('scene_parts', where: 'id = ?', whereArgs: [partId]);
   }
 
+  Future<void> setPiecePortalTarget(
+    int sceneId,
+    String partType,
+    int targetSceneId,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'scene_parts',
+      columns: ['id'],
+      where: 'scene_id = ? AND part_type = ?',
+      whereArgs: [sceneId, partType],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      await db.insert(
+        'scene_parts',
+        ScenePart(
+          sceneId: sceneId,
+          partType: partType,
+          width: 0,
+          height: 0,
+          depth: 0,
+          targetSceneId: targetSceneId,
+        ).toMap(),
+      );
+      return;
+    }
+    await db.update(
+      'scene_parts',
+      {'target_scene_id': targetSceneId},
+      where: 'id = ?',
+      whereArgs: [rows.first['id']],
+    );
+  }
+
+  Future<void> clearPiecePortalTarget(int sceneId, String partType) async {
+    final db = await database;
+    final rows = await db.query(
+      'scene_parts',
+      where: 'scene_id = ? AND part_type = ?',
+      whereArgs: [sceneId, partType],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final part = ScenePart.fromMap(rows.first);
+    if (part.targetSceneId == null || part.id == null) return;
+    final hasImage = (part.imagePath ?? '').trim().isNotEmpty;
+    if (!hasImage && part.memoryId == null) {
+      await db.delete('scene_parts', where: 'id = ?', whereArgs: [part.id]);
+      return;
+    }
+    await db.update(
+      'scene_parts',
+      {'target_scene_id': null},
+      where: 'id = ?',
+      whereArgs: [part.id],
+    );
+  }
+
   Future<List<ScenePart>> getScenePartsForScene(int sceneId) async {
     final db = await database;
     final rows = await db.query(
@@ -690,7 +755,7 @@ class DatabaseHelper {
     final sceneParts = await db.query('scene_parts', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 4,
+      'version': 5,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

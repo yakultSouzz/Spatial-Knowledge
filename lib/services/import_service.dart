@@ -136,6 +136,7 @@ class ImportService {
     'color',
     'image_path',
     'memory_id',
+    'target_scene_id',
     'z_order',
   };
 
@@ -153,7 +154,11 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version != 1 && version != 2 && version != 3 && version != 4) {
+    if (version != 1 &&
+        version != 2 &&
+        version != 3 &&
+        version != 4 &&
+        version != 5) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -209,6 +214,7 @@ class ImportService {
       }
     }
 
+    var missingScenePartTargets = 0;
     for (final p in sceneParts) {
       final sid = p['scene_id'];
       if (sid is! int || !sceneIds.contains(sid)) {
@@ -221,6 +227,18 @@ class ImportService {
         throw ImportException(
           'ScenePart id=${p['id']} referencia memory_id inexistente: $mid',
         );
+      }
+      final tid = p['target_scene_id'];
+      if (tid != null) {
+        if (tid is! int) {
+          throw ImportException(
+            'ScenePart id=${p['id']} tem target_scene_id inválido: $tid',
+          );
+        }
+        if (!sceneIds.contains(tid)) {
+          p['target_scene_id'] = null;
+          missingScenePartTargets++;
+        }
       }
     }
     _validatePkUniqueness(sceneParts, 'id', 'scene_parts');
@@ -261,6 +279,12 @@ class ImportService {
     if (missingHotspotImages > 0) {
       warnings.add(
         '$missingHotspotImages ícone(s) de objeto ausente(s) — usando placeholder.',
+      );
+    }
+    if (missingScenePartTargets > 0) {
+      warnings.add(
+        '$missingScenePartTargets portal(is) de face com destino ausente — '
+        'destino limpo.',
       );
     }
 

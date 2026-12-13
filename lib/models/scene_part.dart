@@ -1,7 +1,7 @@
 class ScenePart {
   final int? id;
   final int sceneId;
-  final String partType;      // 'wall' | 'floor' | 'ceiling' | 'column' | 'divider' | 'box' | 'cylinder'
+  final String partType; // 'wall' | 'floor' | 'ceiling' | 'column' | 'divider' | 'box' | 'cylinder'
   final double x;
   final double y;
   final double z;
@@ -9,9 +9,10 @@ class ScenePart {
   final double height;
   final double depth;
   final double rotation;
-  final int? color;           // ARGB packed
-  final String? imagePath;    // nullable: molde vazio até receber recorte
-  final int? memoryId;        // 1:1 com memories (nullable)
+  final int? color; // ARGB packed
+  final String? imagePath; // nullable: molde vazio até receber recorte
+  final int? memoryId; // 1:1 com memories (nullable)
+  final int? targetSceneId; // portal da face para outra cena (nullable)
   final int zOrder;
 
   ScenePart({
@@ -28,6 +29,7 @@ class ScenePart {
     this.color,
     this.imagePath,
     this.memoryId,
+    this.targetSceneId,
     this.zOrder = 0,
   });
 
@@ -46,6 +48,7 @@ class ScenePart {
       color: map['color'] as int?,
       imagePath: map['image_path'] as String?,
       memoryId: map['memory_id'] as int?,
+      targetSceneId: map['target_scene_id'] as int?,
       zOrder: map['z_order'] as int,
     );
   }
@@ -65,7 +68,49 @@ class ScenePart {
       'color': color,
       'image_path': imagePath,
       'memory_id': memoryId,
+      'target_scene_id': targetSceneId,
       'z_order': zOrder,
     };
+  }
+
+  ScenePart copyWith({
+    int? id,
+    int? sceneId,
+    String? partType,
+    double? x,
+    double? y,
+    double? z,
+    double? width,
+    double? height,
+    double? depth,
+    double? rotation,
+    int? color,
+    String? imagePath,
+    int? memoryId,
+    int? targetSceneId,
+    int? zOrder,
+    bool clearImage = false,
+    bool clearMemory = false,
+    bool clearTargetScene = false,
+  }) {
+    return ScenePart(
+      id: id ?? this.id,
+      sceneId: sceneId ?? this.sceneId,
+      partType: partType ?? this.partType,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      z: z ?? this.z,
+      width: width ?? this.width,
+      height: height ?? this.height,
+      depth: depth ?? this.depth,
+      rotation: rotation ?? this.rotation,
+      color: color ?? this.color,
+      imagePath: clearImage ? null : (imagePath ?? this.imagePath),
+      memoryId: clearMemory ? null : (memoryId ?? this.memoryId),
+      targetSceneId: clearTargetScene
+          ? null
+          : (targetSceneId ?? this.targetSceneId),
+      zOrder: zOrder ?? this.zOrder,
+    );
   }
 }

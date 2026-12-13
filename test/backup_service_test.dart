@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/scene_part.dart';
 import 'package:ske/services/backup_service.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -241,6 +242,54 @@ void main() {
     );
     final scenes = await DatabaseHelper.instance.getAllScenes();
     expect(scenes.single.name, 'Original');
+  });
+
+  test('zip v5 preserva portal de face no round-trip', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_portal_');
+    addTearDown(() => dir.delete(recursive: true));
+    final now = DateTime.utc(2026);
+    final originId = await DatabaseHelper.instance.insertScene(
+      Scene(name: 'Origem', imagePath: '', createdAt: now, type: 'environment'),
+    );
+    final targetId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Destino',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+      ),
+    );
+    await DatabaseHelper.instance.insertScenePart(
+      ScenePart(
+        sceneId: originId,
+        partType: 'piece_wall_front',
+        width: 0,
+        height: 0,
+        targetSceneId: targetId,
+      ),
+    );
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(backup['version'], 5);
+    expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    await prepared.execute(mediaDirectory: dir);
+
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
+    expect(parts.single.targetSceneId, targetId);
   });
 }
 
