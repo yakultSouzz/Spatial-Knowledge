@@ -34,8 +34,7 @@ const double _margin = 0.4;
 const double _colHalf = 0.2;
 const double _colGap = 0.2;
 const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
-const String _dressIdle =
-    'Toque em uma parede, no chão ou no teto para vesti-lo.';
+const String _dressIdle = 'Toque em uma face para vesti-la.';
 const int _dressSubdivisions = 12;
 const Map<String, double> _dressShade = {
   'piece_wall_front': 0.08,
@@ -1084,14 +1083,17 @@ class _RoomScreenState extends State<RoomScreen> {
       appBar: AppBar(
         title: Text(_sceneName),
         actions: [
-          Tooltip(
-            message: _dress ? 'Sair do modo vestir' : 'Vestir peças do molde',
-            child: TextButton.icon(
-              key: const Key('dress_mode_button'),
-              onPressed: _toggleDress,
-              icon: Icon(_dress ? Icons.close : Icons.wallpaper),
-              label: Text(_dress ? 'Pronto' : 'Vestir'),
+          IconButton(
+            key: const Key('dress_mode_button'),
+            tooltip: 'Vestir',
+            onPressed: _toggleDress,
+            style: IconButton.styleFrom(
+              backgroundColor: _dress ? IsekaiColors.gold : null,
+              foregroundColor: _dress
+                  ? IsekaiColors.background
+                  : IsekaiColors.goldSoft,
             ),
+            icon: Icon(_dress ? Icons.check : Icons.wallpaper),
           ),
           TextButton.icon(
             onPressed: _togglePlan,
@@ -1457,6 +1459,7 @@ class _RoomPainter extends CustomPainter {
           ui.TileMode.clamp,
           ui.TileMode.clamp,
           Matrix4.identity().storage,
+          filterQuality: ui.FilterQuality.medium,
         );
       final vertices = ui.Vertices(
         ui.VertexMode.triangles,

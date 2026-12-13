@@ -250,7 +250,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('dress_mode_button')));
     await tester.pump();
-    expect(find.textContaining('Toque em uma parede'), findsOneWidget);
+    expect(find.textContaining('Toque em uma face'), findsOneWidget);
 
     await tester.tapAt(tester.getCenter(find.byKey(const Key('room_view'))));
     await tester.pumpAndSettle();
