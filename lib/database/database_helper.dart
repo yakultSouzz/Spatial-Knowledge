@@ -610,6 +610,12 @@ class DatabaseHelper {
     return rows.map((r) => ScenePart.fromMap(r)).toList();
   }
 
+  Future<List<ScenePart>> getAllSceneParts() async {
+    final db = await database;
+    final rows = await db.query('scene_parts', orderBy: 'scene_id ASC, id ASC');
+    return rows.map((row) => ScenePart.fromMap(row)).toList();
+  }
+
   Future<List<Structure>> getAllStructures() async {
     final db = await database;
     final rows = await db.query('structures', orderBy: 'id ASC');

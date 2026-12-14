@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
+import 'package:ske/widgets/structure_3d_view.dart';
 
 String _formatMeasure(double value) {
   if (value == value.roundToDouble()) return '${value.round()}';
@@ -22,20 +26,52 @@ class StructureScreen extends StatefulWidget {
 
 class _StructureScreenState extends State<StructureScreen> {
   late Future<_StructureData> _future;
+  StructureViewMode? _viewMode;
+  OrbitCamera? _camera;
+  int? _selectedBlockId;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _future = _prepare();
   }
+
+  Future<_StructureData> _prepare() => _load().then((data) {
+        if (!mounted) return data;
+        final bounds = boundsForBlocks(data.blocks);
+        final camera = OrbitCamera(
+          yaw: 30,
+          pitch: 20,
+          distance: 1,
+          target: bounds.center,
+          bounds: bounds,
+        ).fitTo(bounds);
+        setState(() {
+          _camera ??= camera;
+          _viewMode ??= data.blocks.any(
+                  (block) =>
+                      block.sceneId != null &&
+                      data.scenes.containsKey(block.sceneId),
+                )
+              ? StructureViewMode.outside
+              : StructureViewMode.list;
+        });
+        return data;
+      });
 
   Future<_StructureData> _load() async {
     final results = await Future.wait<Object?>([
       DatabaseHelper.instance.getStructureById(widget.structureId),
       DatabaseHelper.instance.getBlocksForStructure(widget.structureId),
       DatabaseHelper.instance.getAllScenes(),
+      DatabaseHelper.instance.getAllSceneParts(),
     ]);
     final scenesAll = results[2] as List<Scene>;
+    final partsAll = results[3] as List<ScenePart>;
+    final parts = <int, List<ScenePart>>{};
+    for (final part in partsAll) {
+      parts.putIfAbsent(part.sceneId, () => <ScenePart>[]).add(part);
+    }
     return _StructureData(
       structure: results[0] as Structure?,
       blocks: results[1] as List<StructureBlock>,
@@ -43,13 +79,29 @@ class _StructureScreenState extends State<StructureScreen> {
         for (final scene in scenesAll)
           if (scene.id != null) scene.id!: scene,
       },
+      parts: parts,
     );
   }
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _future = _prepare();
     });
+  }
+
+  void _toggleView() {
+    setState(() {
+      _viewMode = _viewMode == StructureViewMode.outside
+          ? StructureViewMode.list
+          : StructureViewMode.outside;
+      _selectedBlockId = null;
+    });
+  }
+
+  void _resetCamera() {
+    final camera = _camera;
+    if (camera == null) return;
+    setState(() => _camera = camera.fitTo(camera.bounds));
   }
 
   Future<void> _addFloor(_StructureData data) async {
@@ -223,6 +275,26 @@ class _StructureScreenState extends State<StructureScreen> {
             title: Text(structure.name),
             actions: [
               IconButton(
+                key: const Key('structure_view_toggle'),
+                icon: Icon(
+                  _viewMode == StructureViewMode.outside
+                      ? Icons.list_alt
+                      : Icons.domain_outlined,
+                ),
+                tooltip: _viewMode == StructureViewMode.outside
+                    ? 'Ver lista'
+                    : 'Ver por fora',
+                onPressed: _toggleView,
+              ),
+              if (_viewMode == StructureViewMode.outside &&
+                  _camera != null)
+                IconButton(
+                  key: const Key('structure_reset_camera'),
+                  icon: const Icon(Icons.filter_center_focus),
+                  tooltip: 'Reenquadrar',
+                  onPressed: _resetCamera,
+                ),
+              IconButton(
                 key: const Key('add_floor_button'),
                 icon: const Icon(Icons.add_box_outlined),
                 tooltip: 'Adicionar andar',
@@ -230,7 +302,21 @@ class _StructureScreenState extends State<StructureScreen> {
               ),
             ],
           ),
-          body: ListView(
+          body: _viewMode == StructureViewMode.outside && _camera != null
+              ? Structure3DView(
+                  blocks: data.blocks,
+                  scenes: data.scenes,
+                  parts: data.parts,
+                  camera: _camera!,
+                  selectedBlockId: _selectedBlockId,
+                  onCameraChanged: (camera) {
+                    setState(() => _camera = camera);
+                  },
+                  onSelectBlock: (block) {
+                    setState(() => _selectedBlockId = block?.id);
+                  },
+                )
+              : ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
               Container(
@@ -440,10 +526,12 @@ class _StructureData {
   final Structure? structure;
   final List<StructureBlock> blocks;
   final Map<int, Scene> scenes;
+  final Map<int, List<ScenePart>> parts;
 
   const _StructureData({
     required this.structure,
     required this.blocks,
     required this.scenes,
+    required this.parts,
   });
 }

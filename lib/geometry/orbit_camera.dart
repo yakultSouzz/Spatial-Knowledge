@@ -146,16 +146,18 @@ class OrbitCamera {
     );
   }
 
+  Vec3 viewPoint(Vec3 point) => viewDirection(point - position);
+
+  Vec3 viewDirection(Vec3 value) =>
+      Vec3(value.dot(right), value.dot(up), value.dot(forward));
+
   /// Nulo quando o ponto está atrás do plano próximo da câmera.
   Offset? project(Vec3 point, Size viewport, double focal) {
-    final rel = point - position;
-    final viewX = rel.dot(right);
-    final viewY = rel.dot(up);
-    final viewZ = rel.dot(forward);
-    if (viewZ < near) return null;
+    final view = viewPoint(point);
+    if (view.z < near) return null;
     return Offset(
-      viewport.width / 2 + viewX / viewZ * focal,
-      viewport.height / 2 - viewY / viewZ * focal,
+      viewport.width / 2 + view.x / view.z * focal,
+      viewport.height / 2 - view.y / view.z * focal,
     );
   }
 }
