@@ -146,9 +146,15 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Sem FK em `target_scene_id`: excluir o destino deixa o portal órfão, como já ocorria com hotspots. A limpeza só acontece quando o usuário escolhe `Sem portal`.
 - Fica para o **S7.3**: colunas e peças volumétricas como slots, com sombra e escala por profundidade.
 
+## DECISÕES — S7.2.1: orientação das texturas (13/12/2026)
+
+- Convenção: vista de dentro, a imagem nunca espelha nem gira. Paredes com topo para cima; chão com topo para o fundo; teto com topo para a entrada; esquerda da imagem sempre à esquerda da tela. O cover central continua valendo.
+- Os testes de orientação com a projeção do `RoomScreen` falharam nas **seis faces apenas no eixo v** antes da correção; u, ordem esquerda/direita e ausência de rotação já estavam certos. A correção é um `flipV` único em `roomFaceUvMapping`, não uma troca de eixos por face.
+- Sem schema e sem backup novos. `FilterQuality.medium` está no `ImageShader` (não no `Paint`), que é o filtro usado por `drawVertices`; granulado em paredes muito próximas pode persistir por falta de mipmaps.
+
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2, S7.2.1.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
@@ -158,5 +164,6 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S5.1 — refinos (11/12/2026):** avisos do visualizador no formato `[ ... ]`, diálogo do chão com a explicação em largura total e `floor_y` atualizado junto das guias quando o Chão está ligado.
 - **S7.1 — vestir peças (12/12/2026):** paredes, chão e teto recebem qualquer imagem por `scene_parts.image_path`, com cache `ui.Image`, `cover`, subdivisão 12×12 e recorte no plano próximo. Sem schema novo. Remover imagem não apaga memória.
 - **S7.2 — portais do molde (13/12/2026):** faces viram portais para foto/ambiente com `scene_parts.target_scene_id`; schema **v9** e backup **v5**. O fluxo foto ↔ ambiente agora funciona nos dois sentidos.
+- **S7.2.1 — orientação das texturas (13/12/2026):** as seis faces usam o mesmo `flipV`; nenhum eixo horizontal precisou trocar. A convenção de topo/base/esquerda está testada com câmera de dentro. Sem schema/backup.
 - **S7.3 — slots volumétricos (próximo):** colunas e peças volumétricas como slots, com sombra e escala por profundidade. Depois vem o **Passo B — mundos e pastas** (schema **v10**; v8 = `hotspots.on_ground` do S4.2).
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

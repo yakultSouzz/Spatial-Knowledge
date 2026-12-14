@@ -47,6 +47,7 @@ Ordem por dependência técnica:
 - [x] **S5.1 — Portal de foto para ambiente e refinos** (dropdown com ambientes, `RoomScreen` no destino, avisos `[ ... ]`, diálogo do chão e `floor_y` acompanhando as guias)
 - [x] **S7.1 — Vestir peças do molde com imagens** (paredes, chão e teto; `image_path` em `scene_parts`; barra e textura refinadas no S7.2)
 - [x] **S7.2 — Faces do molde como portais para foto e ambiente** (schema v9 com `scene_parts.target_scene_id`; backup v5)
+- [x] **S7.2.1 — Orientação das imagens nas faces vestidas** (topo, base e esquerda corretos nas 6 faces; sem schema)
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
 - [ ] **Passo B — Mundos e pastas** (schema v10)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
