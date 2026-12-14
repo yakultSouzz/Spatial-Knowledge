@@ -19,6 +19,8 @@ class BackupPreview {
   final int memoryCount;
   final int associationCount;
   final int scenePartCount;
+  final int structureCount;
+  final int structureBlockCount;
   final int missingSceneImages;
   final int missingHotspotImages;
   final List<String> warnings;
@@ -31,6 +33,8 @@ class BackupPreview {
     required this.memoryCount,
     required this.associationCount,
     required this.scenePartCount,
+    this.structureCount = 0,
+    this.structureBlockCount = 0,
     required this.missingSceneImages,
     required this.missingHotspotImages,
     required this.warnings,
@@ -44,6 +48,8 @@ class ParsedBackup {
   final List<Map<String, dynamic>> memories;
   final List<Map<String, dynamic>> associations;
   final List<Map<String, dynamic>> sceneParts;
+  final List<Map<String, dynamic>> structures;
+  final List<Map<String, dynamic>> structureBlocks;
 
   const ParsedBackup({
     required this.preview,
@@ -52,6 +58,8 @@ class ParsedBackup {
     required this.memories,
     required this.associations,
     this.sceneParts = const [],
+    this.structures = const [],
+    this.structureBlocks = const [],
   });
 }
 
@@ -140,6 +148,37 @@ class ImportService {
     'z_order',
   };
 
+  static const Set<String> _structureColumns = {
+    'id',
+    'name',
+    'kind',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _structureBlockColumns = {
+    'id',
+    'structure_id',
+    'scene_id',
+    'shape',
+    'label',
+    'pos_x',
+    'pos_y',
+    'pos_z',
+    'rot_y',
+    'size_w',
+    'size_d',
+    'size_h',
+    'sort_order',
+  };
+
+  static const Set<String> _structureKinds = {
+    'building',
+    'city',
+    'planet',
+    'other',
+  };
+
   Future<ParsedBackup> parse(String jsonContent) async {
     dynamic decoded;
     try {
@@ -154,11 +193,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version != 1 &&
-        version != 2 &&
-        version != 3 &&
-        version != 4 &&
-        version != 5) {
+    if (version < 1 || version > 6) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -176,10 +211,24 @@ class ImportService {
     final sceneParts = rawSceneParts is List
         ? _readList(decoded, 'sceneParts', _scenePartColumns)
         : <Map<String, dynamic>>[];
+    final structures = _readOptionalList(
+      decoded,
+      'structures',
+      _structureColumns,
+    );
+    final structureBlocks = _readOptionalList(
+      decoded,
+      'structureBlocks',
+      _structureBlockColumns,
+    );
+    _validateStructures(structures);
+    _validateStructureBlocks(structureBlocks);
 
     _validatePkUniqueness(scenes, 'id', 'scenes');
     _validatePkUniqueness(hotspots, 'id', 'hotspots');
     _validatePkUniqueness(memories, 'id', 'memories');
+    _validatePkUniqueness(structures, 'id', 'structures');
+    _validatePkUniqueness(structureBlocks, 'id', 'structure_blocks');
 
     final sceneIds = scenes.map((r) => r['id'] as int).toSet();
     final hotspotIds = hotspots.map((r) => r['id'] as int).toSet();
@@ -243,6 +292,42 @@ class ImportService {
     }
     _validatePkUniqueness(sceneParts, 'id', 'scene_parts');
 
+    final structureIds = structures.map((r) => r['id'] as int).toSet();
+    var missingBlockScenes = 0;
+    var unknownShapes = 0;
+    for (final block in structureBlocks) {
+      final structureId = block['structure_id'];
+      if (structureId is! int || !structureIds.contains(structureId)) {
+        throw ImportException(
+          'StructureBlock id=${block['id']} referencia structure_id inválido: '
+          '$structureId',
+        );
+      }
+      final sceneId = block['scene_id'];
+      if (sceneId != null) {
+        if (sceneId is! int) {
+          throw ImportException(
+            'StructureBlock id=${block['id']} tem scene_id inválido: $sceneId',
+          );
+        }
+        if (!sceneIds.contains(sceneId)) {
+          block['scene_id'] = null;
+          missingBlockScenes++;
+        }
+      }
+      final shape = block['shape'];
+      if (shape == null) {
+        block['shape'] = 'box';
+      } else if (shape is! String) {
+        throw ImportException(
+          'StructureBlock id=${block['id']} tem shape inválido: $shape',
+        );
+      } else if (shape != 'box') {
+        block['shape'] = 'box';
+        unknownShapes++;
+      }
+    }
+
     var missingSceneImages = 0;
     var missingHotspotImages = 0;
     final warnings = <String>[];
@@ -287,6 +372,16 @@ class ImportService {
         'destino limpo.',
       );
     }
+    if (missingBlockScenes > 0) {
+      warnings.add(
+        '$missingBlockScenes bloco(s) com ambiente ausente — vínculo limpo.',
+      );
+    }
+    if (unknownShapes > 0) {
+      warnings.add(
+        '$unknownShapes bloco(s) com forma desconhecida — usando caixa.',
+      );
+    }
 
     DateTime? exportedAt;
     final rawExp = decoded['exportedAt'];
@@ -307,6 +402,8 @@ class ImportService {
         memoryCount: memories.length,
         associationCount: associations.length,
         scenePartCount: sceneParts.length,
+        structureCount: structures.length,
+        structureBlockCount: structureBlocks.length,
         missingSceneImages: missingSceneImages,
         missingHotspotImages: missingHotspotImages,
         warnings: warnings,
@@ -316,6 +413,8 @@ class ImportService {
       memories: memories,
       associations: associations,
       sceneParts: sceneParts,
+      structures: structures,
+      structureBlocks: structureBlocks,
     );
   }
 
@@ -326,6 +425,8 @@ class ImportService {
       memories: backup.memories,
       associations: backup.associations,
       sceneParts: backup.sceneParts,
+      structures: backup.structures,
+      structureBlocks: backup.structureBlocks,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -333,6 +434,84 @@ class ImportService {
       importedMemories: backup.memories.length,
       importedAssociations: backup.associations.length,
     );
+  }
+
+  List<Map<String, dynamic>> _readOptionalList(
+    Map<String, dynamic> root,
+    String key,
+    Set<String> allowedColumns,
+  ) {
+    if (!root.containsKey(key) || root[key] == null) {
+      return <Map<String, dynamic>>[];
+    }
+    if (root[key] is! List) {
+      throw ImportException('Campo "$key" não é uma lista');
+    }
+    return _readList(root, key, allowedColumns);
+  }
+
+  void _validateStructures(List<Map<String, dynamic>> structures) {
+    for (var i = 0; i < structures.length; i++) {
+      final row = structures[i];
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('structures[$i].name inválido: $name');
+      }
+      var kind = row['kind'];
+      if (kind == null) {
+        kind = 'building';
+        row['kind'] = kind;
+      }
+      if (kind is! String || !_structureKinds.contains(kind)) {
+        throw ImportException('structures[$i].kind inválido: $kind');
+      }
+      if (row['created_at'] is! String || row['updated_at'] is! String) {
+        throw ImportException('structures[$i] tem datas inválidas');
+      }
+    }
+  }
+
+  void _validateStructureBlocks(List<Map<String, dynamic>> blocks) {
+    const numberColumns = {
+      'pos_x',
+      'pos_y',
+      'pos_z',
+      'rot_y',
+      'size_w',
+      'size_d',
+      'size_h',
+    };
+    const requiredSizeColumns = {'size_w', 'size_d', 'size_h'};
+    for (var i = 0; i < blocks.length; i++) {
+      final row = blocks[i];
+      for (final column in numberColumns) {
+        final value = row[column];
+        if (requiredSizeColumns.contains(column)) {
+          if (value is! num) {
+            throw ImportException(
+              'structureBlocks[$i].$column deve ser número: $value',
+            );
+          }
+        } else if (value != null && value is! num) {
+          throw ImportException(
+            'structureBlocks[$i].$column deve ser número ou nulo: $value',
+          );
+        }
+      }
+      final label = row['label'];
+      if (label != null && label is! String) {
+        throw ImportException(
+          'structureBlocks[$i].label deve ser texto ou nulo: $label',
+        );
+      }
+      final sortOrder = row['sort_order'];
+      if (sortOrder != null && sortOrder is! int) {
+        throw ImportException(
+          'structureBlocks[$i].sort_order deve ser inteiro ou nulo: '
+          '$sortOrder',
+        );
+      }
+    }
   }
 
   List<Map<String, dynamic>> _readList(

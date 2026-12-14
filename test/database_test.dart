@@ -74,10 +74,7 @@ void main() {
 
     expect(deleted, 1);
     expect(await DatabaseHelper.instance.getSceneById(sceneId), isNull);
-    expect(
-      await DatabaseHelper.instance.getHotspotsForScene(sceneId),
-      isEmpty,
-    );
+    expect(await DatabaseHelper.instance.getHotspotsForScene(sceneId), isEmpty);
     final memories = await DatabaseHelper.instance.getAllMemories();
     expect(memories.any((memory) => memory.id == memoryId), isTrue);
   });
@@ -103,9 +100,7 @@ void main() {
       ),
     );
 
-    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(
-      sceneId,
-    );
+    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(sceneId);
     final savedHotspot = hotspots.singleWhere(
       (hotspot) => hotspot.id == hotspotId,
     );
@@ -146,9 +141,7 @@ void main() {
         zIndex: 4,
       ),
     );
-    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(
-      sceneId,
-    );
+    final hotspots = await DatabaseHelper.instance.getHotspotsForScene(sceneId);
     final savedHotspot = hotspots.singleWhere(
       (hotspot) => hotspot.id == hotspotId,
     );
@@ -168,21 +161,29 @@ void main() {
     final file = File(path);
 
     expect(await file.exists(), isTrue);
-    final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    expect(decoded.keys, containsAll(<String>[
-      'version',
-      'exportedAt',
-      'scenes',
-      'hotspots',
-      'memories',
-      'associations',
-      'sceneParts',
-    ]));
+    final decoded =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    expect(
+      decoded.keys,
+      containsAll(<String>[
+        'version',
+        'exportedAt',
+        'scenes',
+        'hotspots',
+        'memories',
+        'associations',
+        'sceneParts',
+        'structures',
+        'structureBlocks',
+      ]),
+    );
     expect(decoded['scenes'], isA<List<dynamic>>());
     expect(decoded['hotspots'], isA<List<dynamic>>());
     expect(decoded['memories'], isA<List<dynamic>>());
     expect(decoded['associations'], isA<List<dynamic>>());
     expect(decoded['sceneParts'], isA<List<dynamic>>());
+    expect(decoded['structures'], isA<List<dynamic>>());
+    expect(decoded['structureBlocks'], isA<List<dynamic>>());
   });
 
   test('v6: cria e recupera scene_part com memória vinculada', () async {
@@ -208,12 +209,7 @@ void main() {
       ),
     );
     final memId = await DatabaseHelper.instance.insertMemory(
-      Memory(
-        title: 'M',
-        contentMarkdown: 'x',
-        createdAt: now,
-        updatedAt: now,
-      ),
+      Memory(title: 'M', contentMarkdown: 'x', createdAt: now, updatedAt: now),
     );
     final partId = await DatabaseHelper.instance.insertScenePart(
       ScenePart(
@@ -339,7 +335,9 @@ void main() {
     expect(sala?.depth, 5.0);
     expect(sala?.height, 2.8);
 
-    await DatabaseHelper.instance.updateScene(sala!.copyWith(name: 'Sala Nova'));
+    await DatabaseHelper.instance.updateScene(
+      sala!.copyWith(name: 'Sala Nova'),
+    );
     final renamed = await DatabaseHelper.instance.getSceneById(salaId);
     expect(renamed?.name, 'Sala Nova');
 

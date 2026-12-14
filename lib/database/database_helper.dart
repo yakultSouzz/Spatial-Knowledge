@@ -877,6 +877,8 @@ class DatabaseHelper {
     required List<Map<String, dynamic>> memories,
     required List<Map<String, dynamic>> associations,
     List<Map<String, dynamic>> sceneParts = const [],
+    List<Map<String, dynamic>> structures = const [],
+    List<Map<String, dynamic>> structureBlocks = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -885,6 +887,8 @@ class DatabaseHelper {
       await txn.delete('hotspots');
       await txn.delete('memories');
       await txn.delete('scenes');
+      await txn.delete('structure_blocks');
+      await txn.delete('structures');
       for (final row in scenes) {
         await txn.insert('scenes', row);
       }
@@ -899,6 +903,12 @@ class DatabaseHelper {
       }
       for (final row in associations) {
         await txn.insert('associations', row);
+      }
+      for (final row in structures) {
+        await txn.insert('structures', row);
+      }
+      for (final row in structureBlocks) {
+        await txn.insert('structure_blocks', row);
       }
     });
   }
@@ -968,15 +978,22 @@ class DatabaseHelper {
       orderBy: 'hotspot_id ASC, memory_id ASC',
     );
     final sceneParts = await db.query('scene_parts', orderBy: 'id ASC');
+    final structures = await db.query('structures', orderBy: 'id ASC');
+    final structureBlocks = await db.query(
+      'structure_blocks',
+      orderBy: 'structure_id ASC, sort_order ASC, id ASC',
+    );
 
     final backup = <String, dynamic>{
-      'version': 5,
+      'version': 6,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,
       'memories': memories,
       'associations': associations,
       'sceneParts': sceneParts,
+      'structures': structures,
+      'structureBlocks': structureBlocks,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

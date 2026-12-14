@@ -6,6 +6,7 @@ import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/models/structure.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -51,6 +52,8 @@ void main() {
     expect(map2['hotspots'], map1['hotspots']);
     expect(map2['memories'], map1['memories']);
     expect(map2['associations'], map1['associations']);
+    expect(map2['structures'], map1['structures']);
+    expect(map2['structureBlocks'], map1['structureBlocks']);
   });
 
   test('T2: JSON malformado lança ImportException', () async {
@@ -296,7 +299,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 5);
+    expect(parsed.preview.backupVersion, 6);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -339,10 +342,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 5);
+    expect(parsed.preview.backupVersion, 6);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -385,10 +388,10 @@ void main() {
     expect(saved?.horizonY, isNull);
   });
 
-  test('T15: versão 6 é rejeitada', () async {
+  test('T15: versão 7 é rejeitada', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 6, "scenes": [], "hotspots": [], '
+        '{"version": 7, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -534,7 +537,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -609,10 +612,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 5);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 5);
+    expect(parsed.preview.backupVersion, 6);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -728,5 +731,199 @@ void main() {
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(1);
     expect(parts.single.targetSceneId, isNull);
+  });
+
+  test('T25: round-trip v6 preserva estruturas e blocos', () async {
+    final now = DateTime.now();
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala da torre',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: 5,
+        depth: 6,
+        height: 3,
+      ),
+    );
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Torre', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.addFloorBlock(structureId, sceneId);
+
+    final tempDir = await Directory.systemTemp.createTemp('ske_import_v6_');
+    final path = await DatabaseHelper.instance.exportDatabaseToJson(
+      directory: tempDir,
+    );
+    final json = await File(path).readAsString();
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 6);
+    expect(parsed.preview.structureCount, 1);
+    expect(parsed.preview.structureBlockCount, 1);
+    await ImportService().execute(parsed);
+
+    final structures = await DatabaseHelper.instance.getAllStructures();
+    expect(structures.single.name, 'Torre');
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    );
+    expect(blocks.single.sceneId, sceneId);
+    expect(blocks.single.sizeW, 5);
+    expect(blocks.single.sizeH, 3);
+  });
+
+  test('T26: backup v5 importa sem estruturas', () async {
+    final parsed = await ImportService().parse(
+      '{"version": 5, "scenes": [], "hotspots": [], '
+      '"memories": [], "associations": [], "sceneParts": []}',
+    );
+    expect(parsed.structures, isEmpty);
+    expect(parsed.structureBlocks, isEmpty);
+    expect(parsed.preview.structureCount, 0);
+  });
+
+  test('T27: bloco com ambiente ausente vira nulo com aviso', () async {
+    final json = jsonEncode({
+      'version': 6,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'scene_id': 999,
+          'shape': 'box',
+          'pos_x': 0,
+          'pos_y': 0,
+          'pos_z': 0,
+          'rot_y': 0,
+          'size_w': 4,
+          'size_d': 4,
+          'size_h': 3,
+          'sort_order': 0,
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.structureBlocks.single['scene_id'], isNull);
+    expect(
+      parsed.preview.warnings.any((w) => w.contains('ambiente ausente')),
+      isTrue,
+    );
+    await ImportService().execute(parsed);
+
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(1))
+        .single;
+    expect(block.sceneId, isNull);
+  });
+
+  test('T28: forma desconhecida vira caixa com aviso', () async {
+    final json = jsonEncode({
+      'version': 6,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'shape': 'sphere',
+          'size_w': 4,
+          'size_d': 4,
+          'size_h': 3,
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.structureBlocks.single['shape'], 'box');
+    expect(
+      parsed.preview.warnings.any((w) => w.contains('forma desconhecida')),
+      isTrue,
+    );
+  });
+
+  test('T29: bloco com estrutura inexistente é rejeitado', () async {
+    final json = jsonEncode({
+      'version': 6,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': <Map<String, dynamic>>[],
+      'structureBlocks': [
+        {'id': 1, 'structure_id': 9, 'size_w': 4, 'size_d': 4, 'size_h': 3},
+      ],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('structure_id'),
+        ),
+      ),
+    );
+  });
+
+  test('T30: tipo de estrutura inválido é rejeitado', () async {
+    final json = jsonEncode({
+      'version': 6,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'castelo',
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+      ],
+      'structureBlocks': <Map<String, dynamic>>[],
+    });
+
+    await expectLater(
+      ImportService().parse(json),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('kind'),
+        ),
+      ),
+    );
   });
 }

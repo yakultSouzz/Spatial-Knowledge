@@ -8,6 +8,7 @@ import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/models/structure.dart';
 import 'package:ske/services/backup_service.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -244,6 +245,59 @@ void main() {
     expect(scenes.single.name, 'Original');
   });
 
+  test('zip v6 preserva estruturas e blocos no round-trip', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_struct_');
+    addTearDown(() => dir.delete(recursive: true));
+    final now = DateTime.utc(2026);
+    final sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: 5,
+        depth: 6,
+        height: 3,
+      ),
+    );
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Casa', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.addFloorBlock(structureId, sceneId);
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(backup['version'], 6);
+    expect((backup['structures'] as List).single['name'], 'Casa');
+    expect(
+      (backup['structureBlocks'] as List).single['structure_id'],
+      structureId,
+    );
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    await prepared.execute(mediaDirectory: dir);
+
+    expect(
+      (await DatabaseHelper.instance.getAllStructures()).single.name,
+      'Casa',
+    );
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    )).single;
+    expect(block.sceneId, sceneId);
+  });
+
   test('zip v5 preserva portal de face no round-trip', () async {
     final dir = await Directory.systemTemp.createTemp('ske_backup_portal_');
     addTearDown(() => dir.delete(recursive: true));
@@ -274,7 +328,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 5);
+    expect(backup['version'], 6);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
