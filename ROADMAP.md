@@ -23,6 +23,7 @@ Ordem por dependência técnica:
 - [ ] Biblioteca de recortes (qualquer imagem, tirando fundo ou escolhendo o que fica)
 - [x] Vestir molde com recorte retangular (sem warp — Fase 3) — S7.1
 - [ ] Empilhar recortes
+- [x] **Empilhar ambientes em estruturas (S8.1)**
 - [ ] Memórias ligadas a peças e recortes
 - [x] Remover o parallax por giroscópio
 
@@ -31,11 +32,11 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (schema v10; o v9 já cobre portais de face)
+- [ ] **Passo B — Mundos e pastas aninhadas** (schema v11; v10 já cobre estruturas e blocos)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
-## Lugar unificado (S1–S6 feitos, 11/12/2026)
+## Lugar unificado e estruturas (S1–S8.1)
 - [x] **S1 — Remover paralaxe/sensor do visualizador**
 - [x] **S2 — Schema v7 com guias de perspectiva persistidas**
 - [x] **S3 — Backup v3 com guias de perspectiva**
@@ -48,8 +49,9 @@ Ordem por dependência técnica:
 - [x] **S7.1 — Vestir peças do molde com imagens** (paredes, chão e teto; `image_path` em `scene_parts`; barra e textura refinadas no S7.2)
 - [x] **S7.2 — Faces do molde como portais para foto e ambiente** (schema v9 com `scene_parts.target_scene_id`; backup v5)
 - [x] **S7.2.1 — Orientação das imagens nas faces vestidas** (topo, base e esquerda corretos nas 6 faces; sem schema)
+- [x] **S8.1 — Estruturas e blocos de ambientes** (schema v10 com `structures`/`structure_blocks`; backup v6; hub só com ambientes/estruturas; `StructureScreen`)
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
-- [ ] **Passo B — Mundos e pastas** (schema v10)
+- [ ] **Passo B — Mundos e pastas** (schema v11)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas

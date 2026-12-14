@@ -152,9 +152,21 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Os testes de orientação com a projeção do `RoomScreen` falharam nas **seis faces apenas no eixo v** antes da correção; u, ordem esquerda/direita e ausência de rotação já estavam certos. A correção é um `flipV` único em `roomFaceUvMapping`, não uma troca de eixos por face.
 - Sem schema e sem backup novos. `FilterQuality.medium` está no `ImageShader` (não no `Paint`), que é o filtro usado por `drawVertices`; granulado em paredes muito próximas pode persistir por falta de mipmaps.
 
+
+## DECISÕES — S8.1: estruturas e blocos (14/12/2026)
+
+- **Estrutura** é uma composição vertical de ambientes, não um novo tipo de cena. Tabelas próprias `structures` e `structure_blocks` (schema v10).
+- O **bloco** guarda o ambiente (`scene_id` sem FK), posição em metros, rotação em graus, dimensões copiadas do ambiente e ordem de baixo para cima. `shape` fica reservado; só `'box'` é usado agora.
+- **Adicionar andar** copia largura/profundidade/altura da cena; sem medidas usa **4 × 4 × 3 m**. `pos_x = pos_z = 0`; `pos_y` é a soma das alturas existentes, então o bloco entra no topo.
+- A estrutura é uma lista vertical: a UI mostra de cima para baixo, mas a ordem persistida é de baixo para cima. Reordenar recalcula `pos_y` e `sort_order`.
+- **Excluir estrutura** apaga seus blocos e nunca ambientes. **Excluir ambiente** não reescreve blocos: eles ficam órfãos, aparecem como `[Ambiente não encontrado]` e só podem ser removidos.
+- O hub agora mostra só **Ambientes** e **Estruturas**. Cenas de foto ficam ocultas na lista, mas continuam no banco, no backup, nos portais e nas texturas. A folha “Novo lugar” não cria mais por foto.
+- Backup **v6** inclui `structures` e `structureBlocks`; importação aceita v1–v6 e rejeita v7+ com `Versão de backup incompatível`. v1–v5 sem as tabelas importam vazio. `kind` fora da allowlist é rejeitado; `shape` desconhecido vira `'box'` com aviso.
+- Passo B (mundos e pastas) passa a ser **schema v11**; depois vem o Passo C.
+
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2, S7.2.1.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2, S7.2.1, S8.1.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
@@ -165,5 +177,6 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S7.1 — vestir peças (12/12/2026):** paredes, chão e teto recebem qualquer imagem por `scene_parts.image_path`, com cache `ui.Image`, `cover`, subdivisão 12×12 e recorte no plano próximo. Sem schema novo. Remover imagem não apaga memória.
 - **S7.2 — portais do molde (13/12/2026):** faces viram portais para foto/ambiente com `scene_parts.target_scene_id`; schema **v9** e backup **v5**. O fluxo foto ↔ ambiente agora funciona nos dois sentidos.
 - **S7.2.1 — orientação das texturas (13/12/2026):** as seis faces usam o mesmo `flipV`; nenhum eixo horizontal precisou trocar. A convenção de topo/base/esquerda está testada com câmera de dentro. Sem schema/backup.
-- **S7.3 — slots volumétricos (próximo):** colunas e peças volumétricas como slots, com sombra e escala por profundidade. Depois vem o **Passo B — mundos e pastas** (schema **v10**; v8 = `hotspots.on_ground` do S4.2).
+- **S7.3 — slots volumétricos:** colunas e peças volumétricas como slots, com sombra e escala por profundidade.
+- **S8.1 — estruturas e blocos (14/12/2026):** schema **v10**, backup **v6**. Ambientes empilháveis em `StructureScreen`; a lista de cenas de foto sai do hub, mas os dados continuam. Excluir ambiente deixa bloco órfão; excluir estrutura nunca apaga ambientes. Próximo: **Passo B — mundos e pastas** (schema **v11**) e depois **Passo C**.
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

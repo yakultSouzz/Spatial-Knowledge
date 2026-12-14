@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 9 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 10 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -52,7 +52,24 @@ Schema atual: versão 9 (`database_helper.dart`, migrações em `onUpgrade`).
 - `target_scene_id` INTEGER (destino do portal da face; nulo = sem portal; **sem FK**)
 - `z_order` INTEGER DEFAULT 0
 
-Backup: versão 5. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`) e demais tabelas. A importação aceita v1–v5; v6+ é rejeitada. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Se um destino não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+6. `structures`
+- `id` INTEGER PK AUTOINCREMENT
+- `name` TEXT NOT NULL
+- `kind` TEXT DEFAULT `'building'` (`building`, `city`, `planet`, `other`)
+- `created_at`, `updated_at` TEXT NOT NULL
+
+7. `structure_blocks`
+- `id` INTEGER PK AUTOINCREMENT
+- `structure_id` INTEGER NOT NULL (**sem FK**; a exclusão é feita em transação)
+- `scene_id` INTEGER nulo (**sem FK**; ambiente empilhado; pode ficar órfão)
+- `shape` TEXT DEFAULT `'box'` (reservado para formas futuras)
+- `label` TEXT nulo (rótulo opcional do andar)
+- `pos_x`, `pos_y`, `pos_z` REAL DEFAULT 0 em metros
+- `rot_y` REAL DEFAULT 0 em graus
+- `size_w`, `size_d`, `size_h` REAL em metros
+- `sort_order` INTEGER (ordem de baixo para cima)
+
+Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` e demais tabelas. A importação aceita v1–v6; v7+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 ## Stack
 
@@ -66,14 +83,15 @@ Backup: versão 5. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 ## Telas e serviços principais
 
 - `lib/main.dart`: inicialização e entrada do app.
-- `lib/screens/scene_list_screen.dart`: hub de cenas, criar/abrir/excluir cena, mapa, exportar/importar backup JSON ou `.zip`, entrada para o protótipo de quarto.
+- `lib/screens/scene_list_screen.dart`: hub de lugares, agora com **Ambientes** e **Estruturas** (cenas de foto ficam ocultas na lista, mas seguem nos dados/backup/portais/texturas), criação/renomeação/exclusão, mapa, exportar/importar backup JSON ou `.zip`.
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/geometry/face_texture.dart`: matemática pura da texturização de faces (subdivisão N×N, recorte no plano próximo preservando UV e recorte `cover`).
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e tem o botão **Enquadrar lugares** (`map_fit_button`).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
-- `lib/database/database_helper.dart`: CRUD, seed, exportação JSON, `replaceAllData`.
+- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`.
+- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos, seed, exportação JSON v6, `replaceAllData`.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
@@ -141,20 +159,31 @@ Backup: versão 5. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 - **S5.1 — horizonte do chão:** quando as guias mudam (fim do arraste ou troca de modo) e `floor_y != null`, o `SceneViewer` deriva o novo horizonte dos VPs e grava `floor_y` junto das guias numa única chamada `updateSceneGuides`; o desenho é atualizado no mesmo `setState`. Com `floor_y == null`, continua nulo.
 - **S5.1 — mensagens e diálogo:** todos os avisos do `SceneViewer` usam `showIsekaiMessage` (`[ ... ]`); o controle “Pousado no chão” fica em linha com o switch e a explicação ocupa a largura total abaixo, tanto na criação quanto no long-press.
 
-## Proposta, ainda não implementada
+## Proposta histórica do v6 (já superada)
 
 - **Ambiente = Scene com `type='environment'`**. Sem tabela `ambientes`. Justificativa: hub já lista scenes, portais (`targetSceneId`) já funcionam entre scenes, backup já cobre scenes.
 - **Peças ficam em tabela nova `scene_parts`** (1:N com scenes).
-- Hierarquia de "Mundos": **fora do v6**. Ciclo 03, se necessário, adiciona `world_id` em `scenes`.
+- Hierarquia de "Mundos": ficou fora do v6; o Passo B planeja `world_id` em `scenes` no schema **v11**.
 - **Sem warping no v6.** Recorte sobre molde será retangular (`Image` com `fit`). Warping continua Fase 3.
 - Tabelas de recortes e vínculos empilhados: **fora do v6**. Recortes entram depois, com tabela própria.
 
-## Ambientes no hub (implementado no ciclo 02)
+## Ambientes e estruturas no hub (S8.1)
 
-- O hub (`SceneListScreen`) lista cenas de imagem e ambientes juntos. Ambientes usam `Scene.type == 'environment'`, ícone `Icons.meeting_room` e mostram as medidas (com fallback 3 × 3 × 2,7 m quando nulos) no lugar da miniatura.
-- Tocar num ambiente abre `RoomScreen(sceneId: id)`; cenas de imagem continuam abrindo o `SceneViewer`.
-- Exclusão de ambiente passa por `deleteScene`: numa única transação remove associações, memórias ligadas às `scene_parts` do ambiente, as próprias `scene_parts`, hotspots e a cena. Assim não sobram `scene_parts` nem memórias de peças órfãs.
-- O mapa do universo não lista ambientes (escolha conservadora); portais de cenas de imagem não oferecem ambientes como destino.
+- O hub (`SceneListScreen`) mostra só **Ambientes** (`Scene.type == 'environment'`) e **Estruturas**. Cenas de foto (`type == 'image'`) ficam ocultas na lista, mas continuam no banco, no backup, nos portais e nas texturas; o mapa do universo continua listando fotos.
+- A folha **Novo lugar** oferece só **Novo ambiente** e **Nova estrutura**. A criação por foto saiu da UI nesta fase.
+- Ambiente usa ícone `Icons.meeting_room` e mostra as medidas (fallback 3 × 3 × 2,7 m quando nulos) no lugar da miniatura; tocar abre `RoomScreen(sceneId: id)`. Toque longo abre `environment_actions_dialog` com renomear/excluir.
+- Estrutura mostra `kind` e a contagem de andares em `structure_tile_<id>`; tocar abre `StructureScreen(structureId: id)`. Ações de renomear/excluir ficam no toque longo.
+- Exclusão de ambiente passa por `deleteScene`: numa única transação remove associações, memórias ligadas às `scene_parts` do ambiente, as próprias `scene_parts`, hotspots e a cena. **Não** reescreve `structure_blocks`; se o ambiente for usado, o diálogo avisa que ele aparece em N estrutura(s) e os blocos ficarão órfãos.
+- Exclusão de estrutura apaga seus `structure_blocks` em transação e **nunca** apaga ambientes.
+- `structure_blocks.scene_id` sem FK: excluir o ambiente deixa o bloco órfão, exibido como `[Ambiente não encontrado]`; só é possível remover o bloco.
+
+## Estruturas e blocos (S8.1)
+
+- `StructureBlock` é um ambiente empilhado em metros: `pos_x`/`pos_z` centrais, `pos_y` acumulado pela soma das alturas, `rot_y` em graus, `size_w/size_d/size_h` do ambiente e `sort_order` de baixo para cima.
+- `addFloorBlock(structureId, sceneId)` copia `scenes.width/depth/height`; sem medidas usa **4 × 4 × 3 m**. O novo bloco entra no topo (`pos_y` = soma das alturas existentes) e recebe o próximo `sort_order`.
+- `reorderStructureBlocks` valida a lista completa e recalcula `sort_order` e `pos_y` de baixo para cima.
+- `shape` está reservado para formas futuras; a UI atual usa só `'box'`.
+- `StructureScreen` desenha uma lista vertical de cima para baixo (inverte a ordem do banco), mostra quantidade de andares e altura total, permite adicionar ambiente, mover para cima/baixo, renomear o rótulo (`label`) e remover. Tocar num bloco com ambiente abre `RoomScreen(sceneId:)`; órfão só permite remover. Sem 3D, câmera orbital ou renderização volumétrica nesta fase.
 
 ## Tema e widgets reutilizáveis (passo A)
 
