@@ -87,11 +87,14 @@ Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/geometry/face_texture.dart`: matemática pura da texturização de faces (subdivisão N×N, recorte no plano próximo preservando UV e recorte `cover`).
+- `lib/geometry/orbit_camera.dart`: câmera orbital pura (yaw/pitch/distância/alvo, projeção, fit e teste de face voltada).
+- `lib/geometry/outer_faces.dart`: faces externas das caixas, rotação Y, UV, ordenação por profundidade e hit-test.
+- `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e tem o botão **Enquadrar lugares** (`map_fit_button`).
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
-- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`.
-- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos, seed, exportação JSON v6, `replaceAllData`.
+- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital.
+- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos, seed, exportação JSON v6, `replaceAllData` e `getAllSceneParts()` para carregar texturas da vista externa em uma consulta.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
@@ -183,7 +186,18 @@ Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 - `addFloorBlock(structureId, sceneId)` copia `scenes.width/depth/height`; sem medidas usa **4 × 4 × 3 m**. O novo bloco entra no topo (`pos_y` = soma das alturas existentes) e recebe o próximo `sort_order`.
 - `reorderStructureBlocks` valida a lista completa e recalcula `sort_order` e `pos_y` de baixo para cima.
 - `shape` está reservado para formas futuras; a UI atual usa só `'box'`.
-- `StructureScreen` desenha uma lista vertical de cima para baixo (inverte a ordem do banco), mostra quantidade de andares e altura total, permite adicionar ambiente, mover para cima/baixo, renomear o rótulo (`label`) e remover. Tocar num bloco com ambiente abre `RoomScreen(sceneId:)`; órfão só permite remover. Sem 3D, câmera orbital ou renderização volumétrica nesta fase.
+- `StructureScreen` desenha uma lista vertical de cima para baixo (inverte a ordem do banco), mostra quantidade de andares e altura total, permite adicionar ambiente, mover para cima/baixo, renomear o rótulo (`label`) e remover. Tocar num bloco com ambiente abre `RoomScreen(sceneId:)`; órfão só permite remover. Em S8.1 a lista era a única vista; S8.2 acrescenta a vista externa sem remover a lista.
+
+## Ver a Estrutura por fora (S8.2)
+
+- `StructureViewMode { list, outside }` é escolhido na abertura: Fora quando há pelo menos um bloco com ambiente existente, senão Lista; o botão `structure_view_toggle` alterna e `structure_reset_camera` redefine o enquadramento.
+- `OrbitCamera` guarda `yaw`, `pitch`, `distance` e `target`. `yaw = 0°` olha de `-Z`, `yaw = 90°` de `+X`; `pitch` fica entre `-10°` e `80°`; `distance` respeita os limites derivados de `OrbitBounds`. O alvo cai no centro do viewport e o eixo y da tela aponta para baixo.
+- `Structure3DView` usa um único `GestureDetector.onScaleUpdate` para pan e pinch; toque registra o ponto e `onTap` faz hit-test, sem abrir a folha durante arraste. A câmera fica no `StructureScreen`, então voltar de `RoomScreen` preserva o enquadramento.
+- `boxOuterFaces` gera quatro paredes e o teto de cada caixa; o piso existe para cortes futuros, mas não é pintado. `OuterFace.corners` vai sempre de `[TL, TR, BR, BL]` visto de fora, com inversão horizontal em relação ao molde interno; paredes direita/esquerda usam origens/du opostos e o teto usa `FaceUvMapping(flipV: true)` para manter o topo da imagem voltado à frente.
+- O painter ordena faces por profundidade, descarta as de costas, desenha grid e sombra de contato, aplica `ImageShader`/`drawVertices` com subdivisão `6×6`, `FilterQuality.medium` e o mesmo recorte do plano próximo de `face_texture.dart`. Falha de leitura da imagem cai na cor do molde.
+- `getAllSceneParts()` evita N consultas: `StructureScreen` carrega estrutura, blocos, cenas e peças com `Future.wait`.
+- Tocar numa face abre `structure_block_sheet`: bloco com ambiente oferece `structure_enter_button` (`RoomScreen(sceneId:)`) e remoção; bloco órfão mostra `[Ambiente não encontrado]` e só permite remover. `structure_empty_hint` aparece na vista Fora sem andares.
+- `RoomScreen` não foi refatorado; S8.2 não cria schema nem muda backup.
 
 ## Tema e widgets reutilizáveis (passo A)
 

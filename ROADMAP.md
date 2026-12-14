@@ -36,7 +36,7 @@ Ordem por dependência técnica:
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
-## Lugar unificado e estruturas (S1–S8.1)
+## Lugar unificado e estruturas (S1–S8.2)
 - [x] **S1 — Remover paralaxe/sensor do visualizador**
 - [x] **S2 — Schema v7 com guias de perspectiva persistidas**
 - [x] **S3 — Backup v3 com guias de perspectiva**
@@ -50,7 +50,11 @@ Ordem por dependência técnica:
 - [x] **S7.2 — Faces do molde como portais para foto e ambiente** (schema v9 com `scene_parts.target_scene_id`; backup v5)
 - [x] **S7.2.1 — Orientação das imagens nas faces vestidas** (topo, base e esquerda corretos nas 6 faces; sem schema)
 - [x] **S8.1 — Estruturas e blocos de ambientes** (schema v10 com `structures`/`structure_blocks`; backup v6; hub só com ambientes/estruturas; `StructureScreen`)
+- [x] **S8.2 — Ver a Estrutura por fora (câmera orbital)** (sem schema; caixas vestidas com `scene_parts`, pan/zoom, hit-test e folha do bloco)
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
+- [ ] **S8.3 — Cilindro, cone, esfera e plano com vestir**
+- [ ] **S8.4 — Iteração seguinte de formas/edição (escopo a definir)**
+- [ ] **S8.5 — Iteração seguinte (escopo a definir)**
 - [ ] **Passo B — Mundos e pastas** (schema v11)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 

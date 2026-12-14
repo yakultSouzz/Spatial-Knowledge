@@ -4,6 +4,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/structure.dart';
@@ -1162,5 +1163,206 @@ void main() {
       );
       expect(blocks.single.sceneId, sceneId);
     });
+  });
+  _outsideTests();
+}
+
+OrbitCamera _painterCamera(WidgetTester tester) {
+  final CustomPaint paint = tester.widget(
+    find
+        .descendant(
+          of: find.byKey(const Key('structure_3d_view')),
+          matching: find.byType(CustomPaint),
+        )
+        .first,
+  );
+  return (paint.painter! as dynamic).camera as OrbitCamera;
+}
+
+Future<(int, int, int)> _outsideFixture() async {
+  final now = DateTime.now();
+  final sceneId = await DatabaseHelper.instance.insertScene(
+    Scene(
+      name: 'Sala externa',
+      imagePath: '',
+      createdAt: now,
+      type: 'environment',
+      width: 5,
+      depth: 6,
+      height: 2.8,
+    ),
+  );
+  final structureId = await DatabaseHelper.instance.insertStructure(
+    Structure(name: 'Casa', createdAt: now, updatedAt: now),
+  );
+  final blockId = await DatabaseHelper.instance.addFloorBlock(
+    structureId,
+    sceneId,
+  );
+  return (sceneId, structureId, blockId);
+}
+
+void _outsideTests() {
+  testWidgets('estrutura com blocos abre em Fora e alterna as visões', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final fixture = await _outsideFixture();
+      structureId = fixture.$2;
+      blockId = fixture.$3;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('structure_view_toggle')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(Key('structure_block_tile_$blockId')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('structure_view_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
+  });
+
+  testWidgets('arrastar gira a câmera e reenquadrar ajusta a distância', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _outsideFixture()).$2;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    final before = _painterCamera(tester);
+    await tester.drag(
+      find.byKey(const Key('structure_3d_view')),
+      const Offset(80, -40),
+    );
+    await tester.pump();
+    final dragged = _painterCamera(tester);
+    expect(dragged.yaw, greaterThan(before.yaw));
+    expect(dragged.pitch, greaterThan(before.pitch));
+
+    await tester.tap(find.byKey(const Key('structure_reset_camera')));
+    await tester.pumpAndSettle();
+    final reset = _painterCamera(tester);
+    expect(reset.distance, isNot(closeTo(dragged.distance, 1e-6)));
+    expect(reset.distance, greaterThanOrEqualTo(reset.minDistance));
+    expect(reset.distance, lessThanOrEqualTo(reset.maxDistance));
+  });
+
+  testWidgets('tocar num bloco abre a folha e Entrar abre o ambiente', (
+    WidgetTester tester,
+  ) async {
+    late int sceneId;
+    late int structureId;
+    await tester.runAsync(() async {
+      final fixture = await _outsideFixture();
+      sceneId = fixture.$1;
+      structureId = fixture.$2;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    final before = _painterCamera(tester);
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('structure_enter_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('structure_enter_button')));
+    await _settleDb(tester, ms: 500);
+    expect(find.byType(RoomScreen), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _settleDb(tester);
+    expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
+    final after = _painterCamera(tester);
+    expect(after.yaw, closeTo(before.yaw, 1e-6));
+    expect(after.pitch, closeTo(before.pitch, 1e-6));
+    expect(sceneId, isNotNull);
+  });
+
+  testWidgets('bloco órfão na vista Fora só permite remover', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final fixture = await _outsideFixture();
+      structureId = fixture.$2;
+      blockId = fixture.$3;
+      await DatabaseHelper.instance.deleteScene(fixture.$1);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_view_toggle')));
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('structure_enter_button')), findsNothing);
+
+    await tester.tap(find.byKey(Key('structure_remove_block_$blockId')));
+    await _settleDb(tester, ms: 500);
+    expect(find.byKey(const Key('structure_block_sheet')), findsNothing);
+    await tester.runAsync(() async {
+      expect(
+        await DatabaseHelper.instance.getBlocksForStructure(structureId),
+        isEmpty,
+      );
+    });
+  });
+
+  testWidgets('estrutura vazia mostra dica na vista Fora', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Vazia', createdAt: now, updatedAt: now),
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_view_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_empty_hint')), findsOneWidget);
+    expect(find.text('[ Sem andares para mostrar ]'), findsOneWidget);
   });
 }

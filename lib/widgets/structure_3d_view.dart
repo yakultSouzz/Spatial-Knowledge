@@ -37,7 +37,7 @@ FaceUvMapping _outerUvMapping(String partType) =>
         ? const FaceUvMapping(flipV: true)
         : const FaceUvMapping();
 
-double _focalFor(Size size) =>
+double structureFocalFor(Size size) =>
     math.max(0.88, (size.width / size.height) / math.tan(35 * math.pi / 180)) *
     size.height /
     2;
@@ -52,6 +52,7 @@ class Structure3DView extends StatefulWidget {
     required this.selectedBlockId,
     required this.onCameraChanged,
     required this.onSelectBlock,
+    required this.onViewportChanged,
   });
 
   final List<StructureBlock> blocks;
@@ -61,6 +62,7 @@ class Structure3DView extends StatefulWidget {
   final int? selectedBlockId;
   final ValueChanged<OrbitCamera> onCameraChanged;
   final ValueChanged<StructureBlock?> onSelectBlock;
+  final ValueChanged<Size> onViewportChanged;
 
   @override
   State<Structure3DView> createState() => _Structure3DViewState();
@@ -69,6 +71,9 @@ class Structure3DView extends StatefulWidget {
 class _Structure3DViewState extends State<Structure3DView> {
   Map<String, ui.Image> _images = const {};
   double? _scaleStartDistance;
+  Size? _reportedSize;
+  Offset? _tapPoint;
+  Offset? _lastFocalPoint;
 
   @override
   void initState() {
@@ -132,7 +137,7 @@ class _Structure3DViewState extends State<Structure3DView> {
 
   List<OuterFace> _faces(Size size) {
     Offset? project(Vec3 p) =>
-        widget.camera.project(p, size, _focalFor(size));
+        widget.camera.project(p, size, structureFocalFor(size));
     return sortFacesByDepth(
       widget.blocks
           .expand(boxOuterFaces)
@@ -154,7 +159,7 @@ class _Structure3DViewState extends State<Structure3DView> {
 
   void _handleTap(Offset point, Size size) {
     Offset? project(Vec3 p) =>
-        widget.camera.project(p, size, _focalFor(size));
+        widget.camera.project(p, size, structureFocalFor(size));
     final faces = _faces(size);
     for (final face in faces.reversed) {
       if (faceContainsScreenPoint(face, point, project)) {
@@ -170,24 +175,39 @@ class _Structure3DViewState extends State<Structure3DView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
+        if (size != _reportedSize) {
+          _reportedSize = size;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onViewportChanged(size);
+          });
+        }
         return GestureDetector(
           key: const Key('structure_3d_view'),
           behavior: HitTestBehavior.opaque,
-          onTapDown: (details) => _handleTap(details.localPosition, size),
-          onPanUpdate: (details) {
+          onTapDown: (details) => _tapPoint = details.localPosition,
+          onTap: () {
+            final point = _tapPoint;
+            _tapPoint = null;
+            if (point != null) _handleTap(point, size);
+          },
+          onScaleStart: (details) {
+            _scaleStartDistance = widget.camera.distance;
+            _lastFocalPoint = details.focalPoint;
+          },
+          onScaleUpdate: (details) {
             final camera = widget.camera;
+            final previous = _lastFocalPoint ?? details.focalPoint;
+            final delta = details.focalPoint - previous;
+            _lastFocalPoint = details.focalPoint;
+            final start = _scaleStartDistance ?? camera.distance;
+            final scale = details.scale <= 0 ? 1.0 : details.scale;
             _change(
               camera.copyWith(
-                yaw: camera.yaw + details.delta.dx * 0.35,
-                pitch: camera.pitch - details.delta.dy * 0.25,
+                yaw: camera.yaw + delta.dx * 0.35,
+                pitch: camera.pitch - delta.dy * 0.25,
+                distance: start / scale,
               ),
             );
-          },
-          onScaleStart: (_) => _scaleStartDistance = widget.camera.distance,
-          onScaleUpdate: (details) {
-            final start = _scaleStartDistance ?? widget.camera.distance;
-            if (details.scale <= 0) return;
-            _change(widget.camera.copyWith(distance: start / details.scale));
           },
           child: CustomPaint(
             painter: _StructurePainter(
@@ -195,11 +215,23 @@ class _Structure3DViewState extends State<Structure3DView> {
               scenes: widget.scenes,
               parts: widget.parts,
               camera: widget.camera,
-              focal: _focalFor(size),
+              focal: structureFocalFor(size),
               images: _images,
               selectedBlockId: widget.selectedBlockId,
             ),
-            child: const SizedBox.expand(),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: SizedBox.expand()),
+                if (widget.blocks.isEmpty)
+                  const Center(
+                    child: Text(
+                      '[ Sem andares para mostrar ]',
+                      key: Key('structure_empty_hint'),
+                      style: TextStyle(color: IsekaiColors.textMuted),
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -231,10 +263,7 @@ class _StructurePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || blocks.isEmpty) {
-      _emptyHint(canvas, size);
-      return;
-    }
+    if (size.isEmpty) return;
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = IsekaiColors.background,
@@ -255,29 +284,6 @@ class _StructurePainter extends CustomPainter {
       _face(canvas, size, face);
     }
     _labels(canvas, size, faces);
-  }
-
-  void _emptyHint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = IsekaiColors.background,
-    );
-    final painter = TextPainter(
-      text: const TextSpan(
-        text: '[ Sem andares para mostrar ]',
-        style: TextStyle(
-          fontFamily: isekaiSerif,
-          fontSize: 15,
-          color: IsekaiColors.textMuted,
-        ),
-      ),
-      textAlign: TextAlign.center,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: size.width);
-    painter.paint(
-      canvas,
-      Offset((size.width - painter.width) / 2, size.height / 2),
-    );
   }
 
   void _ground(Canvas canvas, Size size) {

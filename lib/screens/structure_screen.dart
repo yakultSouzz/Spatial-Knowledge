@@ -29,6 +29,7 @@ class _StructureScreenState extends State<StructureScreen> {
   StructureViewMode? _viewMode;
   OrbitCamera? _camera;
   int? _selectedBlockId;
+  Size _viewportSize = const Size(800, 600);
 
   @override
   void initState() {
@@ -101,7 +102,90 @@ class _StructureScreenState extends State<StructureScreen> {
   void _resetCamera() {
     final camera = _camera;
     if (camera == null) return;
-    setState(() => _camera = camera.fitTo(camera.bounds));
+    setState(
+      () => _camera = camera.fitTo(
+        camera.bounds,
+        viewport: _viewportSize,
+        focal: structureFocalFor(_viewportSize),
+      ),
+    );
+  }
+
+  Future<void> _openBlockSheet(
+    StructureBlock block,
+    _StructureData data,
+  ) async {
+    final scene = block.sceneId == null ? null : data.scenes[block.sceneId];
+    final orphan = block.sceneId != null && scene == null;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          key: const Key('structure_block_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                orphan
+                    ? '[Ambiente não encontrado]'
+                    : block.label ?? scene?.name ?? 'Andar',
+                style: const TextStyle(
+                  fontFamily: isekaiSerif,
+                  fontSize: 18,
+                  color: IsekaiColors.goldSoft,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Andar ${block.sortOrder + 1} • '
+                '${_formatMeasure(block.sizeW)} × '
+                '${_formatMeasure(block.sizeD)} × '
+                '${_formatMeasure(block.sizeH)} m • '
+                'y ${_formatMeasure(block.posY)} m',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: IsekaiColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 18),
+              if (!orphan && scene?.id != null)
+                FilledButton.icon(
+                  key: const Key('structure_enter_button'),
+                  onPressed: () => Navigator.of(sheetContext).pop('enter'),
+                  icon: const Icon(Icons.meeting_room),
+                  label: const Text('Entrar'),
+                ),
+              if (!orphan && scene?.id != null) const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: Key('structure_remove_block_${block.id}'),
+                onPressed: () => Navigator.of(sheetContext).pop('remove'),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remover andar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'enter' && scene != null && scene.id != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => RoomScreen(sceneId: scene.id),
+        ),
+      );
+      if (mounted) _reload();
+      return;
+    }
+    if (action == 'remove' && block.id != null) {
+      await DatabaseHelper.instance.deleteStructureBlock(block.id!);
+      if (!mounted) return;
+      _selectedBlockId = null;
+      _reload();
+      showIsekaiMessage(context, 'Andar removido');
+    }
   }
 
   Future<void> _addFloor(_StructureData data) async {
@@ -314,6 +398,12 @@ class _StructureScreenState extends State<StructureScreen> {
                   },
                   onSelectBlock: (block) {
                     setState(() => _selectedBlockId = block?.id);
+                    if (block != null) _openBlockSheet(block, data);
+                  },
+                  onViewportChanged: (size) {
+                    if (_viewportSize != size) {
+                      setState(() => _viewportSize = size);
+                    }
                   },
                 )
               : ListView(
