@@ -675,6 +675,19 @@ class DatabaseHelper {
     });
   }
 
+  Future<List<Structure>> getStructuresUsingScene(int sceneId) async {
+    final db = await database;
+    final rows = await db.query(
+      'structures',
+      where:
+          'id IN (SELECT structure_id FROM structure_blocks '
+          'WHERE scene_id = ?)',
+      whereArgs: [sceneId],
+      orderBy: 'id ASC',
+    );
+    return rows.map((row) => Structure.fromMap(row)).toList();
+  }
+
   Future<List<StructureBlock>> getBlocksForStructure(int structureId) async {
     final db = await database;
     final rows = await db.query(
@@ -682,6 +695,15 @@ class DatabaseHelper {
       where: 'structure_id = ?',
       whereArgs: [structureId],
       orderBy: 'sort_order ASC, id ASC',
+    );
+    return rows.map((row) => StructureBlock.fromMap(row)).toList();
+  }
+
+  Future<List<StructureBlock>> getAllStructureBlocks() async {
+    final db = await database;
+    final rows = await db.query(
+      'structure_blocks',
+      orderBy: 'structure_id ASC, sort_order ASC, id ASC',
     );
     return rows.map((row) => StructureBlock.fromMap(row)).toList();
   }

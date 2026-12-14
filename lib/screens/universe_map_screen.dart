@@ -40,12 +40,17 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
 
   Future<_UniverseMapData> _loadMapData() async {
     final db = DatabaseHelper.instance;
-    final allScenes = await db.getAllScenes();
-    final scenes = allScenes
+    final results = await Future.wait<Object>([
+      db.getAllScenes(),
+      db.getAllPortals(),
+    ]);
+    final scenes = (results[0] as List<Scene>)
         .where((scene) => scene.type != 'environment')
         .toList();
-    final portals = await db.getAllPortals();
-    return _UniverseMapData(scenes: scenes, portals: portals);
+    return _UniverseMapData(
+      scenes: scenes,
+      portals: results[1] as List<Hotspot>,
+    );
   }
 
   void _reload() {

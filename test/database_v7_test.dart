@@ -10,12 +10,12 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('banco novo já nasce em v9 com colunas de guias e on_ground', () async {
+  test('banco novo já nasce em v10 com colunas de guias e on_ground', () async {
     await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 9);
+    expect(version.first.values.first, 10);
 
     final columns = await db.rawQuery('PRAGMA table_info(scenes)');
     final names = columns.map((row) => row['name']).toSet();

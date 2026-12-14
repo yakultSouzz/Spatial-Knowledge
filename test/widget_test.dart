@@ -6,12 +6,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/structure.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<void> _settleDb(WidgetTester tester, {int ms = 300}) async {
+  for (var round = 0; round < 5; round++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration(milliseconds: ms));
+    });
+    await tester.pump();
+  }
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _clearStructuresAndEnvironments() async {
+  for (final structure in await DatabaseHelper.instance.getAllStructures()) {
+    await DatabaseHelper.instance.deleteStructure(structure.id!);
+  }
+  for (final scene in await DatabaseHelper.instance.getAllScenes()) {
+    if (scene.type == 'environment') {
+      await DatabaseHelper.instance.deleteScene(scene.id!);
+    }
+  }
+}
 
 Finder memoryContentContaining(String text) {
   return find.byWidgetPredicate(
@@ -31,7 +54,11 @@ void main() {
     salarScene = scenes.first;
   });
 
-  testWidgets('navigates from scene list to viewer and back', (
+  setUp(() async {
+    await _clearStructuresAndEnvironments();
+  });
+
+  testWidgets('hub oculta cenas de foto mas preserva os dados', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -46,29 +73,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('Universo Mental'), findsOneWidget);
-    expect(find.byKey(const Key('scene_tile_1')), findsOneWidget);
+    expect(find.byKey(const Key('scene_tile_1')), findsNothing);
+    expect(find.text('Salar de Uyuni'), findsNothing);
+    expect(find.byKey(const Key('empty_create_place_button')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('scene_tile_1')));
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final scenes = await DatabaseHelper.instance.getAllScenes();
+      expect(scenes.any((scene) => scene.name == 'Salar de Uyuni'), isTrue);
     });
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
-
-    expect(find.byType(SceneViewer), findsOneWidget);
-    expect(find.text('Salar de Uyuni'), findsWidgets);
-
-    await tester.pageBack();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump();
-
-    expect(find.byType(SceneListScreen), findsOneWidget);
-    expect(find.byKey(const Key('scene_tile_1')), findsOneWidget);
   });
 
   testWidgets('SceneViewer edits and persists rich text memory', (
@@ -375,16 +387,20 @@ void main() {
     });
   });
 
-  testWidgets('SceneListScreen deletes scene on long press', (
+  testWidgets('hub exclui ambiente pelo toque longo', (
     WidgetTester tester,
   ) async {
     late int sceneId;
     await tester.runAsync(() async {
       sceneId = await DatabaseHelper.instance.insertScene(
         Scene(
-          name: 'Cena para excluir na UI',
-          imagePath: 'assets/salar.jpg',
+          name: 'Ambiente para excluir na UI',
+          imagePath: '',
           createdAt: DateTime.now(),
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 2.8,
         ),
       );
     });
@@ -404,21 +420,21 @@ void main() {
 
     await tester.longPress(find.byKey(Key('scene_tile_$sceneId')));
     await tester.pump();
+    expect(find.byKey(const Key('environment_actions_dialog')), findsOneWidget);
 
-    expect(find.byKey(const Key('delete_scene_dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete_environment_button')));
+    await _settleDb(tester);
+
+    expect(find.byKey(const Key('delete_environment_dialog')), findsOneWidget);
     expect(
-      find.text(
-        "Deseja excluir o lugar 'Cena para excluir na UI'? Todos os pontos de interesse e portais deste lugar serão removidos.",
-      ),
+      find.textContaining("Deseja excluir o ambiente 'Ambiente para excluir"),
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const Key('confirm_delete_scene_button')));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(
+      find.byKey(const Key('confirm_delete_environment_button')),
+    );
+    await _settleDb(tester, ms: 500);
 
     expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
     expect(find.text('[Lugar excluído]'), findsOneWidget);
@@ -512,6 +528,8 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.byKey(const Key('open_universe_map_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
@@ -523,19 +541,9 @@ void main() {
     expect(find.text('Cidade Flutuante'), findsOneWidget);
   });
 
-  testWidgets('SceneListScreen shows empty state and creates first scene', (
+  testWidgets('hub mostra estado vazio e cria o primeiro ambiente', (
     WidgetTester tester,
   ) async {
-    await tester.runAsync(() async {
-      final scenes = await DatabaseHelper.instance.getAllScenes();
-      for (final scene in scenes) {
-        final id = scene.id;
-        if (id != null) {
-          await DatabaseHelper.instance.deleteScene(id);
-        }
-      }
-    });
-
     await tester.pumpWidget(const MaterialApp(home: SceneListScreen()));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -555,55 +563,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Novo lugar'), findsOneWidget);
-    expect(find.byKey(const Key('new_photo_place_option')), findsOneWidget);
+    expect(find.byKey(const Key('new_photo_place_option')), findsNothing);
+    expect(find.byKey(const Key('new_structure_button')), findsOneWidget);
     expect(find.byKey(const Key('add_environment_button')), findsOneWidget);
     expect(find.text('Ambiente construído'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('new_photo_place_option')));
+    await tester.tap(find.byKey(const Key('add_environment_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byKey(const Key('new_scene_image_field')), findsNothing);
-    expect(
-      find.byKey(const Key('pick_new_scene_image_button')),
-      findsOneWidget,
-    );
-    expect(find.text('Escolher Imagem da Galeria'), findsOneWidget);
-
+    expect(find.byKey(const Key('create_environment_dialog')), findsOneWidget);
     await tester.enterText(
-      find.byKey(const Key('new_scene_name_field')),
-      'Primeira Cena',
+      find.byKey(const Key('new_environment_name_field')),
+      'Primeiro Ambiente',
     );
-    await tester.tap(find.byKey(const Key('save_scene_button')));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-    });
+    await tester.tap(find.byKey(const Key('save_environment_button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 400));
+    await _settleDb(tester, ms: 600);
+    await _settleDb(tester, ms: 400);
 
-    expect(find.text('Primeira Cena'), findsWidgets);
+    expect(find.text('Primeiro Ambiente'), findsWidgets);
     await tester.runAsync(() async {
-      final createdScenes = await DatabaseHelper.instance.getAllScenes();
-      expect(createdScenes.single.imagePath, 'assets/salar.jpg');
-    });
-
-    await tester.runAsync(() async {
-      final scenes = await DatabaseHelper.instance.getAllScenes();
-      for (final scene in scenes) {
-        final id = scene.id;
-        if (id != null) {
-          await DatabaseHelper.instance.deleteScene(id);
-        }
-      }
-      final id = await DatabaseHelper.instance.insertScene(
-        Scene(
-          name: 'Salar de Uyuni',
-          imagePath: 'assets/salar.jpg',
-          createdAt: DateTime.now(),
-        ),
-      );
-      salarScene = (await DatabaseHelper.instance.getSceneById(id))!;
+      final environments = (await DatabaseHelper.instance.getAllScenes())
+          .where((scene) => scene.type == 'environment')
+          .toList();
+      expect(environments.single.name, 'Primeiro Ambiente');
     });
   });
 
@@ -816,10 +800,9 @@ void main() {
     });
   });
 
-  testWidgets('hub lista foto e ambiente com o mesmo cartão', (tester) async {
-    late int environmentId;
+  testWidgets('hub lista ambiente e oculta cena de foto', (tester) async {
     await tester.runAsync(() async {
-      environmentId = await DatabaseHelper.instance.insertScene(
+      await DatabaseHelper.instance.insertScene(
         Scene(
           name: 'Torre do Grimório',
           imagePath: '',
@@ -843,21 +826,16 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.byType(IsekaiPlaceCard), findsAtLeastNWidgets(2));
-    expect(find.text('Salar de Uyuni'), findsOneWidget);
+    expect(find.byType(IsekaiPlaceCard), findsOneWidget);
+    expect(find.text('Salar de Uyuni'), findsNothing);
     expect(find.text('Torre do Grimório'), findsOneWidget);
-
-    await tester.runAsync(() async {
-      await DatabaseHelper.instance.deleteScene(environmentId);
-    });
   });
 
-  testWidgets('ambiente mostra medidas e foto não mostra caminho', (
+  testWidgets('ambiente mostra medidas e cena de foto fica oculta', (
     tester,
   ) async {
-    late int environmentId;
     await tester.runAsync(() async {
-      environmentId = await DatabaseHelper.instance.insertScene(
+      await DatabaseHelper.instance.insertScene(
         Scene(
           name: 'Estúdio',
           imagePath: '',
@@ -882,15 +860,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('4 × 5 × 2,8 m'), findsOneWidget);
-    expect(find.text('Cena com foto'), findsWidgets);
+    expect(find.text('Cena com foto'), findsNothing);
+    expect(find.text('Salar de Uyuni'), findsNothing);
     expect(find.text('assets/salar.jpg'), findsNothing);
-
-    await tester.runAsync(() async {
-      await DatabaseHelper.instance.deleteScene(environmentId);
-    });
   });
 
-  testWidgets('FAB abre a folha Novo lugar com as duas opções', (tester) async {
+  testWidgets('FAB abre a folha Novo lugar com ambiente e estrutura', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(
         localizationsDelegates: [FlutterQuillLocalizations.delegate],
@@ -908,8 +885,282 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Novo lugar'), findsOneWidget);
-    expect(find.byKey(const Key('new_photo_place_option')), findsOneWidget);
+    expect(find.byKey(const Key('new_photo_place_option')), findsNothing);
     expect(find.byKey(const Key('add_environment_button')), findsOneWidget);
+    expect(find.byKey(const Key('new_structure_button')), findsOneWidget);
     expect(find.text('Ambiente construído'), findsOneWidget);
+    expect(find.text('Nova estrutura'), findsOneWidget);
+  });
+
+  testWidgets('hub cria estrutura e mostra a contagem de andares', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('add_scene_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('new_structure_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('create_structure_dialog')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('new_structure_name_field')),
+      'Cidade Alta',
+    );
+    await tester.tap(find.byKey(const Key('structure_kind_city')));
+    await tester.tap(find.byKey(const Key('save_structure_button')));
+    await tester.pump();
+    await _settleDb(tester, ms: 600);
+    await _settleDb(tester, ms: 400);
+
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId =
+          (await DatabaseHelper.instance.getAllStructures()).single.id!;
+    });
+    expect(find.byKey(Key('structure_tile_$structureId')), findsOneWidget);
+    expect(find.text('Cidade • 0 andares'), findsOneWidget);
+  });
+
+  testWidgets('estrutura empilha, reordena, renomeia e remove andares', (
+    tester,
+  ) async {
+    late int salaId;
+    late int quartoId;
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      salaId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 5,
+          depth: 6,
+          height: 2.8,
+        ),
+      );
+      quartoId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Quarto',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 3,
+        ),
+      );
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Casa', createdAt: now, updatedAt: now),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    expect(find.text('0 andar(es) • altura total 0 m'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('add_floor_button')));
+    await tester.pump();
+    expect(find.byKey(const Key('choose_environment_dialog')), findsOneWidget);
+    await tester.tap(find.byKey(Key('choose_environment_$salaId')));
+    await _settleDb(tester);
+
+    await tester.tap(find.byKey(const Key('add_floor_button')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('choose_environment_$quartoId')));
+    await _settleDb(tester);
+
+    late List<int> blockIds;
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      blockIds = blocks.map((block) => block.id!).toList();
+      expect(blocks.map((block) => block.sceneId), [salaId, quartoId]);
+      expect(blocks[1].posY, closeTo(2.8, 1e-9));
+    });
+
+    expect(find.text('2 andar(es) • altura total 5,8 m'), findsOneWidget);
+    expect(
+      find.byKey(Key('structure_block_tile_${blockIds[0]}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(Key('structure_block_tile_${blockIds[1]}')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(Key('move_block_up_${blockIds[0]}')));
+    await _settleDb(tester);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.map((block) => block.id), [blockIds[1], blockIds[0]]);
+      expect(blocks[0].posY, closeTo(0, 1e-9));
+      expect(blocks[1].posY, closeTo(3, 1e-9));
+    });
+
+    await tester.tap(find.byKey(Key('structure_block_tile_${blockIds[0]}')));
+    await _settleDb(tester, ms: 500);
+    expect(find.byType(RoomScreen), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _settleDb(tester);
+
+    await tester.tap(find.byKey(Key('block_menu_${blockIds[1]}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Renomear andar'));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('rename_block_label_field')),
+      'Cobertura',
+    );
+    await tester.tap(find.byKey(const Key('save_block_label_button')));
+    await _settleDb(tester);
+    expect(find.text('Cobertura'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('block_menu_${blockIds[1]}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('remove_block_${blockIds[1]}')));
+    await _settleDb(tester);
+
+    expect(
+      find.byKey(Key('structure_block_tile_${blockIds[1]}')),
+      findsNothing,
+    );
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.id, blockIds[0]);
+    });
+  });
+
+  testWidgets('bloco órfão mostra aviso e só permite remover', (tester) async {
+    late int sceneId;
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Ambiente órfão',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 3,
+        ),
+      );
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Estrutura', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.addFloorBlock(
+        structureId,
+        sceneId,
+      );
+      await DatabaseHelper.instance.deleteScene(sceneId);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    expect(find.text('[Ambiente não encontrado]'), findsOneWidget);
+    await tester.tap(find.byKey(Key('structure_block_tile_$blockId')));
+    await tester.pump();
+    expect(find.byType(RoomScreen), findsNothing);
+
+    await tester.tap(find.byKey(Key('block_menu_$blockId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('remove_block_$blockId')));
+    await _settleDb(tester);
+
+    expect(find.byKey(Key('structure_block_tile_$blockId')), findsNothing);
+  });
+
+  testWidgets('excluir ambiente usado em estrutura deixa bloco órfão', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala compartilhada',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 3,
+        ),
+      );
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Prédio', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.addFloorBlock(structureId, sceneId);
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    await tester.longPress(find.byKey(Key('scene_tile_$sceneId')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('delete_environment_button')));
+    await _settleDb(tester);
+
+    expect(
+      find.textContaining('Ele aparece em 1 estrutura(s)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('órfãos'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('confirm_delete_environment_button')),
+    );
+    await _settleDb(tester, ms: 500);
+
+    await tester.runAsync(() async {
+      expect(await DatabaseHelper.instance.getSceneById(sceneId), isNull);
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.sceneId, sceneId);
+    });
   });
 }

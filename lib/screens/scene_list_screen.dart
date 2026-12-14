@@ -1,14 +1,14 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
 import 'package:ske/screens/room_screen.dart';
-import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/backup_service.dart';
-import 'package:ske/services/file_service.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
@@ -29,7 +29,12 @@ String _environmentMeasureLabel(Scene scene) =>
     '${_formatMeasure(scene.depth, 3)} × '
     '${_formatMeasure(scene.height, 2.7)} m';
 
-const String _photoDetail = 'Cena com foto';
+const Map<String, String> _structureKindLabels = {
+  'building': 'Prédio',
+  'city': 'Cidade',
+  'planet': 'Planeta',
+  'other': 'Outro',
+};
 
 class SceneListScreen extends StatefulWidget {
   const SceneListScreen({super.key});
@@ -39,28 +44,45 @@ class SceneListScreen extends StatefulWidget {
 }
 
 class _SceneListScreenState extends State<SceneListScreen> {
-  late Future<List<Scene>> _scenesFuture;
+  late Future<_HubData> _hubFuture;
 
   @override
   void initState() {
     super.initState();
-    _scenesFuture = DatabaseHelper.instance.getAllScenes();
+    _hubFuture = _loadHub();
+  }
+
+  Future<_HubData> _loadHub() async {
+    final results = await Future.wait<Object>([
+      DatabaseHelper.instance.getAllScenes(),
+      DatabaseHelper.instance.getAllStructures(),
+      DatabaseHelper.instance.getAllStructureBlocks(),
+    ]);
+    final scenes = results[0] as List<Scene>;
+    final structures = results[1] as List<Structure>;
+    final blocks = results[2] as List<StructureBlock>;
+    final environments = scenes
+        .where((scene) => scene.type == 'environment')
+        .toList();
+    final blockCounts = <int, int>{};
+    for (final block in blocks) {
+      blockCounts.update(
+        block.structureId,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    return _HubData(
+      environments: environments,
+      structures: structures,
+      blockCounts: blockCounts,
+    );
   }
 
   void _reloadScenes() {
     setState(() {
-      _scenesFuture = DatabaseHelper.instance.getAllScenes();
+      _hubFuture = _loadHub();
     });
-  }
-
-  Future<void> _openScene(Scene scene) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (context) => SceneViewer(scene: scene)),
-    );
-    if (!mounted) {
-      return;
-    }
-    _reloadScenes();
   }
 
   Future<void> _openEnvironment(Scene scene) async {
@@ -77,6 +99,22 @@ class _SceneListScreenState extends State<SceneListScreen> {
     _reloadScenes();
   }
 
+  Future<void> _openStructure(Structure structure) async {
+    final structureId = structure.id;
+    if (structureId == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => StructureScreen(structureId: structureId),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+  }
+
   Future<void> _openUniverseMap() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (context) => const UniverseMapScreen()),
@@ -85,119 +123,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
       return;
     }
     _reloadScenes();
-  }
-
-  void _showCreateSceneDialog() {
-    final nameController = TextEditingController();
-    String? selectedImagePath;
-    showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              title: const Text('Nova cena com foto'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      key: const Key('new_scene_name_field'),
-                      controller: nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Nome da Nova Cena',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextButton.icon(
-                      key: const Key('pick_new_scene_image_button'),
-                      icon: const Icon(Icons.photo_library),
-                      label: const Text('Escolher Imagem da Galeria'),
-                      onPressed: () async {
-                        final picked = await ImagePicker().pickImage(
-                          source: ImageSource.gallery,
-                        );
-                        if (picked == null) {
-                          return;
-                        }
-                        final savedPath = await FileService()
-                            .saveImagePermanently(picked.path);
-                        if (!dialogContext.mounted) {
-                          return;
-                        }
-                        setDialogState(() => selectedImagePath = savedPath);
-                      },
-                    ),
-                    if (selectedImagePath != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        selectedImagePath!,
-                        key: const Key('new_scene_image_path'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  key: const Key('cancel_scene_button'),
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancelar'),
-                ),
-                TextButton(
-                  key: const Key('save_scene_button'),
-                  onPressed: () => _createScene(
-                    dialogContext,
-                    nameController.text.trim(),
-                    selectedImagePath,
-                  ),
-                  child: const Text('Salvar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    ).then((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        nameController.dispose();
-      });
-    });
-  }
-
-  Future<void> _createScene(
-    BuildContext dialogContext,
-    String name,
-    String? imagePath,
-  ) async {
-    if (name.isEmpty) {
-      showIsekaiMessage(dialogContext, 'Informe o nome do lugar');
-      return;
-    }
-
-    await DatabaseHelper.instance.insertScene(
-      Scene(
-        name: name,
-        imagePath: imagePath?.isNotEmpty == true
-            ? imagePath!
-            : 'assets/salar.jpg',
-        createdAt: DateTime.now(),
-      ),
-    );
-
-    if (!dialogContext.mounted) {
-      return;
-    }
-    Navigator.of(dialogContext).pop();
-    if (!mounted) {
-      return;
-    }
-    _reloadScenes();
-    showIsekaiMessage(context, 'Lugar criado');
   }
 
   Widget _measureSlider(
@@ -342,6 +267,222 @@ class _SceneListScreenState extends State<SceneListScreen> {
     showIsekaiMessage(context, 'Lugar criado');
   }
 
+  void _showCreateStructureDialog() {
+    final nameController = TextEditingController();
+    var kind = 'building';
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              key: const Key('create_structure_dialog'),
+              title: const Text('Nova estrutura'),
+              scrollable: true,
+              content: SizedBox(
+                width: 300,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      key: const Key('new_structure_name_field'),
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da estrutura',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('Tipo'),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final entry in _structureKindLabels.entries)
+                          ChoiceChip(
+                            key: Key('structure_kind_${entry.key}'),
+                            label: Text(entry.value),
+                            selected: kind == entry.key,
+                            onSelected: (_) =>
+                                setDialogState(() => kind = entry.key),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('cancel_structure_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_structure_button'),
+                  onPressed: () => _createStructure(
+                    dialogContext,
+                    nameController.text.trim(),
+                    kind,
+                  ),
+                  child: const Text('Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameController.dispose();
+      });
+    });
+  }
+
+  Future<void> _createStructure(
+    BuildContext dialogContext,
+    String name,
+    String kind,
+  ) async {
+    var finalName = name;
+    if (finalName.isEmpty) {
+      final structures = await DatabaseHelper.instance.getAllStructures();
+      finalName = 'Estrutura ${structures.length + 1}';
+    }
+    final now = DateTime.now();
+    await DatabaseHelper.instance.insertStructure(
+      Structure(name: finalName, kind: kind, createdAt: now, updatedAt: now),
+    );
+    if (!dialogContext.mounted) {
+      return;
+    }
+    Navigator.of(dialogContext).pop();
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    showIsekaiMessage(context, 'Estrutura criada');
+  }
+
+  Future<void> _showStructureActions(Structure structure) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('structure_actions_dialog'),
+          title: Text(structure.name),
+          content: const Text('O que deseja fazer com esta estrutura?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('rename_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('rename'),
+              child: const Text('Renomear'),
+            ),
+            TextButton(
+              key: const Key('delete_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('delete'),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    if (action == 'rename') {
+      await _renameStructure(structure);
+    } else if (action == 'delete') {
+      await _confirmDeleteStructure(structure);
+    }
+  }
+
+  Future<void> _renameStructure(Structure structure) async {
+    final controller = TextEditingController(text: structure.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('rename_structure_dialog'),
+          title: const Text('Renomear estrutura'),
+          content: TextField(
+            key: const Key('rename_structure_field'),
+            controller: controller,
+            decoration: const InputDecoration(labelText: 'Nome'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('rename_structure_save_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    final structureId = structure.id;
+    if (!mounted || structureId == null || newName == null || newName.isEmpty) {
+      return;
+    }
+    await DatabaseHelper.instance.renameStructure(structureId, newName);
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    showIsekaiMessage(context, 'Estrutura renomeada');
+  }
+
+  Future<void> _confirmDeleteStructure(Structure structure) async {
+    final structureId = structure.id;
+    if (structureId == null) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('delete_structure_dialog'),
+          title: const Text('Excluir estrutura'),
+          content: Text(
+            "Deseja excluir a estrutura '${structure.name}'? "
+            'Os blocos serão removidos, mas os ambientes continuarão no mundo.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_delete_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    await DatabaseHelper.instance.deleteStructure(structureId);
+    if (!mounted) {
+      return;
+    }
+    _reloadScenes();
+    showIsekaiMessage(context, 'Estrutura excluída');
+  }
+
   Future<void> _showEnvironmentActions(Scene scene) async {
     final action = await showDialog<String>(
       context: context,
@@ -424,6 +565,16 @@ class _SceneListScreenState extends State<SceneListScreen> {
     if (sceneId == null) {
       return;
     }
+    final usedBy = await DatabaseHelper.instance.getStructuresUsingScene(
+      sceneId,
+    );
+    if (!mounted) {
+      return;
+    }
+    final warning = usedBy.isEmpty
+        ? ''
+        : ' Ele aparece em ${usedBy.length} estrutura(s); '
+              'os blocos continuarão como órfãos.';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -431,7 +582,8 @@ class _SceneListScreenState extends State<SceneListScreen> {
           key: const Key('delete_environment_dialog'),
           title: const Text('Excluir lugar'),
           content: Text(
-            "Deseja excluir o ambiente '${scene.name}'? As peças e as memórias das peças serão removidas.",
+            "Deseja excluir o ambiente '${scene.name}'?$warning "
+            'As peças e as memórias das peças serão removidas.',
           ),
           actions: [
             TextButton(
@@ -609,46 +761,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
     }
   }
 
-  Future<void> _confirmDeleteScene(Scene scene) async {
-    final sceneId = scene.id;
-    if (sceneId == null) {
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          key: const Key('delete_scene_dialog'),
-          title: const Text('Excluir lugar'),
-          content: Text(
-            "Deseja excluir o lugar '${scene.name}'? Todos os pontos de interesse e portais deste lugar serão removidos.",
-          ),
-          actions: [
-            TextButton(
-              key: const Key('cancel_delete_scene_button'),
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              key: const Key('confirm_delete_scene_button'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Excluir'),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true || !mounted) {
-      return;
-    }
-    await DatabaseHelper.instance.deleteScene(sceneId);
-    if (!mounted) {
-      return;
-    }
-    _reloadScenes();
-    showIsekaiMessage(context, 'Lugar excluído');
-  }
-
   void _showNewPlaceSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -686,18 +798,6 @@ class _SceneListScreenState extends State<SceneListScreen> {
                 ),
                 const SizedBox(height: 16),
                 IsekaiOptionTile(
-                  key: const Key('new_photo_place_option'),
-                  icon: Icons.photo_camera,
-                  title: 'Cena com foto',
-                  description:
-                      'Use uma imagem da galeria como pano de fundo do lugar.',
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _showCreateSceneDialog();
-                  },
-                ),
-                const SizedBox(height: 10),
-                IsekaiOptionTile(
                   key: const Key('add_environment_button'),
                   icon: Icons.meeting_room,
                   title: 'Ambiente construído',
@@ -708,12 +808,30 @@ class _SceneListScreenState extends State<SceneListScreen> {
                     _showCreateEnvironmentDialog();
                   },
                 ),
+                const SizedBox(height: 10),
+                IsekaiOptionTile(
+                  key: const Key('new_structure_button'),
+                  icon: Icons.domain,
+                  title: 'Nova estrutura',
+                  description:
+                      'Crie um prédio, cidade ou planeta e empilhe ambientes.',
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _showCreateStructureDialog();
+                  },
+                ),
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  String _structureDetail(Structure structure, int blockCount) {
+    final kind = _structureKindLabels[structure.kind] ?? 'Estrutura';
+    final floors = blockCount == 1 ? '1 andar' : '$blockCount andares';
+    return '$kind • $floors';
   }
 
   @override
@@ -769,8 +887,8 @@ class _SceneListScreenState extends State<SceneListScreen> {
         onPressed: _showNewPlaceSheet,
         child: const Icon(Icons.add),
       ),
-      body: FutureBuilder<List<Scene>>(
-        future: _scenesFuture,
+      body: FutureBuilder<_HubData>(
+        future: _hubFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -781,58 +899,85 @@ class _SceneListScreenState extends State<SceneListScreen> {
             );
           }
 
-          final scenes = snapshot.data ?? const <Scene>[];
-          if (scenes.isEmpty) {
+          final data = snapshot.data ?? const _HubData();
+          if (data.isEmpty) {
             return _EmptyPlacesState(onCreate: _showNewPlaceSheet);
           }
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          return ListView(
+            key: const Key('scene_list'),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                child: Text(
-                  'Lugares',
-                  style: TextStyle(
-                    fontFamily: isekaiSerif,
-                    fontSize: 15,
-                    letterSpacing: 1.5,
-                    color: IsekaiColors.gold.withValues(alpha: 0.9),
+              if (data.structures.isNotEmpty) ...[
+                const _HubSectionTitle('Estruturas'),
+                for (final structure in data.structures) ...[
+                  IsekaiPlaceCard(
+                    key: Key('structure_tile_${structure.id}'),
+                    icon: Icons.domain,
+                    title: structure.name,
+                    detail: _structureDetail(
+                      structure,
+                      data.blockCounts[structure.id] ?? 0,
+                    ),
+                    onTap: () => _openStructure(structure),
+                    onLongPress: () => _showStructureActions(structure),
                   ),
-                ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  key: const Key('scene_list'),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                  itemCount: scenes.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final scene = scenes[index];
-                    final isEnvironment = scene.type == 'environment';
-                    return IsekaiPlaceCard(
-                      key: Key('scene_tile_${scene.id}'),
-                      icon: isEnvironment
-                          ? Icons.meeting_room
-                          : Icons.photo_camera,
-                      title: scene.name,
-                      detail: isEnvironment
-                          ? _environmentMeasureLabel(scene)
-                          : _photoDetail,
-                      onTap: () => isEnvironment
-                          ? _openEnvironment(scene)
-                          : _openScene(scene),
-                      onLongPress: () => isEnvironment
-                          ? _showEnvironmentActions(scene)
-                          : _confirmDeleteScene(scene),
-                    );
-                  },
-                ),
-              ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+              if (data.environments.isNotEmpty) ...[
+                const _HubSectionTitle('Ambientes'),
+                for (final scene in data.environments) ...[
+                  IsekaiPlaceCard(
+                    key: Key('scene_tile_${scene.id}'),
+                    icon: Icons.meeting_room,
+                    title: scene.name,
+                    detail: _environmentMeasureLabel(scene),
+                    onTap: () => _openEnvironment(scene),
+                    onLongPress: () => _showEnvironmentActions(scene),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _HubData {
+  final List<Scene> environments;
+  final List<Structure> structures;
+  final Map<int, int> blockCounts;
+
+  const _HubData({
+    this.environments = const [],
+    this.structures = const [],
+    this.blockCounts = const {},
+  });
+
+  bool get isEmpty => environments.isEmpty && structures.isEmpty;
+}
+
+class _HubSectionTitle extends StatelessWidget {
+  const _HubSectionTitle(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: isekaiSerif,
+          fontSize: 15,
+          letterSpacing: 1.5,
+          color: IsekaiColors.gold.withValues(alpha: 0.9),
+        ),
       ),
     );
   }
