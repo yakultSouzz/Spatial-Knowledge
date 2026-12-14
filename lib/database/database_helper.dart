@@ -8,6 +8,8 @@ import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class DatabaseHelper {
@@ -30,7 +32,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 9,
+        version: 10,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -41,7 +43,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 9,
+        version: 10,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,7 +54,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 9,
+      version: 10,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -139,6 +141,38 @@ class DatabaseHelper {
         'ALTER TABLE scene_parts ADD COLUMN target_scene_id INTEGER',
       );
     }
+    if (oldVersion < 10) {
+      await _createStructureTables(db);
+    }
+  }
+
+  Future<void> _createStructureTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE structures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'building',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE structure_blocks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        structure_id INTEGER NOT NULL,
+        scene_id INTEGER,
+        shape TEXT NOT NULL DEFAULT 'box',
+        label TEXT,
+        pos_x REAL NOT NULL DEFAULT 0,
+        pos_y REAL NOT NULL DEFAULT 0,
+        pos_z REAL NOT NULL DEFAULT 0,
+        rot_y REAL NOT NULL DEFAULT 0,
+        size_w REAL NOT NULL,
+        size_d REAL NOT NULL,
+        size_h REAL NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -221,6 +255,7 @@ class DatabaseHelper {
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
       )
     ''');
+    await _createStructureTables(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -573,6 +608,186 @@ class DatabaseHelper {
       orderBy: 'z_order ASC, id ASC',
     );
     return rows.map((r) => ScenePart.fromMap(r)).toList();
+  }
+
+  Future<List<Structure>> getAllStructures() async {
+    final db = await database;
+    final rows = await db.query('structures', orderBy: 'id ASC');
+    return rows.map((row) => Structure.fromMap(row)).toList();
+  }
+
+  Future<Structure?> getStructureById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'structures',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Structure.fromMap(rows.first);
+  }
+
+  Future<int> insertStructure(Structure structure) async {
+    final db = await database;
+    return db.insert('structures', structure.toMap());
+  }
+
+  Future<int> updateStructure(Structure structure) async {
+    final id = structure.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'structures',
+      {
+        'name': structure.name,
+        'kind': structure.kind,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> renameStructure(int structureId, String name) async {
+    final db = await database;
+    return db.update(
+      'structures',
+      {'name': name, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [structureId],
+    );
+  }
+
+  Future<int> deleteStructure(int structureId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      await txn.delete(
+        'structure_blocks',
+        where: 'structure_id = ?',
+        whereArgs: [structureId],
+      );
+      return txn.delete(
+        'structures',
+        where: 'id = ?',
+        whereArgs: [structureId],
+      );
+    });
+  }
+
+  Future<List<StructureBlock>> getBlocksForStructure(int structureId) async {
+    final db = await database;
+    final rows = await db.query(
+      'structure_blocks',
+      where: 'structure_id = ?',
+      whereArgs: [structureId],
+      orderBy: 'sort_order ASC, id ASC',
+    );
+    return rows.map((row) => StructureBlock.fromMap(row)).toList();
+  }
+
+  Future<int> insertStructureBlock(StructureBlock block) async {
+    final db = await database;
+    return db.insert('structure_blocks', block.toMap());
+  }
+
+  Future<int> updateStructureBlock(StructureBlock block) async {
+    final id = block.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'structure_blocks',
+      block.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteStructureBlock(int blockId) async {
+    final db = await database;
+    return db.delete('structure_blocks', where: 'id = ?', whereArgs: [blockId]);
+  }
+
+  Future<int> addFloorBlock(int structureId, int sceneId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final sceneRows = await txn.query(
+        'scenes',
+        where: 'id = ?',
+        whereArgs: [sceneId],
+        limit: 1,
+      );
+      if (sceneRows.isEmpty) {
+        throw StateError('Ambiente não encontrado');
+      }
+      final scene = Scene.fromMap(sceneRows.first);
+      final blocks = await txn.query(
+        'structure_blocks',
+        where: 'structure_id = ?',
+        whereArgs: [structureId],
+        orderBy: 'sort_order ASC, id ASC',
+      );
+      var posY = 0.0;
+      var nextOrder = 0;
+      for (final row in blocks) {
+        final block = StructureBlock.fromMap(row);
+        posY += block.sizeH;
+        if (block.sortOrder + 1 > nextOrder) {
+          nextOrder = block.sortOrder + 1;
+        }
+      }
+      final block = StructureBlock(
+        structureId: structureId,
+        sceneId: sceneId,
+        posY: posY,
+        sizeW: scene.width ?? 4.0,
+        sizeD: scene.depth ?? 4.0,
+        sizeH: scene.height ?? 3.0,
+        sortOrder: nextOrder,
+      );
+      return txn.insert('structure_blocks', block.toMap());
+    });
+  }
+
+  Future<void> reorderStructureBlocks(
+    int structureId,
+    List<int> orderedBlockIds,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'structure_blocks',
+        where: 'structure_id = ?',
+        whereArgs: [structureId],
+        orderBy: 'sort_order ASC, id ASC',
+      );
+      final currentIds = rows.map((row) => row['id'] as int).toList();
+      final orderedSet = orderedBlockIds.toSet();
+      if (orderedBlockIds.length != currentIds.length ||
+          orderedSet.length != currentIds.length ||
+          !currentIds.every(orderedSet.contains)) {
+        throw ArgumentError('Lista de blocos inválida');
+      }
+
+      var posY = 0.0;
+      for (var index = 0; index < orderedBlockIds.length; index++) {
+        final rowsForBlock = await txn.query(
+          'structure_blocks',
+          columns: ['size_h'],
+          where: 'id = ?',
+          whereArgs: [orderedBlockIds[index]],
+          limit: 1,
+        );
+        final height = (rowsForBlock.first['size_h'] as num).toDouble();
+        await txn.update(
+          'structure_blocks',
+          {'sort_order': index, 'pos_y': posY},
+          where: 'id = ?',
+          whereArgs: [orderedBlockIds[index]],
+        );
+        posY += height;
+      }
+    });
   }
 
   Future<int> getOrCreateSingletonEnvironment() async {
