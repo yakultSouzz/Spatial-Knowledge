@@ -4,8 +4,9 @@
 /// - The face quad is defined by origin o and edge vectors uAxis/vAxis:
 ///   p(u,v) = o + u*uAxis + v*vAxis
 ///   with u in [0,1], v in [0,1] (parametric local coordinates).
-/// - Each local vertex has param (u,v) and UV = (uvLeft + s*uvW, uvTop + t*uvH) where
-///   (s,t) = (u,u*v variant unused; here s=u,w=v by default for axis-aligned cover mapping).
+/// - Each local vertex has param (u,v) and a texture mapping decides the image
+///   coordinates: by default (s,t) = (u,v), as used by the cover crop. Room faces
+///   flip t so the image top sits at the visual top (see [roomFaceUvMapping]).
 /// - UV space is in image pixels (used with drawVertices textureCoordinates in pixels).
 /// - Near-plane clipping uses the same rule as RoomScreen._cut in view space: split
 ///   when z crosses zNear; UV is linearly interpolated by the same t as (z - a.z)/(b.z-a.z).
@@ -15,6 +16,22 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 const double faceTextureEpsilon = 1e-9;
+
+/// Maps local face parameters (u,v) to image parameters (s,t), before cover.
+class FaceUvMapping {
+  const FaceUvMapping({this.flipU = false, this.flipV = false});
+
+  final bool flipU;
+  final bool flipV;
+
+  double imageU(double u) => flipU ? 1 - u : u;
+  double imageV(double v) => flipV ? 1 - v : v;
+}
+
+/// Room faces use their local v growing away from the image top, so the image
+/// is flipped vertically once to keep text upright on every wall, floor and
+/// ceiling. Horizontal orientation already follows the camera for all six.
+const FaceUvMapping roomFaceUvMapping = FaceUvMapping(flipV: true);
 
 class FaceVertex3 {
   const FaceVertex3({
@@ -191,10 +208,14 @@ FaceVertex3 _vertex(
   return FaceVertex3(x: x, y: y, z: z, u: u, v: v);
 }
 
-Offset vertexUvPixels(FaceVertex3 v, ImageUvRect uvRect) {
+Offset vertexUvPixels(
+  FaceVertex3 vertex,
+  ImageUvRect uvRect, [
+  FaceUvMapping mapping = const FaceUvMapping(),
+]) {
   return Offset(
-    uvRect.left + v.u * uvRect.width,
-    uvRect.top + v.v * uvRect.height,
+    uvRect.left + mapping.imageU(vertex.u) * uvRect.width,
+    uvRect.top + mapping.imageV(vertex.v) * uvRect.height,
   );
 }
 

@@ -1716,7 +1716,9 @@ class _RoomPainter extends CustomPainter {
         final base = positions.length;
         for (final vertex in [tri.a, tri.b, tri.c]) {
           positions.add(_project(_V(vertex.x, vertex.y, vertex.z), size, f));
-          textureCoordinates.add(vertexUvPixels(vertex, uvRect));
+          textureCoordinates.add(
+            vertexUvPixels(vertex, uvRect, roomFaceUvMapping),
+          );
         }
         indices.addAll([base, base + 1, base + 2]);
       }
