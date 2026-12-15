@@ -15,6 +15,8 @@ String _formatMeasure(double value) {
   return value.toStringAsFixed(1).replaceAll('.', ',');
 }
 
+String _andarLabel(int count) => count == 1 ? '1 andar' : '$count andares';
+
 class StructureScreen extends StatefulWidget {
   const StructureScreen({super.key, required this.structureId});
 
@@ -142,8 +144,9 @@ class _StructureScreenState extends State<StructureScreen> {
                 'Andar ${block.sortOrder + 1} • '
                 '${_formatMeasure(block.sizeW)} × '
                 '${_formatMeasure(block.sizeD)} × '
-                '${_formatMeasure(block.sizeH)} m • '
-                'y ${_formatMeasure(block.posY)} m',
+                '${_formatMeasure(block.sizeH)} m',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 12.5,
                   color: IsekaiColors.textMuted,
@@ -425,8 +428,10 @@ class _StructureScreenState extends State<StructureScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        '${ascending.length} andar(es) • '
+                        '${_andarLabel(ascending.length)} • '
                         'altura total ${_formatMeasure(totalHeight)} m',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: isekaiSerif,
                           color: IsekaiColors.text,
@@ -451,6 +456,7 @@ class _StructureScreenState extends State<StructureScreen> {
               for (final block in displayBlocks) ...[
                 _BlockCard(
                   block: block,
+                  floorNumber: block.sortOrder + 1,
                   scene: block.sceneId == null
                       ? null
                       : data.scenes[block.sceneId],
@@ -482,6 +488,7 @@ class _StructureScreenState extends State<StructureScreen> {
 class _BlockCard extends StatelessWidget {
   const _BlockCard({
     required this.block,
+    required this.floorNumber,
     required this.scene,
     required this.canMoveUp,
     required this.canMoveDown,
@@ -493,6 +500,7 @@ class _BlockCard extends StatelessWidget {
   });
 
   final StructureBlock block;
+  final int floorNumber;
   final Scene? scene;
   final bool canMoveUp;
   final bool canMoveDown;
@@ -506,6 +514,9 @@ class _BlockCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final orphan = scene == null;
     final title = block.label ?? scene?.name ?? '[Ambiente não encontrado]';
+    final measures = '${_formatMeasure(block.sizeW)} × '
+        '${_formatMeasure(block.sizeD)} × '
+        '${_formatMeasure(block.sizeH)} m';
     final radius = BorderRadius.circular(10);
     return Material(
       color: Colors.transparent,
@@ -558,10 +569,9 @@ class _BlockCard extends StatelessWidget {
                       ),
                     if (!orphan)
                       Text(
-                        '${_formatMeasure(block.sizeW)} × '
-                        '${_formatMeasure(block.sizeD)} × '
-                        '${_formatMeasure(block.sizeH)} m • '
-                        'y ${_formatMeasure(block.posY)} m',
+                        'Andar $floorNumber • $measures',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
                           color: IsekaiColors.textMuted,

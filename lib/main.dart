@@ -17,6 +17,7 @@ class SkeApp extends StatelessWidget {
     return MaterialApp(
       title: 'Spatial Knowledge Explorer',
       theme: buildIsekaiTheme(),
+      navigatorObservers: [isekaiRouteObserver],
       home: const SceneListScreen(),
     );
   }

@@ -43,6 +43,12 @@ Finder memoryContentContaining(String text) {
   );
 }
 
+Finder _choiceChip(String label) {
+  return find.byWidgetPredicate(
+    (widget) => widget is ChoiceChip && (widget.label as Text).data == label,
+  );
+}
+
 void main() {
   late Scene salarScene;
 
@@ -977,7 +983,7 @@ void main() {
     );
     await _settleDb(tester, ms: 500);
 
-    expect(find.text('0 andar(es) • altura total 0 m'), findsOneWidget);
+    expect(find.text('0 andares • altura total 0 m'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('add_floor_button')));
     await tester.pump();
@@ -1000,7 +1006,11 @@ void main() {
       expect(blocks[1].posY, closeTo(2.8, 1e-9));
     });
 
-    expect(find.text('2 andar(es) • altura total 5,8 m'), findsOneWidget);
+    // S8.2.1: a lista mostra Andar N • medidas (sem y técnico).
+    expect(find.text('2 andares • altura total 5,8 m'), findsOneWidget);
+    expect(find.textContaining('Andar 1 • 5 × 6 × 2,8 m'), findsOneWidget);
+    expect(find.textContaining('Andar 2 • 4 × 4 × 3 m'), findsOneWidget);
+    expect(find.textContaining('y 0 m'), findsNothing);
     expect(
       find.byKey(Key('structure_block_tile_${blockIds[0]}')),
       findsOneWidget,
@@ -1203,6 +1213,132 @@ Future<(int, int, int)> _outsideFixture() async {
 }
 
 void _outsideTests() {
+  testWidgets('chip selecionado usa texto escuro sobre dourado', (
+    WidgetTester tester,
+  ) async {
+    final theme = buildIsekaiTheme();
+    var kind = 'building';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            body: Wrap(
+              children: [
+                for (final entry in const {
+                  'building': 'Prédio',
+                  'city': 'Cidade',
+                }.entries)
+                  ChoiceChip(
+                    key: Key('structure_kind_${entry.key}'),
+                    label: Text(entry.value),
+                    selected: kind == entry.key,
+                    onSelected: (_) => setState(() => kind = entry.key),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final predio = tester.widget<ChoiceChip>(_choiceChip('Prédio'));
+    final cidade = tester.widget<ChoiceChip>(_choiceChip('Cidade'));
+    expect(predio.selected, isTrue);
+    expect(cidade.selected, isFalse);
+    expect(predio.labelStyle?.color, isNull);
+    expect(theme.chipTheme.secondaryLabelStyle?.color, IsekaiColors.background);
+    expect(theme.chipTheme.selectedColor, IsekaiColors.gold);
+    expect(cidade.labelStyle?.color ?? theme.chipTheme.labelStyle?.color,
+        IsekaiColors.goldSoft);
+  });
+
+  testWidgets('aviso some ao navegar para outra rota', (WidgetTester tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    final homeKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildIsekaiTheme(),
+        navigatorObservers: [isekaiRouteObserver],
+        navigatorKey: navKey,
+        home: Scaffold(body: SizedBox(key: homeKey)),
+      ),
+    );
+    await tester.pump();
+
+    showIsekaiMessage(homeKey.currentContext!, 'Andar adicionado');
+    await tester.pump();
+    expect(find.text('[Andar adicionado]'), findsOneWidget);
+
+    navKey.currentState!.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: SizedBox(key: Key('next_page'))),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('next_page')), findsOneWidget);
+    expect(find.text('[Andar adicionado]'), findsNothing);
+  });
+
+  testWidgets('hub atualiza contagem ao voltar da estrutura', (
+    WidgetTester tester,
+  ) async {
+    late int salaId;
+    late int structureId;
+    await tester.runAsync(() async {
+      final db = DatabaseHelper.instance;
+      await db.initDb();
+      await _clearStructuresAndEnvironments();
+      final now = DateTime.now();
+      salaId = await db.insertScene(
+        Scene(
+          name: 'Sala',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 2.8,
+        ),
+      );
+      structureId = await db.insertStructure(
+        Structure(name: 'Torre', createdAt: now, updatedAt: now),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildIsekaiTheme(),
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        navigatorObservers: [isekaiRouteObserver],
+        home: const SceneListScreen(),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    expect(find.textContaining('0 andares'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('structure_tile_$structureId')));
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('add_floor_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(Key('choose_environment_$salaId')));
+    await _settleDb(tester);
+    expect(find.text('1 andar • altura total 2,8 m'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await _settleDb(tester);
+
+    expect(find.byKey(Key('structure_tile_$structureId')), findsOneWidget);
+    expect(find.textContaining('Prédio • 1 andar'), findsOneWidget);
+    expect(find.textContaining('1 andares'), findsNothing);
+  });
+
   testWidgets('estrutura com blocos abre em Fora e alterna as visões', (
     WidgetTester tester,
   ) async {

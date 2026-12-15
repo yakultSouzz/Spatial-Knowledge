@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+final RouteObserver<PageRoute<dynamic>> isekaiRouteObserver =
+    RouteObserver<PageRoute<dynamic>>();
+
 /// Paleta isekai: azul-noite profundo, dourado como destaque e texto claro suave.
 abstract final class IsekaiColors {
   static const background = Color(0xFF0A1020);
@@ -160,8 +163,15 @@ ThemeData buildIsekaiTheme() {
     ),
     chipTheme: ChipThemeData(
       backgroundColor: IsekaiColors.surface,
+      selectedColor: IsekaiColors.gold,
+      disabledColor: IsekaiColors.surface,
       side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.4)),
       labelStyle: const TextStyle(color: IsekaiColors.goldSoft),
+      secondaryLabelStyle: const TextStyle(
+        color: IsekaiColors.background,
+        fontWeight: FontWeight.w600,
+      ),
+      checkmarkColor: IsekaiColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
   );
@@ -169,19 +179,54 @@ ThemeData buildIsekaiTheme() {
 
 /// Aviso do sistema no formato `[ mensagem ]`, com borda dourada.
 void showIsekaiMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('[$message]'),
-        backgroundColor: IsekaiColors.surfaceHigh,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.65)),
-        ),
+  final route = ModalRoute.of(context);
+  final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+  final controller = messenger.showSnackBar(
+    SnackBar(
+      content: Text('[$message]'),
+      backgroundColor: IsekaiColors.surfaceHigh,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.65)),
       ),
-    );
+    ),
+  );
+  if (route is! PageRoute<dynamic>) return;
+  var closed = false;
+  late final _SnackRouteDismiss dismiss;
+  dismiss = _SnackRouteDismiss(route, () {
+    if (!closed) {
+      messenger.hideCurrentSnackBar(reason: SnackBarClosedReason.dismiss);
+    }
+  });
+  controller.closed.whenComplete(() {
+    closed = true;
+    dismiss.dispose();
+  });
+}
+
+class _SnackRouteDismiss with RouteAware {
+  _SnackRouteDismiss(this.route, this.onLeave) {
+    isekaiRouteObserver.subscribe(this, route);
+  }
+
+  final PageRoute<dynamic> route;
+  final VoidCallback onLeave;
+
+  void dispose() {
+    isekaiRouteObserver.unsubscribe(this);
+  }
+
+  @override
+  void didPushNext() {
+    onLeave();
+  }
+
+  @override
+  void didPop() {
+    onLeave();
+  }
 }
 
 /// Cartão de lugar estilo janela de status: borda dourada fina, nome em serifa,
