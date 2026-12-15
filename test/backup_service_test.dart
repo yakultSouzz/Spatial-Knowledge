@@ -270,7 +270,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 6);
+    expect(backup['version'], 7);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
@@ -296,6 +296,100 @@ void main() {
       structureId,
     )).single;
     expect(block.sceneId, sceneId);
+  });
+
+  test('zip v7 preserva imagem/cor de forma no round-trip', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_shape_');
+    addTearDown(() => dir.delete(recursive: true));
+    final image = File(p.join(dir.path, 'forma.png'));
+    await image.writeAsBytes(const [10, 20, 30, 40]);
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Planeta', kind: 'planet', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.addShapeBlock(
+      structureId,
+      'sphere',
+      imagePath: image.path,
+      color: 0xFFD8B65A,
+    );
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(archive.files.any((file) => file.name.startsWith('images/')), isTrue);
+    final backupBlock = (backup['structureBlocks'] as List).single;
+    expect(backupBlock['shape'], 'sphere');
+    expect(backupBlock['color'], 0xFFD8B65A);
+    expect(backupBlock['image_path'], startsWith('images/'));
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    await prepared.execute(mediaDirectory: dir);
+
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    )).single;
+    expect(block.shape, 'sphere');
+    expect(block.color, 0xFFD8B65A);
+    expect(block.imagePath, isNotNull);
+    expect(File(block.imagePath!).existsSync(), isTrue);
+  });
+
+  test('zip com imagem de forma faltando limpa o campo', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_shape_missing_');
+    addTearDown(() => dir.delete(recursive: true));
+    final now = DateTime.now().toIso8601String();
+    final zipPath = await _writeZip(dir, {
+      'backup.json': utf8.encode(
+        jsonEncode({
+          'version': 7,
+          'exportedAt': DateTime.now().toIso8601String(),
+          'scenes': <Map<String, dynamic>>[],
+          'hotspots': <Map<String, dynamic>>[],
+          'memories': <Map<String, dynamic>>[],
+          'associations': <Map<String, dynamic>>[],
+          'sceneParts': <Map<String, dynamic>>[],
+          'structures': [
+            {
+              'id': 1,
+              'name': 'Torre',
+              'kind': 'building',
+              'created_at': now,
+              'updated_at': now,
+            },
+          ],
+          'structureBlocks': [
+            {
+              'id': 1,
+              'structure_id': 1,
+              'shape': 'cone',
+              'size_w': 3,
+              'size_d': 3,
+              'size_h': 4,
+              'image_path': 'images/faltando.png',
+            },
+          ],
+        }),
+      ),
+    });
+
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    expect(
+      prepared.parsed.preview.warnings.any((w) => w.contains('forma ausente')),
+      isTrue,
+    );
+    expect(prepared.parsed.structureBlocks.single['image_path'], isNull);
   });
 
   test('zip v5 preserva portal de face no round-trip', () async {
@@ -328,7 +422,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 6);
+    expect(backup['version'], 7);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(

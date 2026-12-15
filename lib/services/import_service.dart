@@ -170,6 +170,16 @@ class ImportService {
     'size_d',
     'size_h',
     'sort_order',
+    'image_path',
+    'color',
+  };
+
+  static const Set<String> _structureBlockShapes = {
+    'box',
+    'cylinder',
+    'cone',
+    'sphere',
+    'plane',
   };
 
   static const Set<String> _structureKinds = {
@@ -193,7 +203,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 6) {
+    if (version < 1 || version > 7) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -295,6 +305,7 @@ class ImportService {
     final structureIds = structures.map((r) => r['id'] as int).toSet();
     var missingBlockScenes = 0;
     var unknownShapes = 0;
+    var missingBlockImages = 0;
     for (final block in structureBlocks) {
       final structureId = block['structure_id'];
       if (structureId is! int || !structureIds.contains(structureId)) {
@@ -322,9 +333,18 @@ class ImportService {
         throw ImportException(
           'StructureBlock id=${block['id']} tem shape inválido: $shape',
         );
-      } else if (shape != 'box') {
+      } else if (shape != 'box' && !_structureBlockShapes.contains(shape)) {
         block['shape'] = 'box';
         unknownShapes++;
+      }
+      final imagePath = block['image_path'];
+      if (imagePath is String && imagePath.isNotEmpty) {
+        final path = imagePath.replaceAll('\\', '/');
+        if (path.split('/').any((part) => part == '..') ||
+            !_isAssetOrUri(imagePath) && !File(imagePath).existsSync()) {
+          block['image_path'] = null;
+          missingBlockImages++;
+        }
       }
     }
 
@@ -380,6 +400,11 @@ class ImportService {
     if (unknownShapes > 0) {
       warnings.add(
         '$unknownShapes bloco(s) com forma desconhecida — usando caixa.',
+      );
+    }
+    if (missingBlockImages > 0) {
+      warnings.add(
+        '$missingBlockImages imagem(ns) de forma ausente(s) — campo limpo.',
       );
     }
 
@@ -509,6 +534,18 @@ class ImportService {
         throw ImportException(
           'structureBlocks[$i].sort_order deve ser inteiro ou nulo: '
           '$sortOrder',
+        );
+      }
+      final color = row['color'];
+      if (color != null && color is! int) {
+        throw ImportException(
+          'structureBlocks[$i].color deve ser inteiro ou nulo: $color',
+        );
+      }
+      final imagePath = row['image_path'];
+      if (imagePath != null && imagePath is! String) {
+        throw ImportException(
+          'structureBlocks[$i].image_path deve ser texto ou nulo: $imagePath',
         );
       }
     }

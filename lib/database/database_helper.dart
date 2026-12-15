@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -32,7 +33,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 10,
+        version: 11,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -43,7 +44,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 10,
+        version: 11,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -144,6 +145,18 @@ class DatabaseHelper {
     if (oldVersion < 10) {
       await _createStructureTables(db);
     }
+    if (oldVersion < 11) {
+      final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+      final names = columns.map((row) => row['name']).toSet();
+      if (!names.contains('image_path')) {
+        await db.execute(
+          'ALTER TABLE structure_blocks ADD COLUMN image_path TEXT',
+        );
+      }
+      if (!names.contains('color')) {
+        await db.execute('ALTER TABLE structure_blocks ADD COLUMN color INTEGER');
+      }
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -170,7 +183,9 @@ class DatabaseHelper {
         size_w REAL NOT NULL,
         size_d REAL NOT NULL,
         size_h REAL NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        image_path TEXT,
+        color INTEGER
       )
     ''');
   }
@@ -777,6 +792,54 @@ class DatabaseHelper {
     });
   }
 
+  Future<int> addShapeBlock(
+    int structureId,
+    String shape, {
+    String? imagePath,
+    int? color,
+    String? label,
+    double sizeW = 3,
+    double sizeD = 3,
+    double sizeH = 3,
+    double rotY = 0,
+  }) async {
+    if (!structureBlockShapes.contains(shape) || shape == 'box') {
+      throw ArgumentError('Forma inválida: $shape');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'structure_blocks',
+        where: 'structure_id = ?',
+        whereArgs: [structureId],
+        orderBy: 'sort_order ASC, id ASC',
+      );
+      var top = 0.0;
+      var nextOrder = 0;
+      for (final row in rows) {
+        final block = StructureBlock.fromMap(row);
+        top = math.max(top, block.posY + block.sizeH);
+        if (block.sortOrder + 1 > nextOrder) {
+          nextOrder = block.sortOrder + 1;
+        }
+      }
+      final block = StructureBlock(
+        structureId: structureId,
+        shape: shape,
+        label: label,
+        imagePath: imagePath,
+        color: color,
+        posY: shape == 'plane' ? 0 : top,
+        rotY: rotY,
+        sizeW: sizeW,
+        sizeD: sizeD,
+        sizeH: sizeH,
+        sortOrder: nextOrder,
+      );
+      return txn.insert('structure_blocks', block.toMap());
+    });
+  }
+
   Future<void> reorderStructureBlocks(
     int structureId,
     List<int> orderedBlockIds,
@@ -1013,7 +1076,7 @@ class DatabaseHelper {
     );
 
     final backup = <String, dynamic>{
-      'version': 6,
+      'version': 7,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

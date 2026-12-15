@@ -11,7 +11,7 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('migra v9 para v10 criando estruturas sem perder cenas', () async {
+  test('migra v9 para v11 criando estruturas sem perder cenas', () async {
     final dir = await Directory.systemTemp.createTemp('ske_v9_');
     final path = p.join(dir.path, 'ske_v9.db');
 
@@ -41,7 +41,7 @@ void main() {
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 10);
+    expect(version.first.values.first, 11);
 
     final structures = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' "

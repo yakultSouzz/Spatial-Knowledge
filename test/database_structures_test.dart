@@ -143,6 +143,58 @@ void main() {
     expect(block.sizeH, 3);
   });
 
+  test('addShapeBlock empilha formas e salva imagem/cor', () async {
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Planeta', kind: 'planet', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.addShapeBlock(
+      structureId,
+      'cylinder',
+      color: 0xFFD8B65A,
+      sizeW: 4,
+      sizeD: 4,
+      sizeH: 5,
+    );
+    await DatabaseHelper.instance.addShapeBlock(
+      structureId,
+      'sphere',
+      imagePath: '/tmp/esfera.png',
+      sizeW: 6,
+      sizeD: 6,
+      sizeH: 6,
+    );
+    await DatabaseHelper.instance.addShapeBlock(
+      structureId,
+      'plane',
+      sizeW: 3,
+      sizeH: 2,
+    );
+
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    );
+    expect(blocks.map((block) => block.shape), [
+      'cylinder',
+      'sphere',
+      'plane',
+    ]);
+    expect(blocks[0].posY, 0);
+    expect(blocks[0].color, 0xFFD8B65A);
+    expect(blocks[1].posY, 5);
+    expect(blocks[1].imagePath, '/tmp/esfera.png');
+    expect(blocks[2].posY, 0);
+
+    await DatabaseHelper.instance.updateStructureBlock(
+      blocks[1].copyWith(clearImage: true, color: 0xFF112233),
+    );
+    final updated = (await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    ))[1];
+    expect(updated.imagePath, isNull);
+    expect(updated.color, 0xFF112233);
+  });
+
   test('reordena blocos recalculando pos_y e sort_order', () async {
     final now = DateTime.now();
     final structureId = await DatabaseHelper.instance.insertStructure(

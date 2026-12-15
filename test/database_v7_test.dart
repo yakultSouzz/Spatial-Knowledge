@@ -10,12 +10,12 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('banco novo já nasce em v10 com colunas de guias e on_ground', () async {
+  test('banco novo já nasce em v11 com colunas de guias e on_ground', () async {
     await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 10);
+    expect(version.first.values.first, 11);
 
     final columns = await db.rawQuery('PRAGMA table_info(scenes)');
     final names = columns.map((row) => row['name']).toSet();
@@ -25,6 +25,11 @@ void main() {
     final partNames = partColumns.map((row) => row['name']).toSet();
     expect(hotspotNames, contains('on_ground'));
     expect(partNames, contains('target_scene_id'));
+    final blockColumns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+    expect(
+      blockColumns.map((row) => row['name']).toSet(),
+      containsAll(<String>['image_path', 'color']),
+    );
     expect(
       names,
       containsAll(<String>[

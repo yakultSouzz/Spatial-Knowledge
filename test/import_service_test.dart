@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
@@ -299,7 +300,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 6);
+    expect(parsed.preview.backupVersion, 7);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -342,10 +343,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 7);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 6);
+    expect(parsed.preview.backupVersion, 7);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -388,20 +389,12 @@ void main() {
     expect(saved?.horizonY, isNull);
   });
 
-  test('T15: versão 7 é rejeitada', () async {
-    await expectLater(
-      ImportService().parse(
-        '{"version": 7, "scenes": [], "hotspots": [], '
-        '"memories": [], "associations": []}',
-      ),
-      throwsA(
-        isA<ImportException>().having(
-          (e) => e.message,
-          'message',
-          contains('Versão'),
-        ),
-      ),
+  test('T15: versão 7 é aceita', () async {
+    final parsed = await ImportService().parse(
+      '{"version": 7, "scenes": [], "hotspots": [], '
+      '"memories": [], "associations": []}',
     );
+    expect(parsed.preview.backupVersion, 7);
   });
 
   test('T16: coluna desconhecida em scenes é rejeitada', () async {
@@ -537,7 +530,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 7);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -612,10 +605,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 7);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 6);
+    expect(parsed.preview.backupVersion, 7);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -756,10 +749,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 6);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 7);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 6);
+    expect(parsed.preview.backupVersion, 7);
     expect(parsed.preview.structureCount, 1);
     expect(parsed.preview.structureBlockCount, 1);
     await ImportService().execute(parsed);
@@ -833,6 +826,7 @@ void main() {
   });
 
   test('T28: forma desconhecida vira caixa com aviso', () async {
+
     final json = jsonEncode({
       'version': 6,
       'scenes': <Map<String, dynamic>>[],
@@ -853,7 +847,7 @@ void main() {
         {
           'id': 1,
           'structure_id': 1,
-          'shape': 'sphere',
+          'shape': 'toroid',
           'size_w': 4,
           'size_d': 4,
           'size_h': 3,
@@ -892,6 +886,106 @@ void main() {
           contains('structure_id'),
         ),
       ),
+    );
+  });
+
+  test('T31: backup v8 é rejeitado', () async {
+    await expectLater(
+      ImportService().parse(
+        '{"version": 8, "scenes": [], "hotspots": [], '
+        '"memories": [], "associations": []}',
+      ),
+      throwsA(
+        isA<ImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('Versão de backup incompatível'),
+        ),
+      ),
+    );
+  });
+
+  test('T32: v7 preserva forma, cor e imagem local', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_import_forma_');
+    addTearDown(() => dir.delete(recursive: true));
+    final image = File(p.join(dir.path, 'forma.png'));
+    await image.writeAsBytes(const [1, 2, 3]);
+    final now = DateTime.now().toIso8601String();
+    final json = jsonEncode({
+      'version': 7,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Planeta',
+          'kind': 'planet',
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'shape': 'sphere',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'image_path': image.path,
+          'color': 0xFFD8B65A,
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 7);
+    expect(parsed.structureBlocks.single['shape'], 'sphere');
+    await ImportService().execute(parsed);
+
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(1)).single;
+    expect(block.shape, 'sphere');
+    expect(block.imagePath, image.path);
+    expect(block.color, 0xFFD8B65A);
+  });
+
+  test('T33: imagem de forma ausente vira nula com aviso', () async {
+    final now = DateTime.now().toIso8601String();
+    final json = jsonEncode({
+      'version': 7,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'shape': 'cone',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 4,
+          'image_path': 'images/faltando.png',
+        },
+      ],
+    });
+
+    final parsed = await ImportService().parse(json);
+    expect(parsed.structureBlocks.single['image_path'], isNull);
+    expect(
+      parsed.preview.warnings.any((w) => w.contains('forma ausente')),
+      isTrue,
     );
   });
 

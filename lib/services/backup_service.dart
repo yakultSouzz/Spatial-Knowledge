@@ -58,6 +58,7 @@ class BackupService {
       prepareList('scenes', 'image_path');
       prepareList('hotspots', 'customIconPath');
       prepareList('sceneParts', 'image_path');
+      prepareList('structureBlocks', 'image_path');
 
       for (final entry in imageNames.entries) {
         await encoder.addFile(File(entry.key), entry.value);
@@ -195,6 +196,7 @@ class BackupService {
       collect('scenes', 'image_path');
       collect('hotspots', 'customIconPath');
       collect('sceneParts', 'image_path');
+      collect('structureBlocks', 'image_path');
       return result;
     } catch (_) {
       throw const ImportException('backup.json inválido');
@@ -224,6 +226,7 @@ class BackupService {
     rewrite('scenes', 'image_path');
     rewrite('hotspots', 'customIconPath');
     rewrite('sceneParts', 'image_path');
+    rewrite('structureBlocks', 'image_path');
   }
 
   String _safeArchiveName(String name) {
@@ -296,6 +299,7 @@ class PreparedBackup {
     rewrite(parsed.scenes, 'image_path');
     rewrite(parsed.hotspots, 'customIconPath');
     rewrite(parsed.sceneParts, 'image_path');
+    rewrite(parsed.structureBlocks, 'image_path');
   }
 
   Future<void> dispose() async {

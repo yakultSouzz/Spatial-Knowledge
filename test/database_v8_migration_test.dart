@@ -11,7 +11,7 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('migra v8 para v10 preservando peças e criando target nulo', () async {
+  test('migra v8 para v11 preservando peças e criando target nulo', () async {
     final dir = await Directory.systemTemp.createTemp('ske_v8_');
     final path = p.join(dir.path, 'ske_v8.db');
 
@@ -67,7 +67,7 @@ void main() {
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 10);
+    expect(version.first.values.first, 11);
 
     final columns = await db.rawQuery('PRAGMA table_info(scene_parts)');
     final names = columns.map((row) => row['name']).toSet();

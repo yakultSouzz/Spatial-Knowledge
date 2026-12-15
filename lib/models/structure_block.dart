@@ -1,3 +1,11 @@
+const Set<String> structureBlockShapes = {
+  'box',
+  'cylinder',
+  'cone',
+  'sphere',
+  'plane',
+};
+
 class StructureBlock {
   final int? id;
   final int structureId;
@@ -12,6 +20,8 @@ class StructureBlock {
   final double sizeD;
   final double sizeH;
   final int sortOrder;
+  final String? imagePath;
+  final int? color;
 
   StructureBlock({
     this.id,
@@ -27,6 +37,8 @@ class StructureBlock {
     this.sizeD = 4,
     this.sizeH = 3,
     this.sortOrder = 0,
+    this.imagePath,
+    this.color,
   });
 
   factory StructureBlock.fromMap(Map<String, dynamic> map) {
@@ -44,6 +56,8 @@ class StructureBlock {
       sizeD: (map['size_d'] as num?)?.toDouble() ?? 4,
       sizeH: (map['size_h'] as num?)?.toDouble() ?? 3,
       sortOrder: (map['sort_order'] as int?) ?? 0,
+      imagePath: map['image_path'] as String?,
+      color: map['color'] as int?,
     );
   }
 
@@ -62,6 +76,8 @@ class StructureBlock {
       'size_d': sizeD,
       'size_h': sizeH,
       'sort_order': sortOrder,
+      'image_path': imagePath,
+      'color': color,
     };
   }
 
@@ -79,8 +95,12 @@ class StructureBlock {
     double? sizeD,
     double? sizeH,
     int? sortOrder,
+    String? imagePath,
+    int? color,
     bool clearScene = false,
     bool clearLabel = false,
+    bool clearImage = false,
+    bool clearColor = false,
   }) {
     return StructureBlock(
       id: id ?? this.id,
@@ -96,6 +116,8 @@ class StructureBlock {
       sizeD: sizeD ?? this.sizeD,
       sizeH: sizeH ?? this.sizeH,
       sortOrder: sortOrder ?? this.sortOrder,
+      imagePath: clearImage ? null : (imagePath ?? this.imagePath),
+      color: clearColor ? null : (color ?? this.color),
     );
   }
 }
