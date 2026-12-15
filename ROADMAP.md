@@ -51,6 +51,7 @@ Ordem por dependência técnica:
 - [x] **S7.2.1 — Orientação das imagens nas faces vestidas** (topo, base e esquerda corretos nas 6 faces; sem schema)
 - [x] **S8.1 — Estruturas e blocos de ambientes** (schema v10 com `structures`/`structure_blocks`; backup v6; hub só com ambientes/estruturas; `StructureScreen`)
 - [x] **S8.2 — Ver a Estrutura por fora (câmera orbital)** (sem schema; caixas vestidas com `scene_parts`, pan/zoom, hit-test e folha do bloco)
+- [x] **S8.2.1 — Refinos da estrutura** (chip legível, aviso sem vazar entre telas, andar N sem `y`, contagem do hub ao voltar)
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
 - [ ] **S8.3 — Cilindro, cone, esfera e plano com vestir**
 - [ ] **S8.4 — Iteração seguinte de formas/edição (escopo a definir)**
