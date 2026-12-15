@@ -154,7 +154,9 @@ class DatabaseHelper {
         );
       }
       if (!names.contains('color')) {
-        await db.execute('ALTER TABLE structure_blocks ADD COLUMN color INTEGER');
+        await db.execute(
+          'ALTER TABLE structure_blocks ADD COLUMN color INTEGER',
+        );
       }
     }
   }
@@ -803,7 +805,7 @@ class DatabaseHelper {
     double sizeH = 3,
     double rotY = 0,
   }) async {
-    if (!structureBlockShapes.contains(shape) || shape == 'box') {
+    if (!structureBlockShapes.contains(shape)) {
       throw ArgumentError('Forma inválida: $shape');
     }
     final db = await database;

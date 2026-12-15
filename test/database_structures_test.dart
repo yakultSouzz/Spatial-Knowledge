@@ -146,7 +146,12 @@ void main() {
   test('addShapeBlock empilha formas e salva imagem/cor', () async {
     final now = DateTime.now();
     final structureId = await DatabaseHelper.instance.insertStructure(
-      Structure(name: 'Planeta', kind: 'planet', createdAt: now, updatedAt: now),
+      Structure(
+        name: 'Planeta',
+        kind: 'planet',
+        createdAt: now,
+        updatedAt: now,
+      ),
     );
     await DatabaseHelper.instance.addShapeBlock(
       structureId,
@@ -174,11 +179,7 @@ void main() {
     final blocks = await DatabaseHelper.instance.getBlocksForStructure(
       structureId,
     );
-    expect(blocks.map((block) => block.shape), [
-      'cylinder',
-      'sphere',
-      'plane',
-    ]);
+    expect(blocks.map((block) => block.shape), ['cylinder', 'sphere', 'plane']);
     expect(blocks[0].posY, 0);
     expect(blocks[0].color, 0xFFD8B65A);
     expect(blocks[1].posY, 5);
@@ -193,6 +194,26 @@ void main() {
     ))[1];
     expect(updated.imagePath, isNull);
     expect(updated.color, 0xFF112233);
+  });
+
+  test('addShapeBlock aceita caixa decorativa', () async {
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Caixas', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.addShapeBlock(
+      structureId,
+      'box',
+      label: 'Caixa decorativa',
+      sizeW: 2,
+      sizeD: 2,
+      sizeH: 1,
+    );
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    );
+    expect(blocks.single.shape, 'box');
+    expect(blocks.single.label, 'Caixa decorativa');
   });
 
   test('reordena blocos recalculando pos_y e sort_order', () async {

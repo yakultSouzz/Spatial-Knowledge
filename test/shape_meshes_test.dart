@@ -136,6 +136,31 @@ void main() {
     expect(pBottom.dy, greaterThan(pTop.dy), reason: 'v plano invertido');
   });
 
+  test('hit-test encontra só triângulos da forma projetada', () {
+    final mesh = shapeMeshFor(block('cylinder'));
+    final camera = OrbitCamera(
+      yaw: 0,
+      pitch: 0,
+      distance: 20,
+      target: const Vec3(0, 4, 0),
+    );
+    const size = Size(800, 600);
+    const focal = 600.0;
+    Offset? project(Vec3 point) => camera.project(point, size, focal);
+    final front = mesh.triangles.firstWhere(
+      (triangle) =>
+          triangle.part == 'shape_cylinder_side' &&
+          shapeTriangleFrontFacing(triangle, camera.position),
+    );
+    final center = front.center;
+    final hit = project(center)!;
+    expect(shapeContainsScreenPoint(mesh, hit, project), isTrue);
+    expect(
+      shapeContainsScreenPoint(mesh, const Offset(5, 5), project),
+      isFalse,
+    );
+  });
+
   test('culling mantém só triângulos voltados para a câmera', () {
     final mesh = shapeMeshFor(block('cylinder'));
     final camera = OrbitCamera(

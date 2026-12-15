@@ -57,6 +57,32 @@ Vec3 shapeBlockCenter(StructureBlock block) =>
 bool shapeTriangleFrontFacing(ShapeMeshTriangle triangle, Vec3 cameraPos) =>
     isFaceFrontFacing(triangle.normal, triangle.center, cameraPos);
 
+bool shapeTriangleContainsScreenPoint(
+  ShapeMeshTriangle triangle,
+  Offset point,
+  Offset? Function(Vec3) project,
+) {
+  final a = project(triangle.a.position);
+  final b = project(triangle.b.position);
+  final c = project(triangle.c.position);
+  if (a == null || b == null || c == null) return false;
+  final ab =
+      (b.dx - a.dx) * (point.dy - a.dy) - (b.dy - a.dy) * (point.dx - a.dx);
+  final bc =
+      (c.dx - b.dx) * (point.dy - b.dy) - (c.dy - b.dy) * (point.dx - b.dx);
+  final ca =
+      (a.dx - c.dx) * (point.dy - c.dy) - (a.dy - c.dy) * (point.dx - c.dx);
+  return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
+}
+
+bool shapeContainsScreenPoint(
+  ShapeMesh mesh,
+  Offset point,
+  Offset? Function(Vec3) project,
+) => mesh.triangles.any(
+  (triangle) => shapeTriangleContainsScreenPoint(triangle, point, project),
+);
+
 List<StructureBlock> sortShapeBlocksByDepth(
   Iterable<StructureBlock> blocks,
   Vec3 cameraPos,

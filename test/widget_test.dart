@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
+import 'package:ske/widgets/structure_3d_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<void> _settleDb(WidgetTester tester, {int ms = 300}) async {
@@ -1249,11 +1251,15 @@ void _outsideTests() {
     expect(predio.labelStyle?.color, isNull);
     expect(theme.chipTheme.secondaryLabelStyle?.color, IsekaiColors.background);
     expect(theme.chipTheme.selectedColor, IsekaiColors.gold);
-    expect(cidade.labelStyle?.color ?? theme.chipTheme.labelStyle?.color,
-        IsekaiColors.goldSoft);
+    expect(
+      cidade.labelStyle?.color ?? theme.chipTheme.labelStyle?.color,
+      IsekaiColors.goldSoft,
+    );
   });
 
-  testWidgets('aviso some ao navegar para outra rota', (WidgetTester tester) async {
+  testWidgets('aviso some ao navegar para outra rota', (
+    WidgetTester tester,
+  ) async {
     final navKey = GlobalKey<NavigatorState>();
     final homeKey = GlobalKey();
     await tester.pumpWidget(
@@ -1361,10 +1367,7 @@ void _outsideTests() {
     expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
     await tester.tap(find.byKey(const Key('structure_view_toggle')));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(Key('structure_block_tile_$blockId')),
-      findsOneWidget,
-    );
+    expect(find.byKey(Key('structure_block_tile_$blockId')), findsOneWidget);
     await tester.tap(find.byKey(const Key('structure_view_toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
@@ -1478,7 +1481,6 @@ void _outsideTests() {
       );
     });
   });
-
   testWidgets('estrutura vazia mostra dica na vista Fora', (
     WidgetTester tester,
   ) async {
@@ -1489,6 +1491,7 @@ void _outsideTests() {
         Structure(name: 'Vazia', createdAt: now, updatedAt: now),
       );
     });
+
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
@@ -1500,5 +1503,55 @@ void _outsideTests() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('structure_empty_hint')), findsOneWidget);
     expect(find.text('[ Sem andares para mostrar ]'), findsOneWidget);
+  });
+
+  test('focal da vista externa usa abertura de 42 graus', () {
+    final focal = structureFocalFor(const Size(800, 600));
+    final expected = 800 / (2 * math.tan(42 * math.pi / 180));
+    expect(focal, closeTo(expected, 1e-6));
+  });
+
+  testWidgets('forma decorativa é desenhada e selecionável na vista Fora', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Planetas', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.addShapeBlock(
+        structureId,
+        'sphere',
+        label: 'Planeta',
+        sizeW: 4,
+        sizeD: 4,
+        sizeH: 4,
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_view_toggle')));
+    await tester.pumpAndSettle();
+
+    final finder = find.byKey(const Key('structure_3d_view'));
+    expect(finder, findsOneWidget);
+    final camera = _painterCamera(tester);
+    final size = tester.getSize(finder);
+    final point = camera.project(Vec3(0, 2, 0), size, structureFocalFor(size));
+    expect(point, isNotNull);
+    await tester.tapAt(point!);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    expect(find.text('Planeta'), findsOneWidget);
+    expect(find.byKey(Key('structure_remove_block_$blockId')), findsOneWidget);
   });
 }

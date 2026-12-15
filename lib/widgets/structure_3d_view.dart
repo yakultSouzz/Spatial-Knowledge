@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
+import 'package:ske/geometry/shape_meshes.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure_block.dart';
@@ -22,23 +23,74 @@ const Map<String, double> _outerShade = {
 };
 
 const int _outerSubdivisions = 6;
+const int _shapeShadowSamples = 24;
+
+const Map<String, double> _shapeShade = {
+  'shape_cylinder_side': 0.1,
+  'shape_cylinder_top': 0.04,
+  'shape_cylinder_bottom': 0.16,
+  'shape_cone_side': 0.1,
+  'shape_cone_base': 0.16,
+  'shape_sphere': 0.08,
+  'shape_plane': 0.06,
+};
 
 Color _moldColor(String partType) => switch (partType) {
-      'piece_wall_front' => IsekaiMoldColors.wallFront,
-      'piece_wall_right' => IsekaiMoldColors.wallRight,
-      'piece_wall_back' => IsekaiMoldColors.wallBack,
-      'piece_wall_left' => IsekaiMoldColors.wallLeft,
-      'piece_ceiling' => IsekaiMoldColors.ceiling,
-      _ => IsekaiMoldColors.floor,
-    };
+  'piece_wall_front' => IsekaiMoldColors.wallFront,
+  'piece_wall_right' => IsekaiMoldColors.wallRight,
+  'piece_wall_back' => IsekaiMoldColors.wallBack,
+  'piece_wall_left' => IsekaiMoldColors.wallLeft,
+  'piece_ceiling' => IsekaiMoldColors.ceiling,
+  _ => IsekaiMoldColors.floor,
+};
 
-FaceUvMapping _outerUvMapping(String partType) =>
-    partType == 'piece_ceiling'
-        ? const FaceUvMapping(flipV: true)
-        : const FaceUvMapping();
+FaceUvMapping _outerUvMapping(String partType) => partType == 'piece_ceiling'
+    ? const FaceUvMapping(flipV: true)
+    : const FaceUvMapping();
+
+Color _shapeColor(StructureBlock block) =>
+    Color(block.color ?? IsekaiMoldColors.wallFront.toARGB32());
+
+ImageUvRect _shapeUvRect(
+  ShapeMeshTriangle triangle,
+  StructureBlock block,
+  ui.Image image,
+) {
+  final width = image.width.toDouble();
+  final height = image.height.toDouble();
+  if (triangle.part == 'shape_cylinder_side' ||
+      triangle.part == 'shape_cone_side' ||
+      triangle.part == 'shape_sphere') {
+    return ImageUvRect(left: 0, top: 0, width: width, height: height);
+  }
+  final aspect = triangle.part == 'shape_plane'
+      ? block.sizeW / math.max(block.sizeH, 1e-6)
+      : 1.0;
+  return ImageUvRect.cover(
+    faceAspectWOverH: aspect,
+    imageWidth: width,
+    imageHeight: height,
+  );
+}
+
+class _PaintItem {
+  const _PaintItem({
+    required this.block,
+    required this.depth,
+    required this.order,
+    this.face,
+    this.mesh,
+  });
+
+  final StructureBlock block;
+  final Vec3 depth;
+  final int order;
+  final OuterFace? face;
+  final ShapeMesh? mesh;
+}
 
 double structureFocalFor(Size size) =>
-    math.max(0.88, (size.width / size.height) / math.tan(35 * math.pi / 180)) *
+    math.max(0.88, (size.width / size.height) / math.tan(42 * math.pi / 180)) *
     size.height /
     2;
 
@@ -100,6 +152,8 @@ class _Structure3DViewState extends State<Structure3DView> {
   Set<String> _imagePaths() {
     final paths = <String>{};
     for (final block in widget.blocks) {
+      final blockPath = block.imagePath?.trim();
+      if (blockPath != null && blockPath.isNotEmpty) paths.add(blockPath);
       if (block.sceneId == null) continue;
       for (final part in widget.parts[block.sceneId] ?? const <ScenePart>[]) {
         if (!part.partType.startsWith('piece_')) continue;
@@ -165,6 +219,22 @@ class _Structure3DViewState extends State<Structure3DView> {
       if (faceContainsScreenPoint(face, point, project)) {
         widget.onSelectBlock(face.block);
         return;
+      }
+    }
+    final shapes = sortShapeBlocksByDepth(
+      widget.blocks.where((block) => block.shape != 'box'),
+      widget.camera.position,
+    );
+    for (final block in shapes.reversed) {
+      final mesh = shapeMeshFor(block);
+      for (final triangle in mesh.triangles) {
+        if (!shapeTriangleFrontFacing(triangle, widget.camera.position)) {
+          continue;
+        }
+        if (shapeTriangleContainsScreenPoint(triangle, point, project)) {
+          widget.onSelectBlock(block);
+          return;
+        }
       }
     }
     widget.onSelectBlock(null);
@@ -258,8 +328,7 @@ class _StructurePainter extends CustomPainter {
   final Map<String, ui.Image> images;
   final int? selectedBlockId;
 
-  Offset? project(Vec3 point, Size size) =>
-      camera.project(point, size, focal);
+  Offset? project(Vec3 point, Size size) => camera.project(point, size, focal);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -269,21 +338,89 @@ class _StructurePainter extends CustomPainter {
       Paint()..color = IsekaiColors.background,
     );
     _ground(canvas, size);
-    final faces = <OuterFace>[];
-    for (final block in blocks) {
-      for (final face in boxOuterFaces(block)) {
-        if (face.partType == 'piece_floor') continue;
-        if (!isFaceFrontFacing(face.normal, face.center, camera.position)) {
-          continue;
-        }
-        if (project(face.center, size) == null) continue;
-        faces.add(face);
+    _blockShadows(canvas, size);
+    final items = _paintItems(size);
+    for (final item in items) {
+      if (item.face != null) {
+        _face(canvas, size, item.face!);
+      } else if (item.mesh != null) {
+        _shape(canvas, size, item.block, item.mesh!);
       }
     }
-    for (final face in sortFacesByDepth(faces, camera.position)) {
-      _face(canvas, size, face);
+    _labels(canvas, size, items.map((item) => item.block));
+  }
+
+  List<_PaintItem> _paintItems(Size size) {
+    final items = <_PaintItem>[];
+    var order = 0;
+    for (final block in blocks) {
+      if (block.shape == 'box') {
+        for (final face in boxOuterFaces(block)) {
+          if (face.partType == 'piece_floor') continue;
+          if (!isFaceFrontFacing(face.normal, face.center, camera.position)) {
+            continue;
+          }
+          if (project(face.center, size) == null) continue;
+          items.add(
+            _PaintItem(
+              block: block,
+              depth: face.center,
+              order: order++,
+              face: face,
+            ),
+          );
+        }
+        continue;
+      }
+      final mesh = shapeMeshFor(block);
+      final visible = mesh.triangles
+          .where(
+            (triangle) =>
+                shapeTriangleFrontFacing(triangle, camera.position) &&
+                project(triangle.center, size) != null,
+          )
+          .toList();
+      if (visible.isEmpty) continue;
+      items.add(
+        _PaintItem(
+          block: block,
+          depth: shapeBlockCenter(block),
+          order: order++,
+          mesh: ShapeMesh(visible),
+        ),
+      );
     }
-    _labels(canvas, size, faces);
+    items.sort((a, b) {
+      final depth = b.depth
+          .distanceTo(camera.position)
+          .compareTo(a.depth.distanceTo(camera.position));
+      return depth != 0 ? depth : a.order.compareTo(b.order);
+    });
+    return items;
+  }
+
+  void _blockShadows(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.16)
+      ..style = PaintingStyle.fill;
+    for (final block in blocks) {
+      final rx = math.max(block.sizeW / 2, 0.15);
+      final rz = math.max(block.sizeD / 2, 0.15);
+      final points = <Offset>[];
+      for (var i = 0; i < _shapeShadowSamples; i++) {
+        final angle = i * math.pi * 2 / _shapeShadowSamples;
+        final local = Vec3(rx * math.cos(angle), 0, rz * math.sin(angle));
+        final point =
+            rotateY(local, block.rotY) +
+            Vec3(block.posX, block.posY + 0.01, block.posZ);
+        final projected = project(point, size);
+        if (projected == null) break;
+        points.add(projected);
+      }
+      if (points.length == _shapeShadowSamples) {
+        canvas.drawPath(Path()..addPolygon(points, true), paint);
+      }
+    }
   }
 
   void _ground(Canvas canvas, Size size) {
@@ -307,10 +444,7 @@ class _StructurePainter extends CustomPainter {
       if (corner == null) return;
       points.add(corner);
     }
-    canvas.drawPath(
-      Path()..addPolygon(points, true),
-      shadow,
-    );
+    canvas.drawPath(Path()..addPolygon(points, true), shadow);
     final grid = Paint()
       ..color = IsekaiMoldColors.planGrid.withValues(alpha: 0.45)
       ..strokeWidth = 1;
@@ -331,13 +465,97 @@ class _StructurePainter extends CustomPainter {
     if (sceneId == null) return null;
     for (final part in parts[sceneId] ?? const <ScenePart>[]) {
       if (part.partType != face.partType) continue;
-      if ((part.imagePath ?? '').trim().isEmpty &&
-          part.targetSceneId == null) {
+      if ((part.imagePath ?? '').trim().isEmpty && part.targetSceneId == null) {
         continue;
       }
       return part;
     }
     return null;
+  }
+
+  void _shape(Canvas canvas, Size size, StructureBlock block, ShapeMesh mesh) {
+    final imagePath = block.imagePath?.trim() ?? '';
+    final image = imagePath.isEmpty ? null : images[imagePath];
+    final positions = <Offset>[];
+    final uvs = <Offset>[];
+    final indices = <int>[];
+    final polygons = <List<Offset>>[];
+    final shades = <double>[];
+    for (final triangle in mesh.triangles) {
+      final a = project(triangle.a.position, size);
+      final b = project(triangle.b.position, size);
+      final c = project(triangle.c.position, size);
+      if (a == null || b == null || c == null) continue;
+      final base = positions.length;
+      positions.addAll([a, b, c]);
+      indices.addAll([base, base + 1, base + 2]);
+      if (image != null) {
+        final rect = _shapeUvRect(triangle, block, image);
+        uvs.addAll([
+          Offset(
+            rect.left + triangle.a.uv.dx * rect.width,
+            rect.top + triangle.a.uv.dy * rect.height,
+          ),
+          Offset(
+            rect.left + triangle.b.uv.dx * rect.width,
+            rect.top + triangle.b.uv.dy * rect.height,
+          ),
+          Offset(
+            rect.left + triangle.c.uv.dx * rect.width,
+            rect.top + triangle.c.uv.dy * rect.height,
+          ),
+        ]);
+      }
+      polygons.add([a, b, c]);
+      shades.add(_shapeShade[triangle.part] ?? 0.1);
+    }
+    if (positions.isEmpty) return;
+
+    if (image != null) {
+      final vertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: uvs,
+        indices: indices,
+      );
+      canvas.drawVertices(
+        vertices,
+        ui.BlendMode.srcOver,
+        Paint()
+          ..shader = ui.ImageShader(
+            image,
+            ui.TileMode.clamp,
+            ui.TileMode.clamp,
+            Matrix4.identity().storage,
+            filterQuality: ui.FilterQuality.medium,
+          ),
+      );
+      vertices.dispose();
+    } else {
+      final fill = Paint()..color = _shapeColor(block);
+      for (final polygon in polygons) {
+        canvas.drawPath(Path()..addPolygon(polygon, true), fill);
+      }
+    }
+
+    final selected = block.id != null && block.id == selectedBlockId;
+    final edge = Paint()
+      ..color = selected
+          ? IsekaiColors.gold
+          : Color.lerp(_shapeColor(block), IsekaiColors.background, 0.45)!
+      ..strokeWidth = selected ? 2.5 : 0.8
+      ..style = PaintingStyle.stroke;
+    for (var i = 0; i < polygons.length; i++) {
+      final path = Path()..addPolygon(polygons[i], true);
+      final shade = shades[i];
+      if (shade > 0) {
+        canvas.drawPath(
+          path,
+          Paint()..color = const Color(0xFF000000).withValues(alpha: shade),
+        );
+      }
+      canvas.drawPath(path, edge);
+    }
   }
 
   void _face(Canvas canvas, Size size, OuterFace face) {
@@ -346,9 +564,7 @@ class _StructurePainter extends CustomPainter {
         ? null
         : scenes[face.block.sceneId];
     final orphan = face.block.sceneId != null && scene == null;
-    final image = part == null
-        ? null
-        : images[(part.imagePath ?? '').trim()];
+    final image = part == null ? null : images[(part.imagePath ?? '').trim()];
     if (image != null) {
       _textured(canvas, size, face, part!, image);
     } else {
@@ -368,8 +584,13 @@ class _StructurePainter extends CustomPainter {
     }
   }
 
-  void _textured(Canvas canvas, Size size, OuterFace face, ScenePart part,
-      ui.Image image) {
+  void _textured(
+    Canvas canvas,
+    Size size,
+    OuterFace face,
+    ScenePart part,
+    ui.Image image,
+  ) {
     final uvRect = ImageUvRect.cover(
       faceAspectWOverH: face.width / face.height,
       imageWidth: image.width.toDouble(),
@@ -444,8 +665,12 @@ class _StructurePainter extends CustomPainter {
     _facePath(canvas, size, face, border);
   }
 
-  void _solid(Canvas canvas, Size size, OuterFace face,
-      {required bool orphan}) {
+  void _solid(
+    Canvas canvas,
+    Size size,
+    OuterFace face, {
+    required bool orphan,
+  }) {
     _facePath(
       canvas,
       size,
@@ -486,12 +711,12 @@ class _StructurePainter extends CustomPainter {
       ..color = selected
           ? IsekaiColors.gold
           : orphan
-              ? Colors.grey.shade400
-              : Color.lerp(
-                    _moldColor(face.partType),
-                    IsekaiColors.background,
-                    0.45,
-                  )!
+          ? Colors.grey.shade400
+          : Color.lerp(
+              _moldColor(face.partType),
+              IsekaiColors.background,
+              0.45,
+            )!
       ..strokeWidth = selected ? 3.5 : 1.2
       ..style = PaintingStyle.stroke;
   }
@@ -506,26 +731,24 @@ class _StructurePainter extends CustomPainter {
     canvas.drawPath(Path()..addPolygon(points, true), paint);
   }
 
-  void _labels(Canvas canvas, Size size, List<OuterFace> faces) {
+  void _labels(Canvas canvas, Size size, Iterable<StructureBlock> blocks) {
     final seen = <int>{};
-    for (final face in faces) {
-      final id = face.block.id ?? face.block.sortOrder;
+    for (final block in blocks) {
+      final id = block.id ?? block.sortOrder;
       if (!seen.add(id)) continue;
-      final center = project(face.center, size);
+      final center = project(shapeBlockCenter(block), size);
       if (center == null) continue;
-      final scene = face.block.sceneId == null
-          ? null
-          : scenes[face.block.sceneId];
-      final title = face.block.sceneId != null && scene == null
+      final scene = block.sceneId == null ? null : scenes[block.sceneId];
+      final title = block.sceneId != null && scene == null
           ? '[Ambiente não encontrado]'
-          : face.block.label ?? scene?.name ?? 'Andar';
+          : block.label ?? scene?.name ?? 'Andar';
       final painter = TextPainter(
         text: TextSpan(
           text: title,
           style: TextStyle(
             fontFamily: isekaiSerif,
             fontSize: 11,
-            color: scene == null && face.block.sceneId != null
+            color: scene == null && block.sceneId != null
                 ? Colors.redAccent
                 : IsekaiColors.goldSoft,
           ),
