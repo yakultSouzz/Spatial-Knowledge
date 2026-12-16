@@ -172,11 +172,11 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Câmera orbital com `yaw = 0°` em `-Z`, `pitch` de `-10°` a `80°`, distância limitada pela caixa envoltória e alvo no centro. Pan e zoom usam o mesmo gesto de escala; toque só hit-testa quando não houve arraste.
 - Hit-test exige face voltada para a câmera e ponto dentro do quadrilátero projetado. A folha do bloco repete as regras de órfão do S8.1; entrar no ambiente e voltar preserva a câmera porque ela vive na tela pai.
 - Imagens são cacheadas por caminho com leitura síncrona no teste de widget; arquivo ausente cai na cor do molde sem quebrar o desenho. `getAllSceneParts()` evita consulta por bloco.
-- Próximo: **S8.3** com cilindro, cone, esfera e plano com vestir; depois S8.4/S8.5 e, mais adiante, Passo B (schema **v11**).
+- **S8.3 concluído** com cilindro, cone, esfera e plano com vestir; depois S8.4/S8.5 e, mais adiante, Passo B (schema **v12**).
 
 ## Plano atualizado (09/12/2026)
 
-- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2, S7.2.1, S8.1, S8.2.
+- **Feitos:** S1, S2, S3, S4, S4.1, S4.2, S5, S5.1, S6, S7.1, S7.2, S7.2.1, S8.1, S8.2, S8.2.1, S8.3.
 - **S4 — chão pela perspectiva (10/12/2026):** decidido que **`scenes.floor_y` não nulo = chão ligado**. Ligar o Chão no construtor grava o **horizonte confirmado** em `floor_y`; desligar grava nulo. A grade é só de edição (memória). Com chão ligado, hotspots abaixo do horizonte recebem escala `g(y)` (mínimo 0,5) e sombra elíptica de contato; lugares antigos (`floor_y` nulo) ficam exatamente como antes. Sem schema novo.
 - **S4.1 — refinamentos (10/12/2026):** a sombra fica centralizada sob a base do ícone e acompanha a escala; `groundScale` afeta **só o ícone** (o rótulo mantém tamanho e legibilidade); a dica do Chão aparece só sem horizonte nas guias e no topo da foto, longe do botão +.
 - **S4.2 — chão por objeto e backup com imagens (11/12/2026):** `hotspots.on_ground` (schema v8) decide por objeto se ele pousa no chão; novos hotspots nascem flutuando e o switch aparece na criação e no long-press do construtor. O backup v4 vira `.zip` com `backup.json` + `images/`; a pasta de mídia é a de documentos do app. A migração v7→v8 marca `on_ground=1` nos hotspots de cenas com `floor_y`.
@@ -190,5 +190,6 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S7.3 — slots volumétricos:** colunas e peças volumétricas como slots, com sombra e escala por profundidade.
 - **S8.1 — estruturas e blocos (14/12/2026):** schema **v10**, backup **v6**. Ambientes empilháveis em `StructureScreen`; a lista de cenas de foto sai do hub, mas os dados continuam. Excluir ambiente deixa bloco órfão; excluir estrutura nunca apaga ambientes.
 - **S8.2 — ver a Estrutura por fora (14/12/2026):** sem schema/backup novos. Caixas vestidas com as faces externas, câmera orbital, hit-test e folha do bloco. UV externo espelha na horizontal; teto com `flipV`; câmera preservada ao entrar no ambiente. Próximo: **S8.3 — cilindro, cone, esfera e plano com vestir**, depois S8.4/S8.5.
-- **S8.3/S8.4/S8.5** — próximas iterações: S8.3 traz cilindro, cone, esfera e plano com vestir; S8.4 e S8.5 têm escopo a definir. Depois vem o Passo B (schema **v11**).
+- **S8.3 — formas decorativas (16/12/2026):** cilindro, cone, esfera e plano no schema **v11** e backup **v7**. Formas são exteriores (`scene_id` nulo), vestem com imagem ou cor e não oferecem `Entrar`. O alternador foi para o menu ⋮; `+` abre Andar/Forma; editor com posição/tamanho/giro usa passos de 0,5 m e 15°.
+- **S8.4/S8.5** — próximas iterações com escopo a definir. Depois vem o Passo B (schema **v12**).
 - **Passo C** — notas com links, busca, grafo e percurso numerado.

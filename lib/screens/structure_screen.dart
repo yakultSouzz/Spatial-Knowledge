@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/orbit_camera.dart';
@@ -7,6 +8,7 @@ import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
 import 'package:ske/screens/room_screen.dart';
+import 'package:ske/services/file_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
 import 'package:ske/widgets/structure_3d_view.dart';
 
@@ -17,10 +19,41 @@ String _formatMeasure(double value) {
 
 String _andarLabel(int count) => count == 1 ? '1 andar' : '$count andares';
 
+const Map<String, String> _shapeNames = {
+  'box': 'Caixa decorativa',
+  'cylinder': 'Cilindro',
+  'cone': 'Cone',
+  'sphere': 'Esfera',
+  'plane': 'Plano',
+};
+
+const Map<String, IconData> _shapeIcons = {
+  'box': Icons.crop_square,
+  'cylinder': Icons.circle_outlined,
+  'cone': Icons.change_history,
+  'sphere': Icons.bubble_chart,
+  'plane': Icons.rectangle_outlined,
+};
+
+const List<int> _shapeColors = [
+  0xFFD8B65A,
+  0xFF6E8CA0,
+  0xFF8E6E9E,
+  0xFFA85C4A,
+  0xFF4F7A5B,
+];
+
+String _shapeName(String shape) => _shapeNames[shape] ?? 'Forma';
+
 class StructureScreen extends StatefulWidget {
-  const StructureScreen({super.key, required this.structureId});
+  const StructureScreen({
+    super.key,
+    required this.structureId,
+    this.pickShapeImage,
+  });
 
   final int structureId;
+  final Future<String?> Function()? pickShapeImage;
 
   @override
   State<StructureScreen> createState() => _StructureScreenState();
@@ -40,27 +73,27 @@ class _StructureScreenState extends State<StructureScreen> {
   }
 
   Future<_StructureData> _prepare() => _load().then((data) {
-        if (!mounted) return data;
-        final bounds = boundsForBlocks(data.blocks);
-        final camera = OrbitCamera(
-          yaw: 30,
-          pitch: 20,
-          distance: 1,
-          target: bounds.center,
-          bounds: bounds,
-        ).fitTo(bounds);
-        setState(() {
-          _camera ??= camera;
-          _viewMode ??= data.blocks.any(
-                  (block) =>
-                      block.sceneId != null &&
-                      data.scenes.containsKey(block.sceneId),
-                )
-              ? StructureViewMode.outside
-              : StructureViewMode.list;
-        });
-        return data;
-      });
+    if (!mounted) return data;
+    final bounds = boundsForBlocks(data.blocks);
+    final camera = OrbitCamera(
+      yaw: 30,
+      pitch: 20,
+      distance: 1,
+      target: bounds.center,
+      bounds: bounds,
+    ).fitTo(bounds);
+    setState(() {
+      _camera ??= camera;
+      _viewMode ??=
+          data.blocks.any(
+            (block) =>
+                block.sceneId != null && data.scenes.containsKey(block.sceneId),
+          )
+          ? StructureViewMode.outside
+          : StructureViewMode.list;
+    });
+    return data;
+  });
 
   Future<_StructureData> _load() async {
     final results = await Future.wait<Object?>([
@@ -119,6 +152,15 @@ class _StructureScreenState extends State<StructureScreen> {
   ) async {
     final scene = block.sceneId == null ? null : data.scenes[block.sceneId];
     final orphan = block.sceneId != null && scene == null;
+    final decorative = block.sceneId == null;
+    final title = orphan
+        ? '[Ambiente não encontrado]'
+        : decorative
+        ? block.label ?? _shapeName(block.shape)
+        : block.label ?? scene?.name ?? 'Andar';
+    final subtitle = decorative
+        ? '${_shapeName(block.shape)} • '
+        : 'Andar ${block.sortOrder + 1} • ';
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -130,9 +172,7 @@ class _StructureScreenState extends State<StructureScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                orphan
-                    ? '[Ambiente não encontrado]'
-                    : block.label ?? scene?.name ?? 'Andar',
+                title,
                 style: const TextStyle(
                   fontFamily: isekaiSerif,
                   fontSize: 18,
@@ -141,7 +181,7 @@ class _StructureScreenState extends State<StructureScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Andar ${block.sortOrder + 1} • '
+                '$subtitle'
                 '${_formatMeasure(block.sizeW)} × '
                 '${_formatMeasure(block.sizeD)} × '
                 '${_formatMeasure(block.sizeH)} m',
@@ -161,11 +201,42 @@ class _StructureScreenState extends State<StructureScreen> {
                   label: const Text('Entrar'),
                 ),
               if (!orphan && scene?.id != null) const SizedBox(height: 8),
+              FilledButton.icon(
+                key: const Key('structure_edit_block_button'),
+                onPressed: () => Navigator.of(sheetContext).pop('edit'),
+                icon: const Icon(Icons.tune),
+                label: const Text('Editar'),
+              ),
+              const SizedBox(height: 8),
+              if (decorative) ...[
+                const Text(
+                  '[Formas são só exteriores]',
+                  style: TextStyle(fontSize: 12, color: IsekaiColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('shape_dress_button'),
+                  onPressed: () => Navigator.of(sheetContext).pop('dress'),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Vestir forma'),
+                ),
+                if ((block.imagePath ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('shape_clear_image_button'),
+                    onPressed: () =>
+                        Navigator.of(sheetContext).pop('clear_image'),
+                    icon: const Icon(Icons.image_not_supported_outlined),
+                    label: const Text('Remover imagem'),
+                  ),
+                ],
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
-                key: Key('structure_remove_block_${block.id}'),
+                key: const Key('structure_remove_block_button'),
                 onPressed: () => Navigator.of(sheetContext).pop('remove'),
                 icon: const Icon(Icons.delete_outline),
-                label: const Text('Remover andar'),
+                label: Text(decorative ? 'Remover forma' : 'Remover andar'),
               ),
             ],
           ),
@@ -175,11 +246,21 @@ class _StructureScreenState extends State<StructureScreen> {
     if (!mounted || action == null) return;
     if (action == 'enter' && scene != null && scene.id != null) {
       await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => RoomScreen(sceneId: scene.id),
-        ),
+        MaterialPageRoute<void>(builder: (_) => RoomScreen(sceneId: scene.id)),
       );
       if (mounted) _reload();
+      return;
+    }
+    if (action == 'edit') {
+      await _editBlock(block);
+      return;
+    }
+    if (action == 'dress' && decorative) {
+      await _dressShape(block);
+      return;
+    }
+    if (action == 'clear_image' && decorative) {
+      await _clearShapeImage(block);
       return;
     }
     if (action == 'remove' && block.id != null) {
@@ -187,7 +268,10 @@ class _StructureScreenState extends State<StructureScreen> {
       if (!mounted) return;
       _selectedBlockId = null;
       _reload();
-      showIsekaiMessage(context, 'Andar removido');
+      showIsekaiMessage(
+        context,
+        decorative ? 'Forma removida' : 'Andar removido',
+      );
     }
   }
 
@@ -244,6 +328,182 @@ class _StructureScreenState extends State<StructureScreen> {
     }
     _reload();
     showIsekaiMessage(context, 'Andar adicionado');
+  }
+
+  Future<void> _showAddSheet(_StructureData data) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            key: const Key('structure_add_sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  key: const Key('add_floor_button'),
+                  leading: const Icon(Icons.meeting_room),
+                  title: const Text('Andar (ambiente)'),
+                  onTap: () => Navigator.of(sheetContext).pop('floor'),
+                ),
+                ListTile(
+                  key: const Key('add_shape_button'),
+                  leading: const Icon(Icons.category_outlined),
+                  title: const Text('Forma'),
+                  onTap: () => Navigator.of(sheetContext).pop('shape'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'floor') {
+      await _addFloor(data);
+      return;
+    }
+    final shape = await _showShapeChoice();
+    if (!mounted || shape == null) return;
+    await _addShape(shape);
+  }
+
+  Future<String?> _showShapeChoice() {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            key: const Key('shape_choice_sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Escolha a forma',
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 18,
+                    color: IsekaiColors.goldSoft,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final entry in _shapeNames.entries)
+                  ListTile(
+                    key: Key('shape_option_${entry.key}'),
+                    leading: Icon(_shapeIcons[entry.key] ?? Icons.category),
+                    title: Text(entry.value),
+                    onTap: () => Navigator.of(sheetContext).pop(entry.key),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _pickShapeImage() async {
+    final override = widget.pickShapeImage;
+    if (override != null) return override();
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    return FileService().saveImagePermanently(picked.path);
+  }
+
+  Future<_ShapeFormResult?> _showShapeForm({
+    required String shape,
+    StructureBlock? block,
+    bool includePosition = false,
+  }) {
+    return showModalBottomSheet<_ShapeFormResult>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ShapeFormSheet(
+        shape: shape,
+        block: block,
+        pickImage: _pickShapeImage,
+        includePosition: includePosition,
+        decorative: block == null || block.sceneId == null,
+      ),
+    );
+  }
+
+  Future<void> _addShape(String shape) async {
+    final result = await _showShapeForm(shape: shape);
+    if (!mounted || result == null) return;
+    await DatabaseHelper.instance.addShapeBlock(
+      widget.structureId,
+      shape,
+      label: result.label,
+      sizeW: result.sizeW,
+      sizeD: result.sizeD,
+      sizeH: result.sizeH,
+      rotY: result.rotY,
+      imagePath: result.imagePath,
+      color: result.color,
+    );
+    if (!mounted) return;
+    _reload();
+    showIsekaiMessage(context, 'Forma adicionada');
+  }
+
+  Future<void> _editBlock(StructureBlock block) async {
+    final result = await _showShapeForm(
+      shape: block.shape,
+      block: block,
+      includePosition: true,
+    );
+    if (!mounted || result == null) return;
+    final clearLabel = result.label == null || result.label!.trim().isEmpty;
+    final decorative = block.sceneId == null;
+    await DatabaseHelper.instance.updateStructureBlock(
+      block.copyWith(
+        label: clearLabel ? null : result.label!.trim(),
+        clearLabel: clearLabel,
+        posX: result.posX,
+        posY: result.posY,
+        posZ: result.posZ,
+        sizeW: result.sizeW,
+        sizeD: result.sizeD,
+        sizeH: result.sizeH,
+        rotY: result.rotY,
+        imagePath: decorative ? result.imagePath : null,
+        clearImage: decorative && result.clearImage,
+        color: decorative ? result.color : null,
+        clearColor: decorative && result.clearColor,
+      ),
+    );
+    if (!mounted) return;
+    _reload();
+    showIsekaiMessage(
+      context,
+      decorative ? 'Forma atualizada' : 'Andar atualizado',
+    );
+  }
+
+  Future<void> _dressShape(StructureBlock block) async {
+    final path = await _pickShapeImage();
+    if (!mounted || path == null) return;
+    await DatabaseHelper.instance.updateStructureBlock(
+      block.copyWith(imagePath: path, clearImage: false),
+    );
+    if (!mounted) return;
+    _reload();
+    showIsekaiMessage(context, 'Imagem aplicada');
+  }
+
+  Future<void> _clearShapeImage(StructureBlock block) async {
+    await DatabaseHelper.instance.updateStructureBlock(
+      block.copyWith(clearImage: true),
+    );
+    if (!mounted) return;
+    _reload();
+    showIsekaiMessage(context, 'Imagem removida');
   }
 
   Future<void> _moveBlock(StructureBlock block, bool up) async {
@@ -359,22 +619,13 @@ class _StructureScreenState extends State<StructureScreen> {
         );
         return Scaffold(
           appBar: AppBar(
-            title: Text(structure.name),
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(structure.name),
+            ),
             actions: [
-              IconButton(
-                key: const Key('structure_view_toggle'),
-                icon: Icon(
-                  _viewMode == StructureViewMode.outside
-                      ? Icons.list_alt
-                      : Icons.domain_outlined,
-                ),
-                tooltip: _viewMode == StructureViewMode.outside
-                    ? 'Ver lista'
-                    : 'Ver por fora',
-                onPressed: _toggleView,
-              ),
-              if (_viewMode == StructureViewMode.outside &&
-                  _camera != null)
+              if (_viewMode == StructureViewMode.outside && _camera != null)
                 IconButton(
                   key: const Key('structure_reset_camera'),
                   icon: const Icon(Icons.filter_center_focus),
@@ -382,10 +633,27 @@ class _StructureScreenState extends State<StructureScreen> {
                   onPressed: _resetCamera,
                 ),
               IconButton(
-                key: const Key('add_floor_button'),
-                icon: const Icon(Icons.add_box_outlined),
-                tooltip: 'Adicionar andar',
-                onPressed: () => _addFloor(data),
+                key: const Key('structure_add_button'),
+                icon: const Icon(Icons.add),
+                tooltip: 'Adicionar',
+                onPressed: () => _showAddSheet(data),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('structure_view_toggle'),
+                icon: const Icon(Icons.more_vert),
+                tooltip: 'Mais opções',
+                onSelected: (_) => _toggleView(),
+                itemBuilder: (menuContext) => [
+                  PopupMenuItem<String>(
+                    key: const Key('structure_view_toggle_option'),
+                    value: 'toggle',
+                    child: Text(
+                      _viewMode == StructureViewMode.outside
+                          ? 'Ver lista'
+                          : 'Ver por fora',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -410,75 +678,83 @@ class _StructureScreenState extends State<StructureScreen> {
                   },
                 )
               : ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-            children: [
-              Container(
-                key: const Key('structure_summary'),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: IsekaiColors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: IsekaiColors.gold.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                   children: [
-                    const IsekaiIconFrame(icon: Icons.domain),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${_andarLabel(ascending.length)} • '
-                        'altura total ${_formatMeasure(totalHeight)} m',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: isekaiSerif,
-                          color: IsekaiColors.text,
-                          fontSize: 15,
+                    Container(
+                      key: const Key('structure_summary'),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: IsekaiColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: IsekaiColors.gold.withValues(alpha: 0.45),
                         ),
                       ),
+                      child: Row(
+                        children: [
+                          const IsekaiIconFrame(icon: Icons.domain),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '${_andarLabel(ascending.length)} • '
+                              'altura total ${_formatMeasure(totalHeight)} m',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: isekaiSerif,
+                                color: IsekaiColors.text,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(height: 14),
+                    if (displayBlocks.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 36),
+                        child: Text(
+                          'Nenhum andar nesta estrutura.\n'
+                          'Use + para empilhar um ambiente.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: IsekaiColors.textMuted),
+                        ),
+                      ),
+                    for (final block in displayBlocks) ...[
+                      _BlockCard(
+                        block: block,
+                        floorNumber: block.sortOrder + 1,
+                        scene: block.sceneId == null
+                            ? null
+                            : data.scenes[block.sceneId],
+                        canMoveUp:
+                            ascending.indexWhere(
+                              (item) => item.id == block.id,
+                            ) <
+                            ascending.length - 1,
+                        canMoveDown:
+                            ascending.indexWhere(
+                              (item) => item.id == block.id,
+                            ) >
+                            0,
+                        onTap:
+                            block.sceneId != null &&
+                                data.scenes.containsKey(block.sceneId)
+                            ? () =>
+                                  _openEnvironment(data.scenes[block.sceneId]!)
+                            : null,
+                        onMoveUp: () => _moveBlock(block, true),
+                        onMoveDown: () => _moveBlock(block, false),
+                        onRename: block.sceneId == null
+                            ? () => _editBlock(block)
+                            : () => _renameBlock(block),
+                        onRemove: () => _removeBlock(block),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              if (displayBlocks.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 36),
-                  child: Text(
-                    'Nenhum andar nesta estrutura.\n'
-                    'Use + para empilhar um ambiente.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: IsekaiColors.textMuted),
-                  ),
-                ),
-              for (final block in displayBlocks) ...[
-                _BlockCard(
-                  block: block,
-                  floorNumber: block.sortOrder + 1,
-                  scene: block.sceneId == null
-                      ? null
-                      : data.scenes[block.sceneId],
-                  canMoveUp:
-                      ascending.indexWhere((item) => item.id == block.id) <
-                      ascending.length - 1,
-                  canMoveDown:
-                      ascending.indexWhere((item) => item.id == block.id) > 0,
-                  onTap:
-                      block.sceneId != null &&
-                          data.scenes.containsKey(block.sceneId)
-                      ? () => _openEnvironment(data.scenes[block.sceneId]!)
-                      : null,
-                  onMoveUp: () => _moveBlock(block, true),
-                  onMoveDown: () => _moveBlock(block, false),
-                  onRename: () => _renameBlock(block),
-                  onRemove: () => _removeBlock(block),
-                ),
-                const SizedBox(height: 10),
-              ],
-            ],
-          ),
         );
       },
     );
@@ -512,9 +788,15 @@ class _BlockCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final orphan = scene == null;
-    final title = block.label ?? scene?.name ?? '[Ambiente não encontrado]';
-    final measures = '${_formatMeasure(block.sizeW)} × '
+    final decorative = block.sceneId == null;
+    final orphan = !decorative && scene == null;
+    final title =
+        block.label ??
+        (decorative
+            ? _shapeName(block.shape)
+            : scene?.name ?? '[Ambiente não encontrado]');
+    final measures =
+        '${_formatMeasure(block.sizeW)} × '
         '${_formatMeasure(block.sizeD)} × '
         '${_formatMeasure(block.sizeH)} m';
     final radius = BorderRadius.circular(10);
@@ -538,7 +820,11 @@ class _BlockCard extends StatelessWidget {
           child: Row(
             children: [
               IsekaiIconFrame(
-                icon: orphan ? Icons.warning_amber : Icons.layers,
+                icon: decorative
+                    ? _shapeIcons[block.shape] ?? Icons.category
+                    : orphan
+                    ? Icons.warning_amber
+                    : Icons.layers,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -557,7 +843,7 @@ class _BlockCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    if (!orphan && block.label != null)
+                    if (!decorative && !orphan && block.label != null)
                       Text(
                         scene!.name,
                         maxLines: 1,
@@ -567,7 +853,17 @@ class _BlockCard extends StatelessWidget {
                           color: IsekaiColors.textMuted,
                         ),
                       ),
-                    if (!orphan)
+                    if (decorative)
+                      Text(
+                        'Forma • ${_shapeName(block.shape)} • $measures',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: IsekaiColors.textMuted,
+                        ),
+                      ),
+                    if (!decorative && !orphan)
                       Text(
                         'Andar $floorNumber • $measures',
                         maxLines: 1,
@@ -594,7 +890,7 @@ class _BlockCard extends StatelessWidget {
               ),
               PopupMenuButton<String>(
                 key: Key('block_menu_${block.id}'),
-                tooltip: 'Opções do andar',
+                tooltip: decorative ? 'Opções da forma' : 'Opções do andar',
                 onSelected: (value) {
                   if (value == 'rename') {
                     onRename();
@@ -603,20 +899,411 @@ class _BlockCard extends StatelessWidget {
                   }
                 },
                 itemBuilder: (context) => [
-                  const PopupMenuItem<String>(
+                  PopupMenuItem<String>(
+                    key: decorative
+                        ? const Key('structure_edit_block_button')
+                        : null,
                     value: 'rename',
-                    child: Text('Renomear andar'),
+                    child: Text(decorative ? 'Editar forma' : 'Renomear andar'),
                   ),
                   PopupMenuItem<String>(
                     key: Key('remove_block_${block.id}'),
                     value: 'remove',
-                    child: const Text('Remover andar'),
+                    child: Text(decorative ? 'Remover forma' : 'Remover andar'),
                   ),
                 ],
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ShapeFormResult {
+  const _ShapeFormResult({
+    required this.label,
+    required this.posX,
+    required this.posY,
+    required this.posZ,
+    required this.sizeW,
+    required this.sizeD,
+    required this.sizeH,
+    required this.rotY,
+    required this.imagePath,
+    required this.color,
+    required this.clearImage,
+    required this.clearColor,
+  });
+
+  final String? label;
+  final double posX;
+  final double posY;
+  final double posZ;
+  final double sizeW;
+  final double sizeD;
+  final double sizeH;
+  final double rotY;
+  final String? imagePath;
+  final int? color;
+  final bool clearImage;
+  final bool clearColor;
+}
+
+class _ShapeFormSheet extends StatefulWidget {
+  const _ShapeFormSheet({
+    required this.shape,
+    required this.pickImage,
+    this.block,
+    this.includePosition = false,
+    this.decorative = true,
+  });
+
+  final String shape;
+  final StructureBlock? block;
+  final Future<String?> Function() pickImage;
+  final bool includePosition;
+  final bool decorative;
+
+  @override
+  State<_ShapeFormSheet> createState() => _ShapeFormSheetState();
+}
+
+class _ShapeFormSheetState extends State<_ShapeFormSheet> {
+  late final TextEditingController _label;
+  late final TextEditingController _x;
+  late final TextEditingController _y;
+  late final TextEditingController _z;
+  late final TextEditingController _width;
+  late final TextEditingController _depth;
+  late final TextEditingController _height;
+  late final TextEditingController _rotation;
+  String? _imagePath;
+  int? _color;
+  bool _clearImage = false;
+  bool _clearColor = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final block = widget.block;
+    _label = TextEditingController(text: block?.label ?? '');
+    _x = TextEditingController(text: _formatMeasure(block?.posX ?? 0));
+    _y = TextEditingController(text: _formatMeasure(block?.posY ?? 0));
+    _z = TextEditingController(text: _formatMeasure(block?.posZ ?? 0));
+    _width = TextEditingController(text: _formatMeasure(block?.sizeW ?? 3));
+    _depth = TextEditingController(text: _formatMeasure(block?.sizeD ?? 3));
+    _height = TextEditingController(text: _formatMeasure(block?.sizeH ?? 3));
+    _rotation = TextEditingController(text: _formatMeasure(block?.rotY ?? 0));
+    _imagePath = block?.imagePath;
+    _color = block?.color;
+    _clearImage = false;
+    _clearColor = widget.decorative && block?.color == null;
+  }
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _x.dispose();
+    _y.dispose();
+    _z.dispose();
+    _width.dispose();
+    _depth.dispose();
+    _height.dispose();
+    _rotation.dispose();
+    super.dispose();
+  }
+
+  double _number(
+    TextEditingController controller,
+    double fallback, {
+    double min = 0.2,
+    double max = 50,
+  }) {
+    final value = double.tryParse(controller.text.replaceAll(',', '.'));
+    return (value ?? fallback).clamp(min, max).toDouble();
+  }
+
+  void _step(
+    TextEditingController controller,
+    double delta, {
+    double min = 0.2,
+    double max = 50,
+  }) {
+    final value = _number(controller, min, min: min, max: max);
+    final next = (value + delta).clamp(min, max).toDouble();
+    setState(() => controller.text = _formatMeasure(next));
+  }
+
+  Future<void> _pickImage() async {
+    final path = await widget.pickImage();
+    if (path == null || !mounted) return;
+    setState(() {
+      _imagePath = path;
+      _clearImage = false;
+    });
+  }
+
+  void _save() {
+    final label = _label.text.trim();
+    Navigator.of(context).pop(
+      _ShapeFormResult(
+        label: label.isEmpty ? null : label,
+        posX: _number(_x, 0, min: -50),
+        posY: _number(_y, 0, min: -50),
+        posZ: _number(_z, 0, min: -50),
+        sizeW: _number(_width, 3),
+        sizeD: _number(_depth, 3),
+        sizeH: _number(_height, 3),
+        rotY: _number(_rotation, 0, min: -180, max: 180),
+        imagePath: _clearImage ? null : _imagePath,
+        color: _clearColor ? null : _color,
+        clearImage: _clearImage,
+        clearColor: _clearColor,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        key: const Key('structure_block_edit_sheet'),
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 16,
+          bottom: 24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${widget.block == null ? 'Adicionar' : 'Editar'} '
+                '${widget.decorative ? _shapeName(widget.shape) : 'andar'}',
+                style: const TextStyle(
+                  fontFamily: isekaiSerif,
+                  fontSize: 18,
+                  color: IsekaiColors.goldSoft,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('shape_label_field'),
+                controller: _label,
+                decoration: const InputDecoration(labelText: 'Rótulo opcional'),
+              ),
+              if (widget.includePosition) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Posição (m)',
+                  style: TextStyle(color: IsekaiColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                _StepperField(
+                  keyBase: 'structure_block_pos_x',
+                  label: 'X',
+                  controller: _x,
+                  onMinus: () => _step(_x, -0.5, min: -50),
+                  onPlus: () => _step(_x, 0.5, min: -50),
+                ),
+                _StepperField(
+                  keyBase: 'structure_block_pos_y',
+                  label: 'Y',
+                  controller: _y,
+                  onMinus: () => _step(_y, -0.5, min: -50),
+                  onPlus: () => _step(_y, 0.5, min: -50),
+                ),
+                _StepperField(
+                  keyBase: 'structure_block_pos_z',
+                  label: 'Z',
+                  controller: _z,
+                  onMinus: () => _step(_z, -0.5, min: -50),
+                  onPlus: () => _step(_z, 0.5, min: -50),
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text(
+                'Tamanho (m) e giro',
+                style: TextStyle(color: IsekaiColors.textMuted),
+              ),
+              const SizedBox(height: 8),
+              _StepperField(
+                keyBase: 'shape_size_w',
+                label: 'Largura',
+                controller: _width,
+                onMinus: () => _step(_width, -0.5),
+                onPlus: () => _step(_width, 0.5),
+              ),
+              _StepperField(
+                keyBase: 'shape_size_d',
+                label: widget.shape == 'plane'
+                    ? 'Prof. (ign.)'
+                    : 'Profundidade',
+                controller: _depth,
+                onMinus: () => _step(_depth, -0.5),
+                onPlus: () => _step(_depth, 0.5),
+              ),
+              _StepperField(
+                keyBase: 'shape_size_h',
+                label: 'Altura',
+                controller: _height,
+                onMinus: () => _step(_height, -0.5),
+                onPlus: () => _step(_height, 0.5),
+              ),
+              _StepperField(
+                keyBase: 'shape_rot_y',
+                label: 'Giro (°)',
+                controller: _rotation,
+                onMinus: () => _step(_rotation, -15, min: -180, max: 180),
+                onPlus: () => _step(_rotation, 15, min: -180, max: 180),
+              ),
+              if (widget.decorative) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Cor da forma',
+                  style: TextStyle(color: IsekaiColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('shape_color_none'),
+                      label: const Text('Molde'),
+                      selected: _clearColor,
+                      onSelected: (_) => setState(() => _clearColor = true),
+                    ),
+                    for (final entry in _shapeColors.asMap().entries)
+                      ChoiceChip(
+                        key: Key('shape_color_${entry.key}'),
+                        label: const SizedBox(width: 18, height: 18),
+                        selected: !_clearColor && _color == entry.value,
+                        avatar: CircleAvatar(
+                          backgroundColor: Color(entry.value),
+                        ),
+                        onSelected: (_) => setState(() {
+                          _color = entry.value;
+                          _clearColor = false;
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _clearImage
+                            ? 'Sem imagem'
+                            : (_imagePath ?? 'Sem imagem'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: IsekaiColors.textMuted,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('shape_image_button'),
+                      tooltip: 'Escolher imagem',
+                      icon: const Icon(Icons.photo_library_outlined),
+                      onPressed: _pickImage,
+                    ),
+                    IconButton(
+                      key: const Key('shape_clear_image_button'),
+                      tooltip: 'Remover imagem',
+                      icon: const Icon(Icons.image_not_supported_outlined),
+                      onPressed: _clearImage || _imagePath == null
+                          ? null
+                          : () => setState(() {
+                              _clearImage = true;
+                            }),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                const Text(
+                  '[A aparência do ambiente vem do cômodo]',
+                  style: TextStyle(fontSize: 12, color: IsekaiColors.textMuted),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    key: const Key('shape_cancel_button'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('shape_save_button'),
+                    onPressed: _save,
+                    child: const Text('Salvar'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StepperField extends StatelessWidget {
+  const _StepperField({
+    required this.keyBase,
+    required this.label,
+    required this.controller,
+    required this.onMinus,
+    required this.onPlus,
+  });
+
+  final String keyBase;
+  final String label;
+  final TextEditingController controller;
+  final VoidCallback onMinus;
+  final VoidCallback onPlus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          SizedBox(width: 74, child: Text(label)),
+          IconButton(
+            key: Key('${keyBase}_minus'),
+            tooltip: 'Diminuir',
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: onMinus,
+          ),
+          Expanded(
+            child: TextField(
+              key: Key('${keyBase}_field'),
+              controller: controller,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+                signed: true,
+              ),
+              decoration: const InputDecoration(isDense: true),
+            ),
+          ),
+          IconButton(
+            key: Key('${keyBase}_plus'),
+            tooltip: 'Aumentar',
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: onPlus,
+          ),
+        ],
       ),
     );
   }

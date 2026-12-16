@@ -62,14 +62,16 @@ Schema atual: versão 10 (`database_helper.dart`, migrações em `onUpgrade`).
 - `id` INTEGER PK AUTOINCREMENT
 - `structure_id` INTEGER NOT NULL (**sem FK**; a exclusão é feita em transação)
 - `scene_id` INTEGER nulo (**sem FK**; ambiente empilhado; pode ficar órfão)
-- `shape` TEXT DEFAULT `'box'` (reservado para formas futuras)
-- `label` TEXT nulo (rótulo opcional do andar)
+- `shape` TEXT DEFAULT `'box'` (`box`, `cylinder`, `cone`, `sphere`, `plane`; formas decorativas em S8.3)
+- `label` TEXT nulo (rótulo opcional do andar/forma)
 - `pos_x`, `pos_y`, `pos_z` REAL DEFAULT 0 em metros
 - `rot_y` REAL DEFAULT 0 em graus
 - `size_w`, `size_d`, `size_h` REAL em metros
+- `image_path` TEXT nulo (imagem da forma; ausente cai na cor do molde)
+- `color` INTEGER nulo (ARGB da forma; ausente usa a cor do molde)
 - `sort_order` INTEGER (ordem de baixo para cima)
 
-Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` e demais tabelas. A importação aceita v1–v6; v7+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`) e demais tabelas. A importação aceita v1–v7; v8+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 ## Stack
 
@@ -185,8 +187,8 @@ Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 - `StructureBlock` é um ambiente empilhado em metros: `pos_x`/`pos_z` centrais, `pos_y` acumulado pela soma das alturas, `rot_y` em graus, `size_w/size_d/size_h` do ambiente e `sort_order` de baixo para cima.
 - `addFloorBlock(structureId, sceneId)` copia `scenes.width/depth/height`; sem medidas usa **4 × 4 × 3 m**. O novo bloco entra no topo (`pos_y` = soma das alturas existentes) e recebe o próximo `sort_order`.
 - `reorderStructureBlocks` valida a lista completa e recalcula `sort_order` e `pos_y` de baixo para cima.
-- `shape` está reservado para formas futuras; a UI atual usa só `'box'`.
-- `StructureScreen` desenha uma lista vertical de cima para baixo (inverte a ordem do banco), mostra quantidade de andares e altura total, permite adicionar ambiente, mover para cima/baixo, renomear o rótulo (`label`) e remover. Tocar num bloco com ambiente abre `RoomScreen(sceneId:)`; órfão só permite remover. Em S8.1 a lista era a única vista; S8.2 acrescenta a vista externa sem remover a lista.
+- `shape` aceita caixa (`box`) para andares e `cylinder`/`cone`/`sphere`/`plane` para formas decorativas. Forma decorativa tem `scene_id` nulo, é exterior e não oferece `Entrar`; a aparência é `image_path` ou `color`, com fallback para a cor do molde.
+- `StructureScreen` desenha uma lista vertical de cima para baixo (inverte a ordem do banco), mostra quantidade de andares e altura total, permite adicionar ambiente ou forma, mover para cima/baixo, editar/renomear e remover. Tocar num bloco com ambiente abre `RoomScreen(sceneId:)`; órfão só permite remover. Em S8.1 a lista era a única vista; S8.2 acrescenta a vista externa sem remover a lista; S8.3 acrescenta o menu ⋮ com o alternador e uma folha `+` com **Andar (ambiente)** e **Forma**.
 
 ## Ver a Estrutura por fora (S8.2)
 
@@ -197,7 +199,17 @@ Backup: versão 6. `scene_parts.image_path` entra no `.zip` (`saveImagesAndRewri
 - O painter ordena faces por profundidade, descarta as de costas, desenha grid e sombra de contato, aplica `ImageShader`/`drawVertices` com subdivisão `6×6`, `FilterQuality.medium` e o mesmo recorte do plano próximo de `face_texture.dart`. Falha de leitura da imagem cai na cor do molde.
 - `getAllSceneParts()` evita N consultas: `StructureScreen` carrega estrutura, blocos, cenas e peças com `Future.wait`.
 - Tocar numa face abre `structure_block_sheet`: bloco com ambiente oferece `structure_enter_button` (`RoomScreen(sceneId:)`) e remoção; bloco órfão mostra `[Ambiente não encontrado]` e só permite remover. `structure_empty_hint` aparece na vista Fora sem andares.
+- A abertura continua em Fora se houver ao menos um bloco com ambiente existente; estrutura vazia, só com formas ou com bloco órfão abre em Lista. O alternador `structure_view_toggle` fica no menu ⋮ e usa `structure_view_toggle_option`; `structure_reset_camera` aparece só na vista Fora.
 - `RoomScreen` não foi refatorado; S8.2 não cria schema nem muda backup.
+
+## Formas decorativas (S8.3)
+
+- Schema **v11** acrescenta `shape`, `image_path` e `color` em `structure_blocks`; backup sobe para **v7**, incluindo imagens de formas no `.zip`.
+- `lib/geometry/shape_meshes.dart` gera malhas triangulares para cilindro, cone, esfera e plano. `size_w × size_d × size_h` são metros; o plano usa `w × h` e ignora `d`. UV externa tem `u` para a direita e `v` para baixo quando a forma é vista de frente.
+- `Structure3DView` desenha malhas com cor/imagem, sombra de contato e culling por face voltada à câmera; hit-test percorre triângulos frontais e abre `structure_block_sheet`. Enquanto as imagens carregam, `[Carregando imagens…]` aparece sobre a vista já desenhada, sem tela preta.
+- `OrbitCamera.fitTo` enquadra a caixa com margem 1,35; limites de zoom derivam do raio (`mínimo` ≥ 1,5 e 1,2×raio; `máximo` ≥ 40 e 12×raio) para evitar cortes em estruturas pequenas.
+- A folha da forma oferece rótulo, posição (`±0,5 m`), tamanho, giro (`±15°`), cor por `shape_color_<índice>` e `shape_image_button` com `ImagePicker`/`FileService`; o editor reusa a mesma folha. Andares mostram `[A aparência do ambiente vem do cômodo]`; formas mostram `[Formas são só exteriores]` e não têm `Entrar`.
+- A lista usa ícone por forma e linha `Forma • Cilindro • L × P × A m`. A folha do bloco e a lista expõem `structure_edit_block_button`, removendo a edição por `rename_block_label_dialog` das formas.
 
 ## Tema e widgets reutilizáveis (passo A)
 

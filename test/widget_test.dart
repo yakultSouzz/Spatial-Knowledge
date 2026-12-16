@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter_quill/flutter_quill.dart';
@@ -9,6 +10,7 @@ import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_list_screen.dart';
@@ -49,6 +51,22 @@ Finder _choiceChip(String label) {
   return find.byWidgetPredicate(
     (widget) => widget is ChoiceChip && (widget.label as Text).data == label,
   );
+}
+
+Future<void> _toggleStructureView(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('structure_view_toggle')));
+  await tester.pumpAndSettle();
+  final option = find.byKey(const Key('structure_view_toggle_option'));
+  expect(option, findsOneWidget);
+  await tester.tap(option);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -987,14 +1005,18 @@ void main() {
 
     expect(find.text('0 andares • altura total 0 m'), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('structure_add_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_floor_button')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('choose_environment_dialog')), findsOneWidget);
     await tester.tap(find.byKey(Key('choose_environment_$salaId')));
     await _settleDb(tester);
 
+    await tester.tap(find.byKey(const Key('structure_add_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_floor_button')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('choose_environment_$quartoId')));
     await _settleDb(tester);
 
@@ -1328,9 +1350,10 @@ void _outsideTests() {
 
     await tester.tap(find.byKey(Key('structure_tile_$structureId')));
     await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_add_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_floor_button')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('choose_environment_$salaId')));
     await _settleDb(tester);
     expect(find.text('1 andar • altura total 2,8 m'), findsOneWidget);
@@ -1365,11 +1388,9 @@ void _outsideTests() {
     await _settleDb(tester, ms: 500);
 
     expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
+    await _toggleStructureView(tester);
     expect(find.byKey(Key('structure_block_tile_$blockId')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
+    await _toggleStructureView(tester);
     expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
   });
 
@@ -1449,11 +1470,9 @@ void _outsideTests() {
     WidgetTester tester,
   ) async {
     late int structureId;
-    late int blockId;
     await tester.runAsync(() async {
       final fixture = await _outsideFixture();
       structureId = fixture.$2;
-      blockId = fixture.$3;
       await DatabaseHelper.instance.deleteScene(fixture.$1);
     });
     await tester.pumpWidget(
@@ -1463,15 +1482,14 @@ void _outsideTests() {
       ),
     );
     await _settleDb(tester, ms: 500);
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
+    await _toggleStructureView(tester);
 
     await tester.tapAt(const Offset(400, 300));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
     expect(find.byKey(const Key('structure_enter_button')), findsNothing);
 
-    await tester.tap(find.byKey(Key('structure_remove_block_$blockId')));
+    await tester.tap(find.byKey(const Key('structure_remove_block_button')));
     await _settleDb(tester, ms: 500);
     expect(find.byKey(const Key('structure_block_sheet')), findsNothing);
     await tester.runAsync(() async {
@@ -1499,8 +1517,7 @@ void _outsideTests() {
       ),
     );
     await _settleDb(tester, ms: 500);
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
+    await _toggleStructureView(tester);
     expect(find.byKey(const Key('structure_empty_hint')), findsOneWidget);
     expect(find.text('[ Sem andares para mostrar ]'), findsOneWidget);
   });
@@ -1515,19 +1532,32 @@ void _outsideTests() {
     WidgetTester tester,
   ) async {
     late int structureId;
-    late int blockId;
     await tester.runAsync(() async {
       final now = DateTime.now();
       structureId = await DatabaseHelper.instance.insertStructure(
         Structure(name: 'Planetas', createdAt: now, updatedAt: now),
       );
-      blockId = await DatabaseHelper.instance.addShapeBlock(
+      await DatabaseHelper.instance.addShapeBlock(
         structureId,
         'sphere',
         label: 'Planeta',
         sizeW: 4,
         sizeD: 4,
         sizeH: 4,
+      );
+      await DatabaseHelper.instance.addShapeBlock(
+        structureId,
+        'sphere',
+        label: 'Lua',
+        sizeW: 2,
+        sizeD: 2,
+        sizeH: 2,
+      );
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      await DatabaseHelper.instance.updateStructureBlock(
+        blocks.last.copyWith(posX: 8),
       );
     });
 
@@ -1538,8 +1568,7 @@ void _outsideTests() {
       ),
     );
     await _settleDb(tester, ms: 500);
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
+    await _toggleStructureView(tester);
 
     final finder = find.byKey(const Key('structure_3d_view'));
     expect(finder, findsOneWidget);
@@ -1547,11 +1576,244 @@ void _outsideTests() {
     final size = tester.getSize(finder);
     final point = camera.project(Vec3(0, 2, 0), size, structureFocalFor(size));
     expect(point, isNotNull);
-    await tester.tapAt(point!);
+    await tester.tapAt(tester.getTopLeft(finder) + point!);
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
-    expect(find.text('Planeta'), findsOneWidget);
-    expect(find.byKey(Key('structure_remove_block_$blockId')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('structure_block_sheet')),
+        matching: find.text('Planeta'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('structure_enter_button')), findsNothing);
+    expect(find.text('[Formas são só exteriores]'), findsOneWidget);
+    expect(find.byKey(const Key('structure_selected_label')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('structure_selected_label')),
+        matching: find.text('Planeta'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('structure_selected_label')),
+        matching: find.text('Lua'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('adiciona forma decorativa a partir da vista Fora', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Galeria', createdAt: now, updatedAt: now),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_add_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_shape_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shape_option_cylinder')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('shape_save_button')));
+    await _settleDb(tester);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.length, 1);
+      expect(blocks.single.shape, 'cylinder');
+      expect(blocks.single.sceneId, isNull);
+    });
+  });
+
+  testWidgets('abre o editor da forma com posição, campos e steppers e salva', (
+    WidgetTester tester,
+  ) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Obras', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.addShapeBlock(
+        structureId,
+        'cylinder',
+        label: 'Pilar',
+        sizeW: 1,
+        sizeD: 1,
+        sizeH: 3,
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(Key('block_menu_$blockId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('structure_edit_block_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    expect(
+      find.byKey(const Key('structure_block_pos_x_field')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('shape_size_w_field')), findsOneWidget);
+    expect(find.byKey(const Key('shape_size_d_field')), findsOneWidget);
+    expect(find.byKey(const Key('shape_size_h_field')), findsOneWidget);
+    expect(find.byKey(const Key('shape_rot_y_field')), findsOneWidget);
+    await _tapVisible(tester, find.byKey(const Key('shape_size_w_plus')));
+    await _tapVisible(tester, find.byKey(const Key('shape_rot_y_minus')));
+    await _tapVisible(
+      tester,
+      find.byKey(const Key('structure_block_pos_x_plus')),
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('shape_size_w_field')))
+          .controller!
+          .text,
+      '1,5',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('shape_rot_y_field')))
+          .controller!
+          .text,
+      '-15',
+    );
+    await _tapVisible(tester, find.byKey(const Key('shape_save_button')));
+    await _settleDb(tester);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.sizeW, 1.5);
+      expect(blocks.single.rotY, -15);
+      expect(blocks.single.posX, 0.5);
+    });
+    expect(
+      find.textContaining('Forma • Cilindro • 1,5 × 1 × 3 m'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('adiciona forma com imagem e cor em tela de 360 dp', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const name =
+        'Estrutura com nome bem longo para caber em trezentos e sessenta';
+    const imagePath = 'assets/salar.jpg';
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: name, createdAt: now, updatedAt: now),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(
+          structureId: structureId,
+          pickShapeImage: () async => imagePath,
+        ),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    expect(find.text(name), findsOneWidget);
+
+    await _tapVisible(tester, find.byKey(const Key('structure_add_button')));
+    expect(find.byKey(const Key('structure_add_sheet')), findsOneWidget);
+    await _tapVisible(tester, find.byKey(const Key('add_shape_button')));
+    expect(find.byKey(const Key('shape_choice_sheet')), findsOneWidget);
+    await _tapVisible(tester, find.byKey(const Key('shape_option_cylinder')));
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    await _tapVisible(tester, find.byKey(const Key('shape_image_button')));
+    await _tapVisible(tester, find.byKey(const Key('shape_color_0')));
+    await _tapVisible(tester, find.byKey(const Key('shape_save_button')));
+    await _settleDb(tester);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.imagePath, imagePath);
+      expect(blocks.single.color, 0xFFD8B65A);
+    });
+  });
+
+  testWidgets('imagem em carregamento mantém a vista desenhada', (
+    WidgetTester tester,
+  ) async {
+    final imagePath = File('assets/salar.jpg').absolute.path;
+    final block = StructureBlock(
+      structureId: 1,
+      shape: 'sphere',
+      imagePath: imagePath,
+      sizeW: 2,
+      sizeD: 2,
+      sizeH: 2,
+    );
+    final bounds = OrbitBounds(const Vec3(-1, 0, -1), const Vec3(1, 2, 1));
+    var camera = OrbitCamera(
+      yaw: 30,
+      pitch: 20,
+      distance: 1,
+      target: bounds.center,
+      bounds: bounds,
+    ).fitTo(bounds);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Structure3DView(
+              blocks: [block],
+              scenes: const {},
+              parts: const {},
+              camera: camera,
+              selectedBlockId: null,
+              onCameraChanged: (value) => setState(() => camera = value),
+              onSelectBlock: (_) {},
+              onViewportChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
+    expect(find.byKey(const Key('structure_images_loading')), findsOneWidget);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    expect(find.byKey(const Key('structure_images_loading')), findsNothing);
   });
 }

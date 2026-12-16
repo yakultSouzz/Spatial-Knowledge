@@ -12,14 +12,11 @@ class Vec3 {
   final double y;
   final double z;
 
-  Vec3 operator +(Vec3 other) =>
-      Vec3(x + other.x, y + other.y, z + other.z);
+  Vec3 operator +(Vec3 other) => Vec3(x + other.x, y + other.y, z + other.z);
 
-  Vec3 operator -(Vec3 other) =>
-      Vec3(x - other.x, y - other.y, z - other.z);
+  Vec3 operator -(Vec3 other) => Vec3(x - other.x, y - other.y, z - other.z);
 
-  Vec3 operator *(double scale) =>
-      Vec3(x * scale, y * scale, z * scale);
+  Vec3 operator *(double scale) => Vec3(x * scale, y * scale, z * scale);
 
   double dot(Vec3 other) => x * other.x + y * other.y + z * other.z;
 
@@ -42,14 +39,10 @@ class OrbitBounds {
   final Vec3 min;
   final Vec3 max;
 
-  bool get isEmpty =>
-      min.x > max.x || min.y > max.y || min.z > max.z;
+  bool get isEmpty => min.x > max.x || min.y > max.y || min.z > max.z;
 
-  Vec3 get center => Vec3(
-        (min.x + max.x) / 2,
-        (min.y + max.y) / 2,
-        (min.z + max.z) / 2,
-      );
+  Vec3 get center =>
+      Vec3((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
 
   double get radius => center.distanceTo(max);
 }
@@ -64,21 +57,21 @@ class OrbitCamera {
     Vec3? target,
     OrbitBounds? bounds,
     this.near = 0.05,
-  })  : pitch = pitch.clamp(-10.0, 80.0).toDouble(),
-        distance = distance
-            .clamp(
-              _minDistance(bounds ?? OrbitBounds.unit),
-              _maxDistance(bounds ?? OrbitBounds.unit),
-            )
-            .toDouble(),
-        target = target ?? Vec3.zero,
-        bounds = bounds ?? OrbitBounds.unit;
+  }) : pitch = pitch.clamp(-10.0, 80.0).toDouble(),
+       distance = distance
+           .clamp(
+             _minDistance(bounds ?? OrbitBounds.unit),
+             _maxDistance(bounds ?? OrbitBounds.unit),
+           )
+           .toDouble(),
+       target = target ?? Vec3.zero,
+       bounds = bounds ?? OrbitBounds.unit;
 
   static double _minDistance(OrbitBounds bounds) =>
-      math.max(1.0, bounds.radius * 0.8);
+      math.max(1.5, bounds.radius * 1.2);
 
   static double _maxDistance(OrbitBounds bounds) =>
-      math.max(30.0, bounds.radius * 10);
+      math.max(40.0, bounds.radius * 12);
 
   final double yaw;
   final double pitch;
@@ -134,16 +127,15 @@ class OrbitCamera {
     OrbitBounds value, {
     Size viewport = const Size(800, 600),
     double focal = 600,
-    double margin = 1.15,
+    double margin = 1.35,
   }) {
     final fitted = value.isEmpty ? OrbitBounds.unit : value;
-    final halfSide = math.max(1.0, math.min(viewport.width, viewport.height) / 2);
-    final needed = focal * fitted.radius * margin / halfSide;
-    return copyWith(
-      target: fitted.center,
-      bounds: fitted,
-      distance: needed,
+    final halfSide = math.max(
+      1.0,
+      math.min(viewport.width, viewport.height) / 2,
     );
+    final needed = focal * fitted.radius * margin / halfSide;
+    return copyWith(target: fitted.center, bounds: fitted, distance: needed);
   }
 
   Vec3 viewPoint(Vec3 point) => viewDirection(point - position);
@@ -168,8 +160,8 @@ bool isFaceFrontFacing(Vec3 normal, Vec3 faceCenter, Vec3 cameraPos) =>
 
 extension _Vec3Cross on Vec3 {
   Vec3 cross(Vec3 other) => Vec3(
-        y * other.z - z * other.y,
-        z * other.x - x * other.z,
-        x * other.y - y * other.x,
-      );
+    y * other.z - z * other.y,
+    z * other.x - x * other.z,
+    x * other.y - y * other.x,
+  );
 }

@@ -122,6 +122,7 @@ class Structure3DView extends StatefulWidget {
 
 class _Structure3DViewState extends State<Structure3DView> {
   Map<String, ui.Image> _images = const {};
+  bool _loadingImages = false;
   double? _scaleStartDistance;
   Size? _reportedSize;
   Offset? _tapPoint;
@@ -165,6 +166,11 @@ class _Structure3DViewState extends State<Structure3DView> {
   }
 
   Future<void> _loadImages(Set<String> paths) async {
+    if (paths.isEmpty) {
+      if (_loadingImages) setState(() => _loadingImages = false);
+      return;
+    }
+    if (!_loadingImages) setState(() => _loadingImages = true);
     final loaded = <String, ui.Image>{};
     for (final path in paths) {
       try {
@@ -183,7 +189,10 @@ class _Structure3DViewState extends State<Structure3DView> {
       return;
     }
     final old = _images;
-    setState(() => _images = loaded);
+    setState(() {
+      _images = loaded;
+      _loadingImages = false;
+    });
     for (final image in old.values) {
       image.dispose();
     }
@@ -240,6 +249,30 @@ class _Structure3DViewState extends State<Structure3DView> {
     widget.onSelectBlock(null);
   }
 
+  ({StructureBlock block, Offset point})? _selectedLabel(Size size) {
+    final id = widget.selectedBlockId;
+    if (id == null) return null;
+    for (final block in widget.blocks) {
+      if (block.id != id) continue;
+      final point = widget.camera.project(
+        Vec3(block.posX, block.posY + block.sizeH, block.posZ),
+        size,
+        structureFocalFor(size),
+      );
+      if (point == null) return null;
+      return (block: block, point: point);
+    }
+    return null;
+  }
+
+  String _blockTitle(StructureBlock block) {
+    final scene = block.sceneId == null ? null : widget.scenes[block.sceneId];
+    if (block.sceneId != null && scene == null) {
+      return '[Ambiente não encontrado]';
+    }
+    return block.label ?? scene?.name ?? 'Andar';
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -251,6 +284,7 @@ class _Structure3DViewState extends State<Structure3DView> {
             if (mounted) widget.onViewportChanged(size);
           });
         }
+        final label = _selectedLabel(size);
         return GestureDetector(
           key: const Key('structure_3d_view'),
           behavior: HitTestBehavior.opaque,
@@ -300,6 +334,45 @@ class _Structure3DViewState extends State<Structure3DView> {
                       style: TextStyle(color: IsekaiColors.textMuted),
                     ),
                   ),
+                if (_loadingImages)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 8,
+                    child: Center(
+                      child: Text(
+                        '[Carregando imagens…]',
+                        key: Key('structure_images_loading'),
+                        style: TextStyle(color: IsekaiColors.goldSoft),
+                      ),
+                    ),
+                  ),
+                if (label != null)
+                  Positioned(
+                    left: label.point.dx,
+                    top: label.point.dy - 30,
+                    child: IgnorePointer(
+                      key: const Key('structure_selected_label'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          _blockTitle(label.block),
+                          style: const TextStyle(
+                            fontFamily: isekaiSerif,
+                            fontSize: 12,
+                            color: IsekaiColors.goldSoft,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -347,7 +420,6 @@ class _StructurePainter extends CustomPainter {
         _shape(canvas, size, item.block, item.mesh!);
       }
     }
-    _labels(canvas, size, items.map((item) => item.block));
   }
 
   List<_PaintItem> _paintItems(Size size) {
@@ -729,34 +801,6 @@ class _StructurePainter extends CustomPainter {
       points.add(p);
     }
     canvas.drawPath(Path()..addPolygon(points, true), paint);
-  }
-
-  void _labels(Canvas canvas, Size size, Iterable<StructureBlock> blocks) {
-    final seen = <int>{};
-    for (final block in blocks) {
-      final id = block.id ?? block.sortOrder;
-      if (!seen.add(id)) continue;
-      final center = project(shapeBlockCenter(block), size);
-      if (center == null) continue;
-      final scene = block.sceneId == null ? null : scenes[block.sceneId];
-      final title = block.sceneId != null && scene == null
-          ? '[Ambiente não encontrado]'
-          : block.label ?? scene?.name ?? 'Andar';
-      final painter = TextPainter(
-        text: TextSpan(
-          text: title,
-          style: TextStyle(
-            fontFamily: isekaiSerif,
-            fontSize: 11,
-            color: scene == null && block.sceneId != null
-                ? Colors.redAccent
-                : IsekaiColors.goldSoft,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(canvas, center + const Offset(12, -6));
-    }
   }
 
   @override

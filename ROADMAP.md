@@ -32,7 +32,7 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (schema v11; v10 já cobre estruturas e blocos)
+- [ ] **Passo B — Mundos e pastas aninhadas** (schema v12; v11 já cobre formas decorativas)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
@@ -53,10 +53,10 @@ Ordem por dependência técnica:
 - [x] **S8.2 — Ver a Estrutura por fora (câmera orbital)** (sem schema; caixas vestidas com `scene_parts`, pan/zoom, hit-test e folha do bloco)
 - [x] **S8.2.1 — Refinos da estrutura** (chip legível, aviso sem vazar entre telas, andar N sem `y`, contagem do hub ao voltar)
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
-- [ ] **S8.3 — Cilindro, cone, esfera e plano com vestir**
+- [x] **S8.3 — Cilindro, cone, esfera e plano com vestir** (schema v11; backup v7; UI de formas)
 - [ ] **S8.4 — Iteração seguinte de formas/edição (escopo a definir)**
 - [ ] **S8.5 — Iteração seguinte (escopo a definir)**
-- [ ] **Passo B — Mundos e pastas** (schema v11)
+- [ ] **Passo B — Mundos e pastas** (schema v12; v11 passou a ser S8.3)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 
 ## Pendências técnicas
