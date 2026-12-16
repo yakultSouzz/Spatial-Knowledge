@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
@@ -94,6 +95,13 @@ double structureFocalFor(Size size) =>
     size.height /
     2;
 
+class StructureFaceHit {
+  const StructureFaceHit({required this.block, required this.face, required this.point});
+  final StructureBlock block;
+  final OuterFace face;
+  final Offset point;
+}
+
 class Structure3DView extends StatefulWidget {
   const Structure3DView({
     super.key,
@@ -105,6 +113,10 @@ class Structure3DView extends StatefulWidget {
     required this.onCameraChanged,
     required this.onSelectBlock,
     required this.onViewportChanged,
+    this.buildMode = false,
+    this.highlightedBlockId,
+    this.highlightedFacePartType,
+    this.onFaceTap,
   });
 
   final List<StructureBlock> blocks;
@@ -115,6 +127,10 @@ class Structure3DView extends StatefulWidget {
   final ValueChanged<OrbitCamera> onCameraChanged;
   final ValueChanged<StructureBlock?> onSelectBlock;
   final ValueChanged<Size> onViewportChanged;
+  final bool buildMode;
+  final int? highlightedBlockId;
+  final String? highlightedFacePartType;
+  final ValueChanged<StructureFaceHit>? onFaceTap;
 
   @override
   State<Structure3DView> createState() => _Structure3DViewState();
@@ -221,8 +237,18 @@ class _Structure3DViewState extends State<Structure3DView> {
   void _change(OrbitCamera camera) => widget.onCameraChanged(camera);
 
   void _handleTap(Offset point, Size size) {
-    Offset? project(Vec3 p) =>
-        widget.camera.project(p, size, structureFocalFor(size));
+    final focal = structureFocalFor(size);
+    if (widget.buildMode && widget.selectedBlockId != null) {
+      final selected = widget.blocks.where((b) => b.id == widget.selectedBlockId).toList();
+      if (selected.isNotEmpty) {
+        final face = faceHitTest(selected.first, point, widget.camera, size, focal);
+        if (face != null) {
+          widget.onFaceTap?.call(StructureFaceHit(block: selected.first, face: face, point: point));
+          return;
+        }
+      }
+    }
+    Offset? project(Vec3 p) => widget.camera.project(p, size, focal);
     final faces = _faces(size);
     for (final face in faces.reversed) {
       if (faceContainsScreenPoint(face, point, project)) {
@@ -322,6 +348,8 @@ class _Structure3DViewState extends State<Structure3DView> {
               focal: structureFocalFor(size),
               images: _images,
               selectedBlockId: widget.selectedBlockId,
+              highlightedBlockId: widget.highlightedBlockId,
+              highlightedFacePartType: widget.highlightedFacePartType,
             ),
             child: Stack(
               children: [
@@ -391,6 +419,8 @@ class _StructurePainter extends CustomPainter {
     required this.focal,
     required this.images,
     required this.selectedBlockId,
+    this.highlightedBlockId,
+    this.highlightedFacePartType,
   });
 
   final List<StructureBlock> blocks;
@@ -400,6 +430,8 @@ class _StructurePainter extends CustomPainter {
   final double focal;
   final Map<String, ui.Image> images;
   final int? selectedBlockId;
+  final int? highlightedBlockId;
+  final String? highlightedFacePartType;
 
   Offset? project(Vec3 point, Size size) => camera.project(point, size, focal);
 
@@ -641,6 +673,28 @@ class _StructurePainter extends CustomPainter {
       _textured(canvas, size, face, part!, image);
     } else {
       _solid(canvas, size, face, orphan: orphan);
+    }
+    final isHighlighted = highlightedBlockId != null &&
+        face.block.id == highlightedBlockId &&
+        face.partType == highlightedFacePartType;
+    if (isHighlighted) {
+      final points = <Offset>[];
+      for (final corner in face.corners) {
+        final p = project(corner, size);
+        if (p == null) { points.clear(); break; }
+        points.add(p);
+      }
+      if (points.length == 4) {
+        final path = Path()..addPolygon(points, true);
+        canvas.drawPath(path, Paint()..color = IsekaiColors.gold.withValues(alpha: 0.22));
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = IsekaiColors.gold.withValues(alpha: 0.95)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2,
+        );
+      }
     }
     if (part?.targetSceneId != null) {
       final center = project(face.center, size);

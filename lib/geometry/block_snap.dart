@@ -362,7 +362,8 @@ OuterFace? faceHitTestBox(
 
 /// Hit-test de face para qualquer bloco. Para `box` usa as 6 faces reais.
 /// Para formas, usa a caixa envolvente como proxy (formas curvas encaixam
-/// pela caixa envolvente, documentado).
+/// pela caixa envolvente, documentado). O [OuterFace.block] retornado é o
+/// bloco original (não o proxy) para formas.
 OuterFace? faceHitTest(
   StructureBlock block,
   Offset point,
@@ -372,7 +373,16 @@ OuterFace? faceHitTest(
 ) {
   if (block.shape == 'box') return faceHitTestBox(block, point, camera, size, focal);
   final proxy = block.copyWith(shape: 'box');
-  return faceHitTestBox(proxy, point, camera, size, focal);
+  final hit = faceHitTestBox(proxy, point, camera, size, focal);
+  if (hit == null) return null;
+  return OuterFace(
+    block: block,
+    partType: hit.partType,
+    origin: hit.origin,
+    du: hit.du,
+    dv: hit.dv,
+    normal: hit.normal,
+  );
 }
 
 /// Face frontal mais próxima sob o ponto entre vários blocos.

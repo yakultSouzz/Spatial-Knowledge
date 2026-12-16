@@ -1,6 +1,7 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/models/scene.dart';
@@ -65,6 +66,9 @@ class _StructureScreenState extends State<StructureScreen> {
   OrbitCamera? _camera;
   int? _selectedBlockId;
   Size _viewportSize = const Size(800, 600);
+  bool _buildMode = false;
+  int? _highlightedBlockId;
+  String? _highlightedFacePartType;
 
   @override
   void initState() {
@@ -131,6 +135,19 @@ class _StructureScreenState extends State<StructureScreen> {
           ? StructureViewMode.list
           : StructureViewMode.outside;
       _selectedBlockId = null;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+  }
+
+  void _toggleBuildMode() {
+    setState(() {
+      _buildMode = !_buildMode;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+      if (_buildMode) {
+        _viewMode = StructureViewMode.outside;
+      }
     });
   }
 
@@ -144,6 +161,274 @@ class _StructureScreenState extends State<StructureScreen> {
         focal: structureFocalFor(_viewportSize),
       ),
     );
+  }
+
+  void _onFaceTap(StructureFaceHit hit, _StructureData data) {
+    final face = blockFaceFromPartType(hit.face.partType);
+    if (face == null) return;
+    setState(() {
+      _selectedBlockId = hit.block.id;
+      _highlightedBlockId = hit.block.id;
+      _highlightedFacePartType = hit.face.partType;
+    });
+    _openBuildFaceSheet(hit.block, face, data);
+  }
+
+  Future<void> _openBuildFaceSheet(
+    StructureBlock origin,
+    BlockFace face,
+    _StructureData data,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            key: const Key('build_face_sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Adicionar na face',
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 18,
+                    color: IsekaiColors.goldSoft,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  key: const Key('build_add_floor'),
+                  leading: const Icon(Icons.meeting_room),
+                  title: const Text('Andar (ambiente)'),
+                  onTap: () => Navigator.of(sheetContext).pop('floor'),
+                ),
+                for (final entry in _shapeNames.entries)
+                  ListTile(
+                    key: Key('build_shape_${entry.key}'),
+                    leading: Icon(_shapeIcons[entry.key] ?? Icons.category),
+                    title: Text(entry.value),
+                    onTap: () => Navigator.of(sheetContext).pop('shape:${entry.key}'),
+                  ),
+                ListTile(
+                  key: const Key('build_same_size'),
+                  leading: const Icon(Icons.copy_outlined),
+                  title: const Text('Mesmo tamanho'),
+                  onTap: () => Navigator.of(sheetContext).pop('same'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == null) {
+      setState(() {
+        _highlightedBlockId = null;
+        _highlightedFacePartType = null;
+        });
+      return;
+    }
+    if (action == 'floor') {
+      await _addFloorSnapped(origin, face, data);
+      return;
+    }
+    if (action == 'same') {
+      await _addSameSizeSnapped(origin, face);
+      return;
+    }
+    if (action.startsWith('shape:')) {
+      final shape = action.substring('shape:'.length);
+      await _addShapeSnapped(origin, face, shape);
+    }
+  }
+
+  Future<void> _addFloorSnapped(
+    StructureBlock origin,
+    BlockFace face,
+    _StructureData data,
+  ) async {
+    final environments = data.scenes.values
+        .where((scene) => scene.type == 'environment')
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (environments.isEmpty) {
+      showIsekaiMessage(context, 'Crie um ambiente antes de adicionar um andar.');
+      return;
+    }
+    final sceneId = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('choose_environment_dialog'),
+          title: const Text('Adicionar andar'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final scene in environments)
+                  ListTile(
+                    key: Key('choose_environment_${scene.id}'),
+                    leading: const Icon(Icons.meeting_room),
+                    title: Text(scene.name),
+                    subtitle: Text(
+                      '${_formatMeasure(scene.width ?? 4)} × '
+                      '${_formatMeasure(scene.depth ?? 4)} × '
+                      '${_formatMeasure(scene.height ?? 3)} m',
+                    ),
+                    onTap: () => Navigator.of(dialogContext).pop(scene.id),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (sceneId == null || !mounted) return;
+    final scene = data.scenes[sceneId];
+    if (scene == null) return;
+    final size = (w: scene.width ?? 4.0, d: scene.depth ?? 4.0, h: scene.height ?? 3.0);
+    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
+    if (snap == null) {
+      showIsekaiMessage(context, '[Abaixo do chão não pode]');
+      return;
+    }
+    final candidate = candidateBlock(
+      structureId: widget.structureId,
+      shape: 'box',
+      snap: snap,
+      sizeW: size.w,
+      sizeD: size.d,
+      sizeH: size.h,
+    );
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    if (overlapsAny(candidate, blocks)) {
+      if (!mounted) return;
+      showIsekaiMessage(context, '[Espaço ocupado]');
+      return;
+    }
+    final newId = await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: widget.structureId,
+        sceneId: sceneId,
+        posX: snap.posX,
+        posY: snap.posY,
+        posZ: snap.posZ,
+        rotY: snap.rotY,
+        sizeW: size.w,
+        sizeD: size.d,
+        sizeH: size.h,
+        sortOrder: blocks.length,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selectedBlockId = newId;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    _reload();
+    showIsekaiMessage(context, 'Andar adicionado');
+  }
+
+  Future<void> _addShapeSnapped(
+    StructureBlock origin,
+    BlockFace face,
+    String shape,
+  ) async {
+    final result = await _showShapeForm(shape: shape);
+    if (!mounted || result == null) return;
+    final size = (w: result.sizeW, d: result.sizeD, h: result.sizeH);
+    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
+    if (snap == null) {
+      showIsekaiMessage(context, '[Abaixo do chão não pode]');
+      return;
+    }
+    final candidate = candidateBlock(
+      structureId: widget.structureId,
+      shape: shape,
+      snap: snap,
+      sizeW: size.w,
+      sizeD: size.d,
+      sizeH: size.h,
+    );
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    if (overlapsAny(candidate, blocks)) {
+      if (!mounted) return;
+      showIsekaiMessage(context, '[Espaço ocupado]');
+      return;
+    }
+    final newId = await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: widget.structureId,
+        shape: shape,
+        label: result.label,
+        posX: snap.posX,
+        posY: snap.posY,
+        posZ: snap.posZ,
+        rotY: snap.rotY,
+        sizeW: size.w,
+        sizeD: size.d,
+        sizeH: size.h,
+        imagePath: result.imagePath,
+        color: result.color,
+        sortOrder: blocks.length,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selectedBlockId = newId;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    _reload();
+    showIsekaiMessage(context, 'Forma adicionada');
+  }
+
+  Future<void> _addSameSizeSnapped(StructureBlock origin, BlockFace face) async {
+    final size = (w: origin.sizeW, d: origin.sizeD, h: origin.sizeH);
+    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
+    if (snap == null) {
+      showIsekaiMessage(context, '[Abaixo do chão não pode]');
+      return;
+    }
+    final candidate = candidateBlock(
+      structureId: widget.structureId,
+      shape: origin.shape,
+      snap: snap,
+      sizeW: size.w,
+      sizeD: size.d,
+      sizeH: size.h,
+    );
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    if (overlapsAny(candidate, blocks)) {
+      if (!mounted) return;
+      showIsekaiMessage(context, '[Espaço ocupado]');
+      return;
+    }
+    final newId = await DatabaseHelper.instance.insertStructureBlock(
+      origin.copyWith(
+        id: null,
+        posX: snap.posX,
+        posY: snap.posY,
+        posZ: snap.posZ,
+        rotY: snap.rotY,
+        sortOrder: blocks.length,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selectedBlockId = newId;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    _reload();
+    showIsekaiMessage(context, origin.sceneId == null ? 'Forma adicionada' : 'Andar adicionado');
   }
 
   Future<void> _openBlockSheet(
@@ -625,6 +910,13 @@ class _StructureScreenState extends State<StructureScreen> {
               child: Text(structure.name),
             ),
             actions: [
+              IconButton(
+                key: const Key('structure_build_toggle'),
+                icon: Icon(_buildMode ? Icons.construction : Icons.construction_outlined),
+                tooltip: 'Modo construir',
+                color: _buildMode ? IsekaiColors.gold : null,
+                onPressed: _toggleBuildMode,
+              ),
               if (_viewMode == StructureViewMode.outside && _camera != null)
                 IconButton(
                   key: const Key('structure_reset_camera'),
@@ -658,24 +950,49 @@ class _StructureScreenState extends State<StructureScreen> {
             ],
           ),
           body: _viewMode == StructureViewMode.outside && _camera != null
-              ? Structure3DView(
-                  blocks: data.blocks,
-                  scenes: data.scenes,
-                  parts: data.parts,
-                  camera: _camera!,
-                  selectedBlockId: _selectedBlockId,
-                  onCameraChanged: (camera) {
-                    setState(() => _camera = camera);
-                  },
-                  onSelectBlock: (block) {
-                    setState(() => _selectedBlockId = block?.id);
-                    if (block != null) _openBlockSheet(block, data);
-                  },
-                  onViewportChanged: (size) {
-                    if (_viewportSize != size) {
-                      setState(() => _viewportSize = size);
-                    }
-                  },
+              ? Column(
+                  children: [
+                    if (_buildMode)
+                      Container(
+                        key: const Key('build_mode_hint'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        color: IsekaiColors.surface,
+                        child: const Text(
+                          '[Toque numa face para construir]',
+                          style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
+                        ),
+                      ),
+                    Expanded(
+                      child: Structure3DView(
+                        blocks: data.blocks,
+                        scenes: data.scenes,
+                        parts: data.parts,
+                        camera: _camera!,
+                        selectedBlockId: _selectedBlockId,
+                        buildMode: _buildMode,
+                        highlightedBlockId: _highlightedBlockId,
+                        highlightedFacePartType: _highlightedFacePartType,
+                        onCameraChanged: (camera) {
+                          setState(() => _camera = camera);
+                        },
+                        onSelectBlock: (block) {
+                          setState(() {
+                            _selectedBlockId = block?.id;
+                            _highlightedBlockId = null;
+                            _highlightedFacePartType = null;
+                                                });
+                          if (block != null && !_buildMode) _openBlockSheet(block, data);
+                        },
+                        onFaceTap: (hit) => _onFaceTap(hit, data),
+                        onViewportChanged: (size) {
+                          if (_viewportSize != size) {
+                            setState(() => _viewportSize = size);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
