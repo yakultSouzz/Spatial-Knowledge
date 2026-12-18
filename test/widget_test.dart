@@ -53,6 +53,28 @@ Finder _choiceChip(String label) {
   );
 }
 
+double _channelLuminance(int value) {
+  final channel = value / 255.0;
+  return channel <= 0.03928
+      ? channel / 12.92
+      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+}
+
+double _relativeLuminance(Color color) {
+  final red = _channelLuminance((color.r * 255).round());
+  final green = _channelLuminance((color.g * 255).round());
+  final blue = _channelLuminance((color.b * 255).round());
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+double _contrastRatio(Color a, Color b) {
+  final first = _relativeLuminance(a);
+  final second = _relativeLuminance(b);
+  final lighter = math.max(first, second);
+  final darker = math.min(first, second);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 Future<void> _toggleStructureView(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('structure_view_toggle')));
   await tester.pumpAndSettle();
@@ -1213,6 +1235,23 @@ OrbitCamera _painterCamera(WidgetTester tester) {
   return (paint.painter! as dynamic).camera as OrbitCamera;
 }
 
+Future<void> _tapStructurePoint(
+  WidgetTester tester,
+  Vec3 point, {
+  bool settle = true,
+}) async {
+  final finder = find.byKey(const Key('structure_3d_view'));
+  final camera = _painterCamera(tester);
+  final size = tester.getSize(finder);
+  final local = camera.project(point, size, structureFocalFor(size))!;
+  await tester.tapAt(tester.getTopLeft(finder) + local);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
+
 Future<(int, int, int)> _outsideFixture() async {
   final now = DateTime.now();
   final sceneId = await DatabaseHelper.instance.insertScene(
@@ -1446,8 +1485,7 @@ void _outsideTests() {
     await _settleDb(tester, ms: 500);
 
     final before = _painterCamera(tester);
-    await tester.tapAt(const Offset(400, 300));
-    await tester.pumpAndSettle();
+    await _tapStructurePoint(tester, const Vec3(0, 1.5, 0));
     expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
     expect(find.byKey(const Key('structure_enter_button')), findsOneWidget);
 
@@ -1484,8 +1522,7 @@ void _outsideTests() {
     await _settleDb(tester, ms: 500);
     await _toggleStructureView(tester);
 
-    await tester.tapAt(const Offset(400, 300));
-    await tester.pumpAndSettle();
+    await _tapStructurePoint(tester, const Vec3(0, 1.5, 0));
     expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
     expect(find.byKey(const Key('structure_enter_button')), findsNothing);
 
@@ -1815,5 +1852,47 @@ void _outsideTests() {
     });
     await tester.pump();
     expect(find.byKey(const Key('structure_images_loading')), findsNothing);
+  });
+
+  testWidgets('alternador organiza controles sem perder chaves antigas', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _outsideFixture()).$2;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    expect(find.byKey(const Key('structure_mode_switch')), findsOneWidget);
+    expect(find.byKey(const Key('structure_build_toggle')), findsOneWidget);
+    expect(find.byKey(const Key('structure_add_button')), findsOneWidget);
+    expect(find.byKey(const Key('build_mode_drawer')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('structure_build_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('build_mode_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('build_mode_hint')), findsOneWidget);
+    expect(find.byKey(const Key('drawer_add_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('structure_explore_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('build_mode_drawer')), findsNothing);
+  });
+
+  test('texto escuro sobre ciano e dourado tem contraste minimo 4.5', () {
+    expect(
+      _contrastRatio(IsekaiColors.background, IsekaiColors.cyan),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(IsekaiColors.background, IsekaiColors.gold),
+      greaterThanOrEqualTo(4.5),
+    );
   });
 }

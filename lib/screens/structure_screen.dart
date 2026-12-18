@@ -187,12 +187,12 @@ class _StructureScreenState extends State<StructureScreen> {
     });
   }
 
-  void _toggleBuildMode() {
+  void _setBuildMode(bool enabled) {
     setState(() {
-      _buildMode = !_buildMode;
+      _buildMode = enabled;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
-      if (_buildMode) {
+      if (enabled) {
         _viewMode = StructureViewMode.outside;
       }
     });
@@ -1112,6 +1112,42 @@ class _StructureScreenState extends State<StructureScreen> {
     _reload();
   }
 
+  PopupMenuButton<String> _viewMenu(_StructureData data) {
+    return PopupMenuButton<String>(
+      key: const Key('structure_view_toggle'),
+      icon: const Icon(Icons.more_vert),
+      tooltip: 'Mais opções',
+      onSelected: (value) {
+        if (value == 'toggle') _toggleView();
+        if (value == 'undo') _doUndo();
+        if (value == 'redo') _doRedo();
+      },
+      itemBuilder: (menuContext) => [
+        PopupMenuItem<String>(
+          key: const Key('structure_view_toggle_option'),
+          value: 'toggle',
+          child: Text(
+            _viewMode == StructureViewMode.outside
+                ? 'Ver lista'
+                : 'Ver por fora',
+          ),
+        ),
+        PopupMenuItem<String>(
+          key: const Key('structure_undo_button'),
+          value: 'undo',
+          enabled: _undoStack.isNotEmpty,
+          child: const Text('Desfazer'),
+        ),
+        PopupMenuItem<String>(
+          key: const Key('structure_redo_button'),
+          value: 'redo',
+          enabled: _redoStack.isNotEmpty,
+          child: const Text('Refazer'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<_StructureData>(
@@ -1143,208 +1179,645 @@ class _StructureScreenState extends State<StructureScreen> {
               alignment: Alignment.centerLeft,
               child: Text(structure.name),
             ),
-            actions: [
-              IconButton(
-                key: const Key('structure_build_toggle'),
-                icon: Icon(_buildMode ? Icons.construction : Icons.construction_outlined),
-                tooltip: 'Modo construir',
-                color: _buildMode ? IsekaiColors.gold : null,
-                onPressed: _toggleBuildMode,
+          ),
+          body: Column(
+            children: [
+              _StructureModeSwitch(
+                buildMode: _buildMode,
+                onChanged: _setBuildMode,
               ),
-              if (_viewMode == StructureViewMode.outside && _camera != null)
-                IconButton(
-                  key: const Key('structure_reset_camera'),
-                  icon: const Icon(Icons.filter_center_focus),
-                  tooltip: 'Reenquadrar',
-                  onPressed: _resetCamera,
-                ),
-              IconButton(
-                key: const Key('structure_add_button'),
-                icon: const Icon(Icons.add),
-                tooltip: 'Adicionar',
-                onPressed: () => _showAddSheet(data),
+              _StructureCommandBar(
+                outside: _viewMode == StructureViewMode.outside,
+                cameraReady: _camera != null,
+                onAdd: () => _showAddSheet(data),
+                onResetCamera: _resetCamera,
+                viewMenu: _viewMenu(data),
               ),
-              PopupMenuButton<String>(
-                key: const Key('structure_view_toggle'),
-                icon: const Icon(Icons.more_vert),
-                tooltip: 'Mais opções',
-                onSelected: (value) {
-                  if (value == 'toggle') _toggleView();
-                  if (value == 'undo') _doUndo();
-                  if (value == 'redo') _doRedo();
-                },
-                itemBuilder: (menuContext) => [
-                  PopupMenuItem<String>(
-                    key: const Key('structure_view_toggle_option'),
-                    value: 'toggle',
-                    child: Text(
-                      _viewMode == StructureViewMode.outside
-                          ? 'Ver lista'
-                          : 'Ver por fora',
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    key: const Key('structure_undo_button'),
-                    value: 'undo',
-                    enabled: _undoStack.isNotEmpty,
-                    child: const Text('Desfazer'),
-                  ),
-                  PopupMenuItem<String>(
-                    key: const Key('structure_redo_button'),
-                    value: 'redo',
-                    enabled: _redoStack.isNotEmpty,
-                    child: const Text('Refazer'),
-                  ),
-                ],
+              Expanded(
+                child: _viewMode == StructureViewMode.outside && _camera != null
+                    ? Column(
+                        children: [
+                          Expanded(
+                            child: Structure3DView(
+                              blocks: data.blocks,
+                              scenes: data.scenes,
+                              parts: data.parts,
+                              camera: _camera!,
+                              selectedBlockId: _selectedBlockId,
+                              buildMode: _buildMode,
+                              highlightedBlockId: _highlightedBlockId,
+                              highlightedFacePartType:
+                                  _highlightedFacePartType,
+                              onCameraChanged: (camera) {
+                                setState(() => _camera = camera);
+                              },
+                              onSelectBlock: (block) {
+                                setState(() {
+                                  _selectedBlockId = block?.id;
+                                  _highlightedBlockId = null;
+                                  _highlightedFacePartType = null;
+                                });
+                                if (block != null && !_buildMode) {
+                                  _openBlockSheet(block, data);
+                                }
+                              },
+                              onFaceTap: (hit) => _onFaceTap(hit, data),
+                              onViewportChanged: (size) {
+                                if (_viewportSize != size) {
+                                  setState(() => _viewportSize = size);
+                                }
+                              },
+                            ),
+                          ),
+                          if (_buildMode)
+                            _StructureBuildDrawer(
+                              selectedBlock: _selectedBlock(data),
+                              onAdd: () => _showAddSheet(data),
+                              onDuplicate: () {
+                                final block = _selectedBlock(data);
+                                if (block != null) _duplicateBlock(block);
+                              },
+                              onEdit: () {
+                                final block = _selectedBlock(data);
+                                if (block != null) _editBlock(block);
+                              },
+                              onRemove: () {
+                                final block = _selectedBlock(data);
+                                if (block != null) _removeBlock(block);
+                              },
+                              onMove: ({double dx = 0, double dy = 0, double dz = 0}) =>
+                                  _moveSelectedBy(data, dx: dx, dy: dy, dz: dz),
+                            ),
+                        ],
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        children: [
+                          Container(
+                            key: const Key('structure_summary'),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: IsekaiColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: IsekaiColors.gold.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const IsekaiIconFrame(icon: Icons.domain),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    '${_andarLabel(ascending.length)} • '
+                                    'altura total ${_formatMeasure(totalHeight)} m',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: isekaiSerif,
+                                      color: IsekaiColors.text,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          if (displayBlocks.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 36),
+                              child: Text(
+                                'Nenhum andar nesta estrutura.\n'
+                                'Use Adicionar para empilhar um ambiente.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: IsekaiColors.textMuted),
+                              ),
+                            ),
+                          for (final block in displayBlocks) ...[
+                            _BlockCard(
+                              block: block,
+                              floorNumber: block.sortOrder + 1,
+                              scene: block.sceneId == null
+                                  ? null
+                                  : data.scenes[block.sceneId],
+                              canMoveUp:
+                                  ascending.indexWhere(
+                                    (item) => item.id == block.id,
+                                  ) <
+                                  ascending.length - 1,
+                              canMoveDown:
+                                  ascending.indexWhere(
+                                    (item) => item.id == block.id,
+                                  ) >
+                                  0,
+                              onTap:
+                                  block.sceneId != null &&
+                                      data.scenes.containsKey(block.sceneId)
+                                  ? () => _openEnvironment(
+                                      data.scenes[block.sceneId]!,
+                                    )
+                                  : null,
+                              onMoveUp: () => _moveBlock(block, true),
+                              onMoveDown: () => _moveBlock(block, false),
+                              onRename: block.sceneId == null
+                                  ? () => _editBlock(block)
+                                  : () => _renameBlock(block),
+                              onRemove: () => _removeBlock(block),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                        ],
+                      ),
               ),
             ],
           ),
-          body: _viewMode == StructureViewMode.outside && _camera != null
-              ? Column(
-                  children: [
-                    if (_buildMode)
-                      Container(
-                        key: const Key('build_mode_hint'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        color: IsekaiColors.surface,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '[Toque numa face para construir]',
-                              style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
-                            ),
-                            if (_selectedBlockId != null) ...[
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 4,
-                                runSpacing: 4,
-                                children: [
-                                  IconButton(key: const Key('move_step_west'), tooltip: 'Oeste', onPressed: () => _moveSelectedBy(data, dx: -0.5), icon: const Icon(Icons.arrow_left, size: 20)),
-                                  IconButton(key: const Key('move_step_north'), tooltip: 'Norte', onPressed: () => _moveSelectedBy(data, dz: -0.5), icon: const Icon(Icons.arrow_drop_up, size: 20)),
-                                  IconButton(key: const Key('move_step_south'), tooltip: 'Sul', onPressed: () => _moveSelectedBy(data, dz: 0.5), icon: const Icon(Icons.arrow_drop_down, size: 20)),
-                                  IconButton(key: const Key('move_step_east'), tooltip: 'Leste', onPressed: () => _moveSelectedBy(data, dx: 0.5), icon: const Icon(Icons.arrow_right, size: 20)),
-                                  IconButton(key: const Key('move_step_down'), tooltip: 'Descer', onPressed: () => _moveSelectedBy(data, dy: -0.5), icon: const Icon(Icons.vertical_align_bottom, size: 20)),
-                                  IconButton(key: const Key('move_step_up'), tooltip: 'Subir', onPressed: () => _moveSelectedBy(data, dy: 0.5), icon: const Icon(Icons.vertical_align_top, size: 20)),
-                                  IconButton(key: const Key('structure_duplicate_selected_button'), tooltip: 'Duplicar', onPressed: () { final b = _selectedBlock(data); if (b != null) _duplicateBlock(b); }, icon: const Icon(Icons.copy, size: 20)),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    Expanded(
-                      child: Structure3DView(
-                        blocks: data.blocks,
-                        scenes: data.scenes,
-                        parts: data.parts,
-                        camera: _camera!,
-                        selectedBlockId: _selectedBlockId,
-                        buildMode: _buildMode,
-                        highlightedBlockId: _highlightedBlockId,
-                        highlightedFacePartType: _highlightedFacePartType,
-                        onCameraChanged: (camera) {
-                          setState(() => _camera = camera);
-                        },
-                        onSelectBlock: (block) {
-                          setState(() {
-                            _selectedBlockId = block?.id;
-                            _highlightedBlockId = null;
-                            _highlightedFacePartType = null;
-                                                });
-                          if (block != null && !_buildMode) _openBlockSheet(block, data);
-                        },
-                        onFaceTap: (hit) => _onFaceTap(hit, data),
-                        onViewportChanged: (size) {
-                          if (_viewportSize != size) {
-                            setState(() => _viewportSize = size);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                  children: [
-                    Container(
-                      key: const Key('structure_summary'),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: IsekaiColors.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: IsekaiColors.gold.withValues(alpha: 0.45),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const IsekaiIconFrame(icon: Icons.domain),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              '${_andarLabel(ascending.length)} • '
-                              'altura total ${_formatMeasure(totalHeight)} m',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: isekaiSerif,
-                                color: IsekaiColors.text,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    if (displayBlocks.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 36),
-                        child: Text(
-                          'Nenhum andar nesta estrutura.\n'
-                          'Use + para empilhar um ambiente.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: IsekaiColors.textMuted),
-                        ),
-                      ),
-                    for (final block in displayBlocks) ...[
-                      _BlockCard(
-                        block: block,
-                        floorNumber: block.sortOrder + 1,
-                        scene: block.sceneId == null
-                            ? null
-                            : data.scenes[block.sceneId],
-                        canMoveUp:
-                            ascending.indexWhere(
-                              (item) => item.id == block.id,
-                            ) <
-                            ascending.length - 1,
-                        canMoveDown:
-                            ascending.indexWhere(
-                              (item) => item.id == block.id,
-                            ) >
-                            0,
-                        onTap:
-                            block.sceneId != null &&
-                                data.scenes.containsKey(block.sceneId)
-                            ? () =>
-                                  _openEnvironment(data.scenes[block.sceneId]!)
-                            : null,
-                        onMoveUp: () => _moveBlock(block, true),
-                        onMoveDown: () => _moveBlock(block, false),
-                        onRename: block.sceneId == null
-                            ? () => _editBlock(block)
-                            : () => _renameBlock(block),
-                        onRemove: () => _removeBlock(block),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                  ],
-                ),
         );
       },
+    );
+  }
+}
+
+typedef _MoveStepCallback =
+    Future<void> Function({double dx, double dy, double dz});
+
+class _StructureModeSwitch extends StatelessWidget {
+  const _StructureModeSwitch({
+    required this.buildMode,
+    required this.onChanged,
+  });
+
+  final bool buildMode;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('structure_mode_switch'),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: IsekaiColors.gold.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ModeSegment(
+              keyValue: const Key('structure_build_toggle'),
+              label: 'Construir',
+              icon: Icons.construction,
+              selected: buildMode,
+              selectedColor: IsekaiColors.cyan,
+              onTap: () => onChanged(!buildMode),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _ModeSegment(
+              keyValue: const Key('structure_explore_toggle'),
+              label: 'Explorar',
+              icon: Icons.explore_outlined,
+              selected: !buildMode,
+              selectedColor: IsekaiColors.gold,
+              onTap: () => onChanged(false),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeSegment extends StatelessWidget {
+  const _ModeSegment({
+    required this.keyValue,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.selectedColor,
+    required this.onTap,
+  });
+
+  final Key keyValue;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color selectedColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: Material(
+        color: selected ? selectedColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: keyValue,
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected
+                    ? IsekaiColors.background
+                    : IsekaiColors.goldSoft,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: isekaiSerif,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected
+                      ? IsekaiColors.background
+                      : IsekaiColors.goldSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StructureCommandBar extends StatelessWidget {
+  const _StructureCommandBar({
+    required this.outside,
+    required this.cameraReady,
+    required this.onAdd,
+    required this.onResetCamera,
+    required this.viewMenu,
+  });
+
+  final bool outside;
+  final bool cameraReady;
+  final VoidCallback onAdd;
+  final VoidCallback onResetCamera;
+  final PopupMenuButton<String> viewMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('structure_command_bar'),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _CommandButton(
+                  buttonKey: const Key('structure_add_button'),
+                  icon: Icons.add,
+                  label: 'Adicionar',
+                  onPressed: onAdd,
+                ),
+                const SizedBox(width: 6),
+                if (outside && cameraReady)
+                  _CommandButton(
+                    buttonKey: const Key('structure_reset_camera'),
+                    icon: Icons.filter_center_focus,
+                    label: 'Enquadrar',
+                    onPressed: onResetCamera,
+                  ),
+                if (outside && cameraReady) const SizedBox(width: 6),
+                SizedBox(
+                  height: 44,
+                  child: viewMenu,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommandButton extends StatelessWidget {
+  const _CommandButton({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        key: buttonKey,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: IsekaiColors.goldSoft,
+          side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.45)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StructureBuildDrawer extends StatelessWidget {
+  const _StructureBuildDrawer({
+    required this.selectedBlock,
+    required this.onAdd,
+    required this.onDuplicate,
+    required this.onEdit,
+    required this.onRemove,
+    required this.onMove,
+  });
+
+  final StructureBlock? selectedBlock;
+  final VoidCallback onAdd;
+  final VoidCallback onDuplicate;
+  final VoidCallback onEdit;
+  final VoidCallback onRemove;
+  final _MoveStepCallback onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = selectedBlock;
+    return SizedBox(
+      height: 252,
+      child: Container(
+        key: const Key('build_mode_drawer'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        decoration: BoxDecoration(
+          color: IsekaiColors.surface,
+          border: Border(top: BorderSide(color: IsekaiColors.cyanDim, width: 2)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 20,
+              child: Container(
+                key: const Key('build_mode_hint'),
+                alignment: Alignment.centerLeft,
+                child: const Text(
+                  '[Toque numa face para construir]',
+                  style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 44,
+              child: selected == null
+                  ? const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '[Selecione um bloco para mover]',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: IsekaiColors.textMuted,
+                        ),
+                      ),
+                    )
+                  : _SelectedBlockCard(
+                      block: selected,
+                      onEdit: onEdit,
+                      onRemove: onRemove,
+                    ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 44,
+              child: FilledButton.icon(
+                key: const Key('drawer_add_button'),
+                onPressed: onAdd,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Adicionar'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: IsekaiColors.cyan,
+                  foregroundColor: IsekaiColors.background,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            _MovePad(
+              enabled: selected != null,
+              onDuplicate: onDuplicate,
+              onMove: onMove,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectedBlockCard extends StatelessWidget {
+  const _SelectedBlockCard({
+    required this.block,
+    required this.onEdit,
+    required this.onRemove,
+  });
+
+  final StructureBlock block;
+  final VoidCallback onEdit;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = block.label ?? _shapeName(block.shape);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: IsekaiColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: IsekaiColors.cyanDim),
+            ),
+            child: Row(
+              children: [
+                Icon(_shapeIcons[block.shape] ?? Icons.category,
+                    size: 18, color: IsekaiColors.cyan),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 13,
+                    color: IsekaiColors.text,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 44,
+                  child: TextButton(
+                    key: const Key('drawer_edit_selected_button'),
+                    onPressed: onEdit,
+                    child: const Text('Editar'),
+                  ),
+                ),
+                SizedBox(
+                  height: 44,
+                  child: TextButton(
+                    key: const Key('drawer_remove_selected_button'),
+                    onPressed: onRemove,
+                    child: const Text('Remover',
+                        style: TextStyle(color: IsekaiColors.danger)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MovePad extends StatelessWidget {
+  const _MovePad({
+    required this.enabled,
+    required this.onDuplicate,
+    required this.onMove,
+  });
+
+  final bool enabled;
+  final VoidCallback onDuplicate;
+  final _MoveStepCallback onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('move_pad'),
+      height: 104,
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: IsekaiColors.cyanDim),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const Text(
+            '[Mover 0,5 m]',
+            style: TextStyle(fontSize: 11, color: IsekaiColors.textMuted),
+          ),
+          Positioned(
+            top: 2,
+            child: _MoveButton(
+              keyValue: const Key('move_step_north'),
+              icon: Icons.keyboard_arrow_up,
+              tooltip: 'Norte',
+              onPressed: enabled ? () => onMove(dz: -0.5) : null,
+            ),
+          ),
+          Positioned(
+            bottom: 2,
+            child: _MoveButton(
+              keyValue: const Key('move_step_south'),
+              icon: Icons.keyboard_arrow_down,
+              tooltip: 'Sul',
+              onPressed: enabled ? () => onMove(dz: 0.5) : null,
+            ),
+          ),
+          Positioned(
+            left: 6,
+            child: _MoveButton(
+              keyValue: const Key('move_step_west'),
+              icon: Icons.keyboard_arrow_left,
+              tooltip: 'Oeste',
+              onPressed: enabled ? () => onMove(dx: -0.5) : null,
+            ),
+          ),
+          Positioned(
+            right: 6,
+            child: _MoveButton(
+              keyValue: const Key('move_step_east'),
+              icon: Icons.keyboard_arrow_right,
+              tooltip: 'Leste',
+              onPressed: enabled ? () => onMove(dx: 0.5) : null,
+            ),
+          ),
+          Positioned(
+            bottom: 2,
+            left: 6,
+            child: _MoveButton(
+              keyValue: const Key('move_step_down'),
+              icon: Icons.vertical_align_bottom,
+              tooltip: 'Descer',
+              onPressed: enabled ? () => onMove(dy: -0.5) : null,
+            ),
+          ),
+          Positioned(
+            bottom: 2,
+            right: 6,
+            child: _MoveButton(
+              keyValue: const Key('move_step_up'),
+              icon: Icons.vertical_align_top,
+              tooltip: 'Subir',
+              onPressed: enabled ? () => onMove(dy: 0.5) : null,
+            ),
+          ),
+          Positioned(
+            top: 2,
+            right: 6,
+            child: _MoveButton(
+              keyValue: const Key('structure_duplicate_selected_button'),
+              icon: Icons.copy,
+              tooltip: 'Duplicar',
+              onPressed: enabled ? onDuplicate : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoveButton extends StatelessWidget {
+  const _MoveButton({
+    required this.keyValue,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final Key keyValue;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: IconButton(
+        key: keyValue,
+        tooltip: tooltip,
+        icon: Icon(
+          icon,
+          size: 20,
+          color: onPressed != null ? IsekaiColors.cyan : IsekaiColors.textMuted,
+        ),
+        onPressed: onPressed,
+      ),
     );
   }
 }

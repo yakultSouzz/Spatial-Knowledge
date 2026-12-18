@@ -10,6 +10,8 @@ abstract final class IsekaiColors {
   static const surfaceHigh = Color(0xFF1A2440);
   static const gold = Color(0xFFD8B65A);
   static const goldSoft = Color(0xFFE8D49A);
+  static const cyan = Color(0xFF38D9F5);
+  static const cyanDim = Color(0x4038D9F5);
   static const text = Color(0xFFEDE7D8);
   static const textMuted = Color(0xFFA9B0C3);
   static const danger = Color(0xFF9E3B4B);
