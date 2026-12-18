@@ -73,6 +73,14 @@ Schema atual: versão 10 (`database_helper.dart`, migrações em `onUpgrade`).
 
 Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`) e demais tabelas. A importação aceita v1–v7; v8+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
+## S8.4 — Modo Construir (encaixe)
+
+- Geometria pura em `lib/geometry/block_snap.dart`: `BlockFace` (norte = −Z local, leste = +X local), normal em mundo por `rotY`, `BlockBounds` (caixa envolvente `sizeW×sizeH×sizeD`; `plane` usa espessura mínima 0,05 m), `snapNewBlock` (grade 0,5 m; lateral/topo/base; base abaixo de 0 devolve `null`), `overlapsAny` (SAT 2D em XZ para retângulos girados + intervalo em Y; encostar não conta, tolerância 1 mm) e `faceHitTest` (face frontal por `OrbitCamera`; formas curvas usam a caixa envolvente como proxy).
+- `lib/geometry/block_placement.dart`: `planBlockPlacement`/`BuildActions.addSnappedBlock` retornam status (`placed`/`overlap`/`belowGround`) sem UI.
+- `StructureScreen` (S8.4): modo Construir (`structure_build_toggle`) destaca face e abre `build_face_sheet` (andar/forma/mesmo tamanho) com snap; duplicar (`structure_duplicate_button`, tenta leste/norte/oeste/sul/topo), mover por passos de 0,5 m (`move_step_*`) e desfazer/refazer em memória (`structure_undo_button`/`structure_redo_button`, pilha máx. 30, limpa no dispose). Desfazer recria bloco com o mesmo `id` quando possível (insert com id); nunca apaga ambientes nem imagens.
+- Limites: formas curvas encaixam pela caixa envolvente; blocos não "ligam" estruturalmente; desenho por ordem de bloco pode sobrepor errado em geometrias côncavas/entrelaçadas; toque real em aparelho não verificado aqui.
+- Remoção automática de fundo de imagem: **descartada** pelo usuário (fora de escopo).
+
 ## Stack
 
 - Flutter/Dart (`sdk: ^3.14.0`)
