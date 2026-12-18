@@ -96,7 +96,11 @@ double structureFocalFor(Size size) =>
     2;
 
 class StructureFaceHit {
-  const StructureFaceHit({required this.block, required this.face, required this.point});
+  const StructureFaceHit({
+    required this.block,
+    required this.face,
+    required this.point,
+  });
   final StructureBlock block;
   final OuterFace face;
   final Offset point;
@@ -239,11 +243,21 @@ class _Structure3DViewState extends State<Structure3DView> {
   void _handleTap(Offset point, Size size) {
     final focal = structureFocalFor(size);
     if (widget.buildMode && widget.selectedBlockId != null) {
-      final selected = widget.blocks.where((b) => b.id == widget.selectedBlockId).toList();
+      final selected = widget.blocks
+          .where((b) => b.id == widget.selectedBlockId)
+          .toList();
       if (selected.isNotEmpty) {
-        final face = faceHitTest(selected.first, point, widget.camera, size, focal);
+        final face = faceHitTest(
+          selected.first,
+          point,
+          widget.camera,
+          size,
+          focal,
+        );
         if (face != null) {
-          widget.onFaceTap?.call(StructureFaceHit(block: selected.first, face: face, point: point));
+          widget.onFaceTap?.call(
+            StructureFaceHit(block: selected.first, face: face, point: point),
+          );
           return;
         }
       }
@@ -550,7 +564,7 @@ class _StructurePainter extends CustomPainter {
     }
     canvas.drawPath(Path()..addPolygon(points, true), shadow);
     final grid = Paint()
-      ..color = IsekaiMoldColors.planGrid.withValues(alpha: 0.45)
+      ..color = IsekaiColors.cyanDim
       ..strokeWidth = 1;
     for (var x = minX; x <= maxX; x++) {
       final a = project(Vec3(x, y, minZ), size);
@@ -645,7 +659,7 @@ class _StructurePainter extends CustomPainter {
     final selected = block.id != null && block.id == selectedBlockId;
     final edge = Paint()
       ..color = selected
-          ? IsekaiColors.gold
+          ? IsekaiColors.cyan
           : Color.lerp(_shapeColor(block), IsekaiColors.background, 0.45)!
       ..strokeWidth = selected ? 2.5 : 0.8
       ..style = PaintingStyle.stroke;
@@ -674,23 +688,30 @@ class _StructurePainter extends CustomPainter {
     } else {
       _solid(canvas, size, face, orphan: orphan);
     }
-    final isHighlighted = highlightedBlockId != null &&
+    final isHighlighted =
+        highlightedBlockId != null &&
         face.block.id == highlightedBlockId &&
         face.partType == highlightedFacePartType;
     if (isHighlighted) {
       final points = <Offset>[];
       for (final corner in face.corners) {
         final p = project(corner, size);
-        if (p == null) { points.clear(); break; }
+        if (p == null) {
+          points.clear();
+          break;
+        }
         points.add(p);
       }
       if (points.length == 4) {
         final path = Path()..addPolygon(points, true);
-        canvas.drawPath(path, Paint()..color = IsekaiColors.gold.withValues(alpha: 0.22));
+        canvas.drawPath(
+          path,
+          Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.22),
+        );
         canvas.drawPath(
           path,
           Paint()
-            ..color = IsekaiColors.gold.withValues(alpha: 0.95)
+            ..color = IsekaiColors.cyan.withValues(alpha: 0.95)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.2,
         );
@@ -835,7 +856,7 @@ class _StructurePainter extends CustomPainter {
     final selected = face.block.id != null && face.block.id == selectedBlockId;
     return Paint()
       ..color = selected
-          ? IsekaiColors.gold
+          ? IsekaiColors.cyan
           : orphan
           ? Colors.grey.shade400
           : Color.lerp(
@@ -865,5 +886,7 @@ class _StructurePainter extends CustomPainter {
       old.camera != camera ||
       old.focal != focal ||
       old.images != images ||
-      old.selectedBlockId != selectedBlockId;
+      old.selectedBlockId != selectedBlockId ||
+      old.highlightedBlockId != highlightedBlockId ||
+      old.highlightedFacePartType != highlightedFacePartType;
 }

@@ -16,6 +16,7 @@ import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/scene_list_screen.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/screens/structure_screen.dart';
+import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
 import 'package:ske/widgets/structure_3d_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -1890,6 +1891,63 @@ void _outsideTests() {
     await tester.tap(find.byKey(const Key('structure_explore_toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('build_mode_drawer')), findsNothing);
+  });
+
+  testWidgets('gaveta de construção cabe em 360x640 com bloco selecionado', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _outsideFixture()).$2;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+    await tester.tap(find.byKey(const Key('structure_build_toggle')));
+    await tester.pumpAndSettle();
+    await _tapStructurePoint(tester, const Vec3(0, 1.5, 0));
+
+    expect(find.byKey(const Key('build_mode_drawer')), findsOneWidget);
+    expect(
+      find.byKey(const Key('drawer_edit_selected_button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('move_pad')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('structure_3d_view'))).height,
+      greaterThan(0),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mapa mostra estruturas como nós somente leitura', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Casa do mapa', createdAt: now, updatedAt: now),
+      );
+    });
+    await tester.pumpWidget(const MaterialApp(home: UniverseMapScreen()));
+    await _settleDb(tester, ms: 500);
+
+    final node = find.byKey(Key('map_structure_node_$structureId'));
+    expect(node, findsOneWidget);
+    expect(find.text('Casa do mapa'), findsOneWidget);
+    expect(
+      find.descendant(of: node, matching: find.byType(IgnorePointer)),
+      findsOneWidget,
+    );
+    expect(find.text('Mapa-múndi'), findsOneWidget);
   });
 
   test('texto escuro sobre ciano e dourado tem contraste minimo 4.5', () {

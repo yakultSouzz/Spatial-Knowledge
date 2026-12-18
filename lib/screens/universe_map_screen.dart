@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/models/structure.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
@@ -23,6 +24,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
       TransformationController();
   late Future<_UniverseMapData> _mapFuture;
   List<Scene> _visibleScenes = const <Scene>[];
+  List<Structure> _visibleStructures = const <Structure>[];
   Size _mapViewport = Size.zero;
   bool _needsFit = true;
 
@@ -43,6 +45,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
     final results = await Future.wait<Object>([
       db.getAllScenes(),
       db.getAllPortals(),
+      db.getAllStructures(),
     ]);
     final scenes = (results[0] as List<Scene>)
         .where((scene) => scene.type != 'environment')
@@ -50,6 +53,7 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
     return _UniverseMapData(
       scenes: scenes,
       portals: results[1] as List<Hotspot>,
+      structures: results[2] as List<Structure>,
     );
   }
 
@@ -61,7 +65,9 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
   }
 
   void _scheduleFit() {
-    if (!_needsFit || _visibleScenes.isEmpty || _mapViewport.isEmpty) {
+    if (!_needsFit ||
+        (_visibleScenes.isEmpty && _visibleStructures.isEmpty) ||
+        _mapViewport.isEmpty) {
       return;
     }
     _needsFit = false;
@@ -74,31 +80,43 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
   }
 
   void _fitMap() {
-    if (_visibleScenes.isEmpty || _mapViewport.isEmpty) {
+    if ((_visibleScenes.isEmpty && _visibleStructures.isEmpty) ||
+        _mapViewport.isEmpty) {
       return;
     }
-    final positions = _scenePositions(_visibleScenes, _canvasSize);
+    final scenePositions = _scenePositions(_visibleScenes, _canvasSize);
+    final structurePositions = _structurePositions(
+      _visibleStructures,
+      _canvasSize,
+    );
     Rect? bounds;
-    for (final scene in _visibleScenes) {
-      final id = scene.id;
-      if (id == null) {
-        continue;
-      }
-      final position = positions[id];
-      if (position == null) {
-        continue;
-      }
+    void include(Offset? position) {
+      if (position == null) return;
       final nodeBounds = Rect.fromCenter(
         center: position,
         width: _nodeWidth,
         height: _nodeHeight,
       );
-      bounds = bounds == null ? nodeBounds : bounds.expandToInclude(nodeBounds);
+      bounds = bounds == null
+          ? nodeBounds
+          : bounds!.expandToInclude(nodeBounds);
+    }
+
+    for (final scene in _visibleScenes) {
+      final id = scene.id;
+      if (id == null) continue;
+      include(scenePositions[id]);
+    }
+    for (final structure in _visibleStructures) {
+      final id = structure.id;
+      if (id == null) continue;
+      include(structurePositions[id]);
     }
     if (bounds == null) {
       return;
     }
-    final padded = bounds.inflate(80);
+    final mapBounds = bounds!;
+    final padded = mapBounds.inflate(80);
     final scale = math
         .min(
           _mapViewport.width / padded.width,
@@ -180,6 +198,22 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
     return positions;
   }
 
+  Map<int, Offset> _structurePositions(List<Structure> structures, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) * 0.42;
+    final positions = <int, Offset>{};
+    for (var i = 0; i < structures.length; i++) {
+      final id = structures[i].id;
+      if (id == null) continue;
+      final angle = (2 * math.pi * i / structures.length) + math.pi / 4;
+      positions[id] = Offset(
+        center.dx + math.cos(angle) * radius,
+        center.dy + math.sin(angle) * radius,
+      );
+    }
+    return positions;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -207,12 +241,18 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
             );
           }
           final data = snapshot.data;
-          if (data == null || data.scenes.isEmpty) {
+          if (data == null ||
+              (data.scenes.isEmpty && data.structures.isEmpty)) {
             return const Center(child: Text('Nenhum lugar no mapa ainda.'));
           }
 
           _visibleScenes = data.scenes;
+          _visibleStructures = data.structures;
           final positions = _scenePositions(data.scenes, _canvasSize);
+          final structurePositions = _structurePositions(
+            data.structures,
+            _canvasSize,
+          );
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -283,6 +323,54 @@ class _UniverseMapScreenState extends State<UniverseMapScreen> {
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                      ...data.structures.where((s) => s.id != null).map((
+                        structure,
+                      ) {
+                        final pos = structurePositions[structure.id!];
+                        if (pos == null) return const SizedBox.shrink();
+                        return Positioned(
+                          key: Key('map_structure_node_${structure.id}'),
+                          left: pos.dx - _nodeWidth / 2,
+                          top: pos.dy - _nodeHeight / 2,
+                          width: _nodeWidth,
+                          height: _nodeHeight,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: IsekaiColors.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: IsekaiColors.cyan,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.domain,
+                                    color: IsekaiColors.cyan,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    structure.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: IsekaiColors.text,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -380,8 +468,13 @@ class _UniverseMapPainter extends CustomPainter {
 }
 
 class _UniverseMapData {
-  const _UniverseMapData({required this.scenes, required this.portals});
+  const _UniverseMapData({
+    required this.scenes,
+    required this.portals,
+    required this.structures,
+  });
 
   final List<Scene> scenes;
   final List<Hotspot> portals;
+  final List<Structure> structures;
 }

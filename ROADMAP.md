@@ -55,10 +55,11 @@ Ordem por dependência técnica:
 - [ ] **S7.3 — Colunas e peças volumétricas como slots** (sombra e escala por profundidade)
 - [x] **S8.3 — Cilindro, cone, esfera e plano com vestir** (schema v11; backup v7; UI de formas)
 - [x] **S8.4 — Modo Construir (encaixe por face, duplicar/mover/desfazer)**
+- [x] **S8.5 — Interface de construção** (pílula, barra, gaveta inferior, move pad, formulário em seções, ciano e mapa com estruturas)
 - [ ] **S9.1 — Biblioteca de recortes e objetos soltos na sala**
 - [ ] **S9.2 — Cartão de memória e modo Explorar**
 - [ ] **S9.3 — Mundo contínuo**
-- [ ] **S9.4 — Interface de gavetas inferiores**
+- [x] **S9.4 — Interface de gavetas inferiores** (gaveta do modo Construir entregue em S8.5)
 - [ ] **Passo B — Mundos e pastas** (schema v12)
 - [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
 

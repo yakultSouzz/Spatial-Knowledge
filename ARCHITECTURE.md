@@ -81,6 +81,15 @@ Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entr
 - Limites: formas curvas encaixam pela caixa envolvente; blocos não "ligam" estruturalmente; desenho por ordem de bloco pode sobrepor errado em geometrias côncavas/entrelaçadas; toque real em aparelho não verificado aqui.
 - Remoção automática de fundo de imagem: **descartada** pelo usuário (fora de escopo).
 
+## S8.5 — Interface de construção
+
+- `StructureScreen`: AppBar só com o título; pílula `structure_mode_switch` (`Construir` ciano / `Explorar` dourado), barra `structure_command_bar` (`+`, enquadrar, ⋮) e gaveta inferior fixa `build_mode_drawer` (252 dp) com dica, `Adicionar` ciano, cartão deslizante do bloco e `move_pad`. Chaves antigas migraram com os widgets: `structure_build_toggle`, `structure_add_button`, `structure_reset_camera`, `structure_view_toggle`, `move_step_*`, `structure_duplicate_selected_button`, `build_mode_hint`.
+- Formulário `structure_block_edit_sheet` em seções (`Identidade`, `Posição (m)`, `Tamanho (m) e giro`, `Aparência`); `shape_save_button` vira `FilledButton.icon` ciano com altura mínima 44 dp, preservando todos os campos/chaves.
+- Paleta: `IsekaiColors.cyan`/`cyanDim` para modo Construir, ações, grade, contorno de seleção e highlight de face; dourado segue em título, Explorar, rótulos e avisos `[ ... ]`. Texto `IsekaiColors.background` sobre ciano/dourado tem contraste ≥ 4.5:1 (teste dedicado).
+- `Structure3DView`: apenas pintura mudou — grade `cyanDim`, seleção/highlight ciano e `shouldRepaint` passa a observar `highlightedBlockId`/`highlightedFacePartType`. Geometria, hit-test, câmera e gestos intactos.
+- `UniverseMapScreen`: lista estruturas como nós somente leitura (`map_structure_node_<id>`) em anel externo, com `IgnorePointer` (sem abrir/excluir/navegar); `Enquadrar lugares` passa a incluir esses nós quando existem. Ambientes/lugares e portais mantêm posições e comportamento anteriores.
+- Limites: alvos de toque ≥ 44 dp; gaveta de altura fixa evita deslocar o viewport e quebrar o hit-test; sem schema, backup, dependência ou lógica de domínio nova.
+
 ## Stack
 
 - Flutter/Dart (`sdk: ^3.14.0`)
@@ -101,9 +110,9 @@ Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entr
 - `lib/geometry/outer_faces.dart`: faces externas das caixas, rotação Y, UV, ordenação por profundidade e hit-test.
 - `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
-- `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e tem o botão **Enquadrar lugares** (`map_fit_button`).
+- `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e estruturas e tem o botão **Enquadrar lugares** (`map_fit_button`); estruturas aparecem como nós somente leitura.
 - `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
-- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital.
+- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções.
 - `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos, seed, exportação JSON v6, `replaceAllData` e `getAllSceneParts()` para carregar texturas da vista externa em uma consulta.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
