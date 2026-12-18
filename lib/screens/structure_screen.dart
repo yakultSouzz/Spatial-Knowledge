@@ -1270,7 +1270,7 @@ class _StructureScreenState extends State<StructureScreen> {
                                 Expanded(
                                   child: Text(
                                     '${_andarLabel(ascending.length)} • '
-                                    'altura total ${_formatMeasure(totalHeight)} m',
+                                    'soma das alturas ${_formatMeasure(totalHeight)} m',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1555,11 +1555,11 @@ class _StructureBuildDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = selectedBlock;
     return SizedBox(
-      height: 252,
+      height: 236,
       child: Container(
         key: const Key('build_mode_drawer'),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
         decoration: BoxDecoration(
           color: IsekaiColors.surface,
           border: Border(top: BorderSide(color: IsekaiColors.cyanDim, width: 2)),
@@ -1568,7 +1568,7 @@ class _StructureBuildDrawer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: 20,
+              height: 18,
               child: Container(
                 key: const Key('build_mode_hint'),
                 alignment: Alignment.centerLeft,
@@ -1578,7 +1578,7 @@ class _StructureBuildDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             SizedBox(
               height: 44,
               child: selected == null
@@ -1598,7 +1598,7 @@ class _StructureBuildDrawer extends StatelessWidget {
                       onRemove: onRemove,
                     ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             SizedBox(
               height: 44,
               child: FilledButton.icon(
@@ -1612,7 +1612,7 @@ class _StructureBuildDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             _MovePad(
               enabled: selected != null,
               onDuplicate: onDuplicate,
@@ -1705,7 +1705,7 @@ class _MovePad extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const Key('move_pad'),
-      height: 104,
+      height: 96,
       decoration: BoxDecoration(
         color: IsekaiColors.surfaceHigh,
         borderRadius: BorderRadius.circular(12),
@@ -1719,7 +1719,7 @@ class _MovePad extends StatelessWidget {
             style: TextStyle(fontSize: 11, color: IsekaiColors.textMuted),
           ),
           Positioned(
-            top: 2,
+            top: 0,
             child: _MoveButton(
               keyValue: const Key('move_step_north'),
               icon: Icons.keyboard_arrow_up,
@@ -1728,7 +1728,7 @@ class _MovePad extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 2,
+            bottom: 0,
             child: _MoveButton(
               keyValue: const Key('move_step_south'),
               icon: Icons.keyboard_arrow_down,
@@ -1755,7 +1755,7 @@ class _MovePad extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 2,
+            bottom: 0,
             left: 6,
             child: _MoveButton(
               keyValue: const Key('move_step_down'),
@@ -1765,7 +1765,7 @@ class _MovePad extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 2,
+            bottom: 0,
             right: 6,
             child: _MoveButton(
               keyValue: const Key('move_step_up'),
@@ -1775,7 +1775,7 @@ class _MovePad extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: 2,
+            top: 0,
             right: 6,
             child: _MoveButton(
               keyValue: const Key('structure_duplicate_selected_button'),
@@ -2403,7 +2403,14 @@ class _StepperField extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         children: [
-          SizedBox(width: 74, child: Text(label)),
+          SizedBox(
+            width: 74,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           IconButton(
             key: Key('${keyBase}_minus'),
             tooltip: 'Diminuir',

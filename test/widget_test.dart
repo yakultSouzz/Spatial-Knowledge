@@ -1026,7 +1026,7 @@ void main() {
     );
     await _settleDb(tester, ms: 500);
 
-    expect(find.text('0 andares • altura total 0 m'), findsOneWidget);
+    expect(find.text('0 andares • soma das alturas 0 m'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('structure_add_button')));
     await tester.pumpAndSettle();
@@ -1054,7 +1054,7 @@ void main() {
     });
 
     // S8.2.1: a lista mostra Andar N • medidas (sem y técnico).
-    expect(find.text('2 andares • altura total 5,8 m'), findsOneWidget);
+    expect(find.text('2 andares • soma das alturas 5,8 m'), findsOneWidget);
     expect(find.textContaining('Andar 1 • 5 × 6 × 2,8 m'), findsOneWidget);
     expect(find.textContaining('Andar 2 • 4 × 4 × 3 m'), findsOneWidget);
     expect(find.textContaining('y 0 m'), findsNothing);
@@ -1396,7 +1396,7 @@ void _outsideTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('choose_environment_$salaId')));
     await _settleDb(tester);
-    expect(find.text('1 andar • altura total 2,8 m'), findsOneWidget);
+    expect(find.text('1 andar • soma das alturas 2,8 m'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pump();
