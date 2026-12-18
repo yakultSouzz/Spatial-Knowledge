@@ -5,7 +5,8 @@
 - **Data:** 2026-12-18
 - **Ciclo:** 02
 - **Branch:** `main`
-- **Base:** `e033614 docs(state): sincronizar status e handoff com S8.5 e CI` (`main...origin/main`)
+- **Base:** `e033614 docs(state): sincronizar status e handoff com S8.5 e CI`
+- **Commit do refino:** `8e7fe7f fix(ui): refino nivel 1 da interface S8.5`
 - **CI de referência:** run `#88` verde (commit `7cb2fcb`)
 - **Escopo:** refino visual Nível 1 pós-diagnóstico S8.5 (sem schema/backup/geom/câmera/encaixe/deps)
 
