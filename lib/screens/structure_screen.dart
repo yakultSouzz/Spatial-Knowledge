@@ -2152,168 +2152,231 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                key: const Key('shape_label_field'),
-                controller: _label,
-                decoration: const InputDecoration(labelText: 'Rótulo opcional'),
+              _FormSection(
+                title: 'Identidade',
+                children: [
+                  TextField(
+                    key: const Key('shape_label_field'),
+                    controller: _label,
+                    decoration: const InputDecoration(
+                      labelText: 'Rótulo opcional',
+                    ),
+                  ),
+                ],
               ),
-              if (widget.includePosition) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Posição (m)',
-                  style: TextStyle(color: IsekaiColors.textMuted),
-                ),
-                const SizedBox(height: 8),
-                _StepperField(
-                  keyBase: 'structure_block_pos_x',
-                  label: 'X',
-                  controller: _x,
-                  onMinus: () => _step(_x, -0.5, min: -50),
-                  onPlus: () => _step(_x, 0.5, min: -50),
-                ),
-                _StepperField(
-                  keyBase: 'structure_block_pos_y',
-                  label: 'Y',
-                  controller: _y,
-                  onMinus: () => _step(_y, -0.5, min: -50),
-                  onPlus: () => _step(_y, 0.5, min: -50),
-                ),
-                _StepperField(
-                  keyBase: 'structure_block_pos_z',
-                  label: 'Z',
-                  controller: _z,
-                  onMinus: () => _step(_z, -0.5, min: -50),
-                  onPlus: () => _step(_z, 0.5, min: -50),
-                ),
-              ],
-              const SizedBox(height: 12),
-              const Text(
-                'Tamanho (m) e giro',
-                style: TextStyle(color: IsekaiColors.textMuted),
-              ),
-              const SizedBox(height: 8),
-              _StepperField(
-                keyBase: 'shape_size_w',
-                label: 'Largura',
-                controller: _width,
-                onMinus: () => _step(_width, -0.5),
-                onPlus: () => _step(_width, 0.5),
-              ),
-              _StepperField(
-                keyBase: 'shape_size_d',
-                label: widget.shape == 'plane'
-                    ? 'Prof. (ign.)'
-                    : 'Profundidade',
-                controller: _depth,
-                onMinus: () => _step(_depth, -0.5),
-                onPlus: () => _step(_depth, 0.5),
-              ),
-              _StepperField(
-                keyBase: 'shape_size_h',
-                label: 'Altura',
-                controller: _height,
-                onMinus: () => _step(_height, -0.5),
-                onPlus: () => _step(_height, 0.5),
-              ),
-              _StepperField(
-                keyBase: 'shape_rot_y',
-                label: 'Giro (°)',
-                controller: _rotation,
-                onMinus: () => _step(_rotation, -15, min: -180, max: 180),
-                onPlus: () => _step(_rotation, 15, min: -180, max: 180),
-              ),
-              if (widget.decorative) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'Cor da forma',
-                  style: TextStyle(color: IsekaiColors.textMuted),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
+              if (widget.includePosition)
+                _FormSection(
+                  title: 'Posição (m)',
                   children: [
-                    ChoiceChip(
-                      key: const Key('shape_color_none'),
-                      label: const Text('Molde'),
-                      selected: _clearColor,
-                      onSelected: (_) => setState(() => _clearColor = true),
+                    _StepperField(
+                      keyBase: 'structure_block_pos_x',
+                      label: 'X',
+                      controller: _x,
+                      onMinus: () => _step(_x, -0.5, min: -50),
+                      onPlus: () => _step(_x, 0.5, min: -50),
                     ),
-                    for (final entry in _shapeColors.asMap().entries)
-                      ChoiceChip(
-                        key: Key('shape_color_${entry.key}'),
-                        label: const SizedBox(width: 18, height: 18),
-                        selected: !_clearColor && _color == entry.value,
-                        avatar: CircleAvatar(
-                          backgroundColor: Color(entry.value),
-                        ),
-                        onSelected: (_) => setState(() {
-                          _color = entry.value;
-                          _clearColor = false;
-                        }),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _clearImage
-                            ? 'Sem imagem'
-                            : (_imagePath ?? 'Sem imagem'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: IsekaiColors.textMuted,
-                        ),
-                      ),
+                    _StepperField(
+                      keyBase: 'structure_block_pos_y',
+                      label: 'Y',
+                      controller: _y,
+                      onMinus: () => _step(_y, -0.5, min: -50),
+                      onPlus: () => _step(_y, 0.5, min: -50),
                     ),
-                    IconButton(
-                      key: const Key('shape_image_button'),
-                      tooltip: 'Escolher imagem',
-                      icon: const Icon(Icons.photo_library_outlined),
-                      onPressed: _pickImage,
-                    ),
-                    IconButton(
-                      key: const Key('shape_clear_image_button'),
-                      tooltip: 'Remover imagem',
-                      icon: const Icon(Icons.image_not_supported_outlined),
-                      onPressed: _clearImage || _imagePath == null
-                          ? null
-                          : () => setState(() {
-                              _clearImage = true;
-                            }),
+                    _StepperField(
+                      keyBase: 'structure_block_pos_z',
+                      label: 'Z',
+                      controller: _z,
+                      onMinus: () => _step(_z, -0.5, min: -50),
+                      onPlus: () => _step(_z, 0.5, min: -50),
                     ),
                   ],
                 ),
-              ] else ...[
-                const SizedBox(height: 12),
-                const Text(
-                  '[A aparência do ambiente vem do cômodo]',
-                  style: TextStyle(fontSize: 12, color: IsekaiColors.textMuted),
-                ),
-              ],
+              _FormSection(
+                title: 'Tamanho (m) e giro',
+                children: [
+                  _StepperField(
+                    keyBase: 'shape_size_w',
+                    label: 'Largura',
+                    controller: _width,
+                    onMinus: () => _step(_width, -0.5),
+                    onPlus: () => _step(_width, 0.5),
+                  ),
+                  _StepperField(
+                    keyBase: 'shape_size_d',
+                    label: widget.shape == 'plane'
+                        ? 'Prof. (ign.)'
+                        : 'Profundidade',
+                    controller: _depth,
+                    onMinus: () => _step(_depth, -0.5),
+                    onPlus: () => _step(_depth, 0.5),
+                  ),
+                  _StepperField(
+                    keyBase: 'shape_size_h',
+                    label: 'Altura',
+                    controller: _height,
+                    onMinus: () => _step(_height, -0.5),
+                    onPlus: () => _step(_height, 0.5),
+                  ),
+                  _StepperField(
+                    keyBase: 'shape_rot_y',
+                    label: 'Giro (°)',
+                    controller: _rotation,
+                    onMinus: () => _step(_rotation, -15, min: -180, max: 180),
+                    onPlus: () => _step(_rotation, 15, min: -180, max: 180),
+                  ),
+                ],
+              ),
+              _FormSection(
+                title: 'Aparência',
+                children: widget.decorative
+                    ? [
+                        const Text(
+                          'Cor da forma',
+                          style: TextStyle(color: IsekaiColors.textMuted),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            ChoiceChip(
+                              key: const Key('shape_color_none'),
+                              label: const Text('Molde'),
+                              selected: _clearColor,
+                              onSelected: (_) =>
+                                  setState(() => _clearColor = true),
+                            ),
+                            for (final entry in _shapeColors.asMap().entries)
+                              ChoiceChip(
+                                key: Key('shape_color_${entry.key}'),
+                                label: const SizedBox(width: 18, height: 18),
+                                selected: !_clearColor && _color == entry.value,
+                                avatar: CircleAvatar(
+                                  backgroundColor: Color(entry.value),
+                                ),
+                                onSelected: (_) => setState(() {
+                                  _color = entry.value;
+                                  _clearColor = false;
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _clearImage
+                                    ? 'Sem imagem'
+                                    : (_imagePath ?? 'Sem imagem'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: IsekaiColors.textMuted,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: const Key('shape_image_button'),
+                              tooltip: 'Escolher imagem',
+                              icon: const Icon(Icons.photo_library_outlined),
+                              onPressed: _pickImage,
+                            ),
+                            IconButton(
+                              key: const Key('shape_clear_image_button'),
+                              tooltip: 'Remover imagem',
+                              icon: const Icon(
+                                Icons.image_not_supported_outlined,
+                              ),
+                              onPressed: _clearImage || _imagePath == null
+                                  ? null
+                                  : () => setState(() {
+                                      _clearImage = true;
+                                    }),
+                            ),
+                          ],
+                        ),
+                      ]
+                    : const [
+                        Text(
+                          '[A aparência do ambiente vem do cômodo]',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: IsekaiColors.textMuted,
+                          ),
+                        ),
+                      ],
+              ),
               const SizedBox(height: 12),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    key: const Key('shape_cancel_button'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancelar'),
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: TextButton(
+                        key: const Key('shape_cancel_button'),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
-                    key: const Key('shape_save_button'),
-                    onPressed: _save,
-                    child: const Text('Salvar'),
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: FilledButton.icon(
+                        key: const Key('shape_save_button'),
+                        onPressed: _save,
+                        icon: const Icon(Icons.save_outlined, size: 18),
+                        label: const Text('Salvar'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: IsekaiColors.cyan,
+                          foregroundColor: IsekaiColors.background,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _FormSection extends StatelessWidget {
+  const _FormSection({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: IsekaiColors.cyanDim),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontFamily: isekaiSerif,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: IsekaiColors.goldSoft,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
       ),
     );
   }

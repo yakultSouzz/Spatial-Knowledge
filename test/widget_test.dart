@@ -1668,7 +1668,7 @@ void _outsideTests() {
     await tester.tap(find.byKey(const Key('shape_option_cylinder')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('shape_save_button')));
+    await _tapVisible(tester, find.byKey(const Key('shape_save_button')));
     await _settleDb(tester);
 
     await tester.runAsync(() async {
@@ -1713,6 +1713,13 @@ void _outsideTests() {
     await tester.tap(find.byKey(const Key('structure_edit_block_button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    expect(find.text('Identidade'), findsOneWidget);
+    expect(find.text('Tamanho (m) e giro'), findsOneWidget);
+    expect(find.text('Aparência'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('shape_save_button'))).height,
+      greaterThanOrEqualTo(44),
+    );
     expect(
       find.byKey(const Key('structure_block_pos_x_field')),
       findsOneWidget,
