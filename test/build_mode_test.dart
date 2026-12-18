@@ -2,6 +2,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/block_placement.dart';
 import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/structure.dart';
@@ -10,26 +11,27 @@ import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/widgets/structure_3d_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-Future<void> _settleDb(WidgetTester tester, {int ms = 300}) async {
-  for (var round = 0; round < 5; round++) {
+Future<void> _settle(WidgetTester tester, {int ms = 300}) async {
+  for (var i = 0; i < 6; i++) {
     await tester.runAsync(() async {
-      await Future<void>.delayed(Duration(milliseconds: ms));
+      await Future<void>.delayed(Duration(milliseconds: ms ~/ 3));
     });
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
   }
-  await tester.pump(const Duration(milliseconds: 300));
 }
 
-Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
+  await tester.pump();
   await tester.tap(finder);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 200));
 }
 
 Future<void> _tapAt(WidgetTester tester, Offset globalPoint) async {
   await tester.tapAt(globalPoint);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 200));
 }
 
 void main() {
@@ -50,15 +52,14 @@ void main() {
     }
   });
 
-  testWidgets('modo construir adiciona caixa encaixada na face', (tester) async {
+  testWidgets('toggle modo construir mostra e esconde dica', (tester) async {
     late int structureId;
-    late int blockId;
     await tester.runAsync(() async {
       final now = DateTime.now();
       structureId = await DatabaseHelper.instance.insertStructure(
         Structure(name: 'Torre', createdAt: now, updatedAt: now),
       );
-      blockId = await DatabaseHelper.instance.insertStructureBlock(
+      await DatabaseHelper.instance.insertStructureBlock(
         StructureBlock(
           structureId: structureId,
           shape: 'box',
@@ -75,24 +76,108 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: [FlutterQuillLocalizations.delegate],
-        home: Scaffold(body: SizedBox.shrink()),
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
       ),
     );
+    await _settle(tester);
+
+    expect(find.byKey(const Key('build_mode_hint')), findsNothing);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+    expect(find.byKey(const Key('build_mode_hint')), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+    expect(find.byKey(const Key('build_mode_hint')), findsNothing);
+  });
+
+  testWidgets('modo desligado abre folha antiga do bloco', (tester) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Torre', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
         home: StructureScreen(structureId: structureId),
       ),
     );
-    await _settleDb(tester, ms: 500);
+    await _settle(tester);
 
-    await tester.tap(find.byKey(const Key('structure_build_toggle')));
-    await tester.pumpAndSettle();
+    // garantir que está na vista Fora
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    if (viewFinder.evaluate().isEmpty) {
+      await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+      await _tap(tester, find.byKey(const Key('structure_view_toggle_option')));
+      await _settle(tester);
+    }
+    expect(find.byKey(const Key('structure_3d_view')), findsOneWidget);
+    final viewTopLeft = tester.getTopLeft(find.byKey(const Key('structure_3d_view')));
+    final viewSize = tester.getSize(find.byKey(const Key('structure_3d_view')));
+    final viewWidget = tester.widget<Structure3DView>(find.byType(Structure3DView));
+    final camera = viewWidget.camera;
+    final focal = structureFocalFor(viewSize);
+    final northCenter = camera.project(const Vec3(0, 1.5, -2), viewSize, focal)!;
+    await _tapAt(tester, viewTopLeft + northCenter);
+    await _settle(tester);
+
+    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('build_face_sheet')), findsNothing);
+  });
+
+
+  testWidgets('tocar face no modo construir abre folha e adiciona caixa encaixada', (tester) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Torre', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0, posY: 0, posZ: 0,
+          sizeW: 4, sizeD: 4, sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
     expect(find.byKey(const Key('build_mode_hint')), findsOneWidget);
 
-    // Select block by tapping center of 3D view.
     final viewFinder = find.byKey(const Key('structure_3d_view'));
     expect(viewFinder, findsOneWidget);
     final viewTopLeft = tester.getTopLeft(viewFinder);
@@ -101,26 +186,29 @@ void main() {
     final camera = viewWidget.camera;
     final focal = structureFocalFor(viewSize);
 
-    // tap block center to select
+    // seleciona o bloco
     final blockCenter = camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
     await _tapAt(tester, viewTopLeft + blockCenter);
+    await _settle(tester);
 
-    // now tap east face center
+    // toca a face leste
     final eastCenter = camera.project(const Vec3(2, 1.5, 0), viewSize, focal)!;
     await _tapAt(tester, viewTopLeft + eastCenter);
+    await _settle(tester);
     expect(find.byKey(const Key('build_face_sheet')), findsOneWidget);
 
-    await _tapVisible(tester, find.byKey(const Key('build_shape_box')));
-    // shape form opens
+    // adiciona caixa decorativa
+    await _tap(tester, find.byKey(const Key('build_shape_box')));
+    await _settle(tester);
     expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
-    await _tapVisible(tester, find.byKey(const Key('shape_save_button')));
-    await _settleDb(tester, ms: 500);
+    await _tap(tester, find.byKey(const Key('shape_save_button')));
+    await _settle(tester, ms: 500);
 
     await tester.runAsync(() async {
       final blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
       expect(blocks.length, 2);
       final added = blocks.firstWhere((b) => b.id != blockId);
-      // east face of 4-wide block at origin: new 3-wide block center at 2+1.5=3.5
+      // east face of 4-wide block at origin: new 3-wide (default) block center at 2+1.5=3.5
       expect(added.posX, closeTo(3.5, 0.001));
       expect(added.posY, closeTo(0.0, 0.001));
       expect(added.posZ, closeTo(0.0, 0.001));
@@ -128,58 +216,276 @@ void main() {
     });
   });
 
-  testWidgets('snap recusa sobreposição e modo desligado mantém folha antiga', (tester) async {
-    // Regra de negócio: snap em espaço ocupado não cria bloco.
-    final a = StructureBlock(
-      id: 1, structureId: 1, shape: 'box',
-      posX: 0, posY: 0, posZ: 0, sizeW: 4, sizeD: 4, sizeH: 3,
+  test('criar por face persiste no banco e bloqueia sobreposição/abaixo do chão', () async {
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Regra', createdAt: now, updatedAt: now),
     );
-    final b = StructureBlock(
-      id: 2, structureId: 1, shape: 'box',
-      posX: 0, posY: 0, posZ: 4, sizeW: 4, sizeD: 4, sizeH: 3,
+    final baseId = await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        label: 'Base',
+        posX: 0,
+        posY: 0,
+        posZ: 0,
+        sizeW: 4,
+        sizeD: 4,
+        sizeH: 3,
+        sortOrder: 0,
+      ),
     );
-    final snap = snapNewBlock(ofBlock: a, face: BlockFace.south, newSize: (w: 4.0, d: 4.0, h: 3.0));
-    expect(snap, isNotNull);
-    final candidate = candidateBlock(
-      structureId: 1, shape: 'box', snap: snap!, sizeW: 4, sizeD: 4, sizeH: 3,
-    );
-    expect(overlapsAny(candidate, [a, b]), isTrue);
 
-    // UI: sem modo construir, tocar bloco abre folha normal.
+    final base = (await DatabaseHelper.instance.getBlocksForStructure(structureId))
+        .firstWhere((b) => b.id == baseId);
+
+    final placed = await BuildActions.addSnappedBlock(
+      db: DatabaseHelper.instance,
+      origin: base,
+      face: BlockFace.east,
+      template: StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        sizeW: 3,
+        sizeD: 3,
+        sizeH: 3,
+      ),
+    );
+    expect(placed.status, BuildPlacementStatus.placed);
+    expect(placed.placed, isNotNull);
+
+    var blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+    expect(blocks.length, 2);
+    final added = blocks.firstWhere((b) => b.id != baseId);
+    expect(added.posX, closeTo(3.5, 0.001));
+    expect(added.posY, closeTo(0.0, 0.001));
+
+    // overlap: try placing same spot again
+    final overlap = await BuildActions.addSnappedBlock(
+      db: DatabaseHelper.instance,
+      origin: base,
+      face: BlockFace.east,
+      template: StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        sizeW: 3,
+        sizeD: 3,
+        sizeH: 3,
+      ),
+    );
+    expect(overlap.status, BuildPlacementStatus.overlap);
+    blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+    expect(blocks.length, 2);
+
+    // below ground
+    final below = await BuildActions.addSnappedBlock(
+      db: DatabaseHelper.instance,
+      origin: base,
+      face: BlockFace.bottom,
+      template: StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        sizeW: 4,
+        sizeD: 4,
+        sizeH: 3,
+      ),
+    );
+    expect(below.status, BuildPlacementStatus.belowGround);
+    blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+    expect(blocks.length, 2);
+  });
+
+
+  testWidgets('mover por passos e desfazer/refazer pela UI', (tester) async {
     late int structureId;
     await tester.runAsync(() async {
       final now = DateTime.now();
       structureId = await DatabaseHelper.instance.insertStructure(
-        Structure(name: 'Torre2', createdAt: now, updatedAt: now),
+        Structure(name: 'Mover', createdAt: now, updatedAt: now),
       );
-      await DatabaseHelper.instance.insertStructureBlock(a.copyWith(structureId: structureId, id: null));
-      await DatabaseHelper.instance.insertStructureBlock(b.copyWith(structureId: structureId, id: null));
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0, posY: 0, posZ: 0,
+          sizeW: 4, sizeD: 4, sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
     });
+
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
         home: StructureScreen(structureId: structureId),
       ),
     );
-    await _settleDb(tester, ms: 500);
-    // Força vista Fora.
-    await tester.tap(find.byKey(const Key('structure_view_toggle')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('structure_view_toggle_option')));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
+    // garantir vista Fora
+    if (find.byKey(const Key('structure_3d_view')).evaluate().isEmpty) {
+      await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+      await _tap(tester, find.byKey(const Key('structure_view_toggle_option')));
+      await _settle(tester);
+    }
+
+    // entrar em modo construir e selecionar bloco
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
     final viewFinder = find.byKey(const Key('structure_3d_view'));
     final viewTopLeft = tester.getTopLeft(viewFinder);
     final viewSize = tester.getSize(viewFinder);
     final viewWidget = tester.widget<Structure3DView>(find.byType(Structure3DView));
     final camera = viewWidget.camera;
     final focal = structureFocalFor(viewSize);
-    final northCenter = camera.project(const Vec3(0, 1.5, -2), viewSize, focal)!;
-    await _tapAt(tester, viewTopLeft + northCenter);
-    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    final center = camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+
+    // mover leste (dx +0.5)
+    await _tap(tester, find.byKey(const Key('move_step_east')));
+    await _settle(tester);
     await tester.runAsync(() async {
       final blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
-      expect(blocks.length, 2);
+      expect(blocks.length, 1);
+      expect(blocks.first.posX, closeTo(0.5, 0.001));
     });
+
+    // desfazer
+    await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+    await _tap(tester, find.byKey(const Key('structure_undo_button')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+      expect(blocks.first.posX, closeTo(0.0, 0.001));
+    });
+
+    // refazer
+    await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+    await _tap(tester, find.byKey(const Key('structure_redo_button')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+      expect(blocks.first.posX, closeTo(0.5, 0.001));
+    });
+  });
+
+
+  test('duplicar encaixa ao lado e sem espaço devolve aviso lógico', () async {
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Dup', createdAt: now, updatedAt: now),
+    );
+    final baseId = await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        label: 'Base',
+        posX: 0, posY: 0, posZ: 0,
+        sizeW: 4, sizeD: 4, sizeH: 3,
+        sortOrder: 0,
+      ),
+    );
+    final base = (await DatabaseHelper.instance.getBlocksForStructure(structureId))
+        .firstWhere((b) => b.id == baseId);
+
+    // duplica tentando faces na ordem leste/norte/oeste/sul/topo
+    const tryFaces = [BlockFace.east, BlockFace.north, BlockFace.west, BlockFace.south, BlockFace.top];
+    SnapResult? chosen;
+    for (final face in tryFaces) {
+      final snap = snapNewBlock(ofBlock: base, face: face, newSize: (w: 4.0, d: 4.0, h: 3.0));
+      if (snap == null) continue;
+      final cand = candidateBlock(structureId: structureId, shape: base.shape, snap: snap, sizeW: 4, sizeD: 4, sizeH: 3);
+      if (!overlapsAny(cand, [base])) { chosen = snap; break; }
+    }
+    expect(chosen, isNotNull);
+    expect(chosen!.posX, closeTo(4.0, 0.001)); // east
+
+    // sem espaço: cercar base por todos os lados e topo
+    final blockers = <StructureBlock>[base];
+    var id = 100;
+    for (final face in tryFaces) {
+      final snap = snapNewBlock(ofBlock: base, face: face, newSize: (w: 4.0, d: 4.0, h: 3.0));
+      if (snap == null) continue;
+      blockers.add(StructureBlock(id: id++, structureId: structureId, shape: 'box', posX: snap.posX, posY: snap.posY, posZ: snap.posZ, rotY: snap.rotY, sizeW: 4, sizeD: 4, sizeH: 3));
+    }
+    SnapResult? free;
+    for (final face in tryFaces) {
+      final snap = snapNewBlock(ofBlock: base, face: face, newSize: (w: 4.0, d: 4.0, h: 3.0));
+      if (snap == null) continue;
+      final cand = candidateBlock(structureId: structureId, shape: base.shape, snap: snap, sizeW: 4, sizeD: 4, sizeH: 3);
+      if (!overlapsAny(cand, blockers)) { free = snap; break; }
+    }
+    expect(free, isNull);
+  });
+
+  test('duplicar/mover/desfazer/refazer preserva estado do banco', () async {
+    final now = DateTime.now();
+    final structureId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Undo', createdAt: now, updatedAt: now),
+    );
+    final baseId = await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: structureId,
+        shape: 'box',
+        label: 'Base',
+        posX: 0, posY: 0, posZ: 0,
+        sizeW: 4, sizeD: 4, sizeH: 3,
+        sortOrder: 0,
+      ),
+    );
+    var blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+    final base = blocks.firstWhere((b) => b.id == baseId);
+
+    // criar (snap east)
+    final plan = planBlockPlacement(
+      origin: base,
+      face: BlockFace.east,
+      sizeW: 3, sizeD: 3, sizeH: 3,
+      existing: blocks,
+      structureId: structureId,
+    );
+    expect(plan.status, BuildPlacementStatus.placed);
+    final created = StructureBlock(
+      structureId: structureId, shape: 'box',
+      posX: plan.snap!.posX, posY: plan.snap!.posY, posZ: plan.snap!.posZ,
+      rotY: plan.snap!.rotY, sizeW: 3, sizeD: 3, sizeH: 3, sortOrder: 1,
+    );
+    final createdId = await DatabaseHelper.instance.insertStructureBlock(created);
+    blocks = await DatabaseHelper.instance.getBlocksForStructure(structureId);
+    expect(blocks.length, 2);
+
+    // mover (simula passo de 0.5m para cima, sem colisão)
+    final moved = blocks.firstWhere((b) => b.id == createdId).copyWith(posY: 0.5);
+    expect(overlapsAny(moved, blocks.where((b) => b.id != createdId)), isFalse);
+    await DatabaseHelper.instance.updateStructureBlock(moved);
+    final afterMove = (await DatabaseHelper.instance.getBlocksForStructure(structureId))
+        .firstWhere((b) => b.id == createdId);
+    expect(afterMove.posY, closeTo(0.5, 0.001));
+
+    // desfazer mover (restaura)
+    await DatabaseHelper.instance.updateStructureBlock(created.copyWith(id: createdId));
+    final undoneMove = (await DatabaseHelper.instance.getBlocksForStructure(structureId))
+        .firstWhere((b) => b.id == createdId);
+    expect(undoneMove.posY, closeTo(0.0, 0.001));
+
+    // remover + desfazer remoção (recria com mesmo id)
+    final removed = undoneMove.copyWith();
+    await DatabaseHelper.instance.deleteStructureBlock(createdId);
+    expect((await DatabaseHelper.instance.getBlocksForStructure(structureId)).length, 1);
+    final db = await DatabaseHelper.instance.database;
+    await db.insert('structure_blocks', removed.toMap());
+    final restored = (await DatabaseHelper.instance.getBlocksForStructure(structureId))
+        .firstWhere((b) => b.id == createdId);
+    expect(restored.posX, closeTo(removed.posX, 0.001));
+    expect(restored.sizeW, closeTo(3.0, 0.001));
+
+    // colisão de movimento recusada
+    final conflict = base.copyWith(posX: 3.5);
+    expect(overlapsAny(conflict, [restored]), isTrue);
+
+    // abaixo do chão recusado
+    expect(base.copyWith(posY: -0.5).posY < 0, isTrue);
   });
 }

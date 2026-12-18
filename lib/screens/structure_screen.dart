@@ -1,6 +1,7 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/block_placement.dart';
 import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
@@ -60,6 +61,13 @@ class StructureScreen extends StatefulWidget {
   State<StructureScreen> createState() => _StructureScreenState();
 }
 
+class _UndoEntry {
+  _UndoEntry({required this.label, required this.undo, required this.redo});
+  final String label;
+  final Future<void> Function() undo;
+  final Future<void> Function() redo;
+}
+
 class _StructureScreenState extends State<StructureScreen> {
   late Future<_StructureData> _future;
   StructureViewMode? _viewMode;
@@ -69,11 +77,20 @@ class _StructureScreenState extends State<StructureScreen> {
   bool _buildMode = false;
   int? _highlightedBlockId;
   String? _highlightedFacePartType;
+  final List<_UndoEntry> _undoStack = [];
+  final List<_UndoEntry> _redoStack = [];
 
   @override
   void initState() {
     super.initState();
     _future = _prepare();
+  }
+
+  @override
+  void dispose() {
+    _undoStack.clear();
+    _redoStack.clear();
+    super.dispose();
   }
 
   Future<_StructureData> _prepare() => _load().then((data) {
@@ -128,6 +145,36 @@ class _StructureScreenState extends State<StructureScreen> {
       _future = _prepare();
     });
   }
+
+  void _pushUndo(_UndoEntry entry) {
+    _undoStack.add(entry);
+    if (_undoStack.length > 30) _undoStack.removeAt(0);
+    _redoStack.clear();
+  }
+
+  Future<void> _doUndo() async {
+    if (_undoStack.isEmpty) return;
+    final entry = _undoStack.removeLast();
+    await entry.undo();
+    _redoStack.add(entry);
+    if (!mounted) return;
+    _reload();
+  }
+
+  Future<void> _doRedo() async {
+    if (_redoStack.isEmpty) return;
+    final entry = _redoStack.removeLast();
+    await entry.redo();
+    _undoStack.add(entry);
+    if (!mounted) return;
+    _reload();
+  }
+
+  Future<int> _insertBlockPreservingId(StructureBlock block) async {
+    final db = await DatabaseHelper.instance.database;
+    return db.insert('structure_blocks', block.toMap());
+  }
+
 
   void _toggleView() {
     setState(() {
@@ -292,40 +339,45 @@ class _StructureScreenState extends State<StructureScreen> {
     if (sceneId == null || !mounted) return;
     final scene = data.scenes[sceneId];
     if (scene == null) return;
-    final size = (w: scene.width ?? 4.0, d: scene.depth ?? 4.0, h: scene.height ?? 3.0);
-    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
-    if (snap == null) {
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    final plan = planBlockPlacement(
+      origin: origin,
+      face: face,
+      sizeW: scene.width ?? 4.0,
+      sizeD: scene.depth ?? 4.0,
+      sizeH: scene.height ?? 3.0,
+      existing: blocks,
+      structureId: widget.structureId,
+    );
+    if (plan.status == BuildPlacementStatus.belowGround) {
+      if (!mounted) return;
       showIsekaiMessage(context, '[Abaixo do chão não pode]');
       return;
     }
-    final candidate = candidateBlock(
-      structureId: widget.structureId,
-      shape: 'box',
-      snap: snap,
-      sizeW: size.w,
-      sizeD: size.d,
-      sizeH: size.h,
-    );
-    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
-    if (overlapsAny(candidate, blocks)) {
+    if (plan.status == BuildPlacementStatus.overlap) {
       if (!mounted) return;
       showIsekaiMessage(context, '[Espaço ocupado]');
       return;
     }
-    final newId = await DatabaseHelper.instance.insertStructureBlock(
-      StructureBlock(
-        structureId: widget.structureId,
-        sceneId: sceneId,
-        posX: snap.posX,
-        posY: snap.posY,
-        posZ: snap.posZ,
-        rotY: snap.rotY,
-        sizeW: size.w,
-        sizeD: size.d,
-        sizeH: size.h,
-        sortOrder: blocks.length,
-      ),
+    final snap = plan.snap!;
+    final created = StructureBlock(
+      structureId: widget.structureId,
+      sceneId: sceneId,
+      posX: snap.posX,
+      posY: snap.posY,
+      posZ: snap.posZ,
+      rotY: snap.rotY,
+      sizeW: scene.width ?? 4.0,
+      sizeD: scene.depth ?? 4.0,
+      sizeH: scene.height ?? 3.0,
+      sortOrder: blocks.length,
     );
+    final newId = await DatabaseHelper.instance.insertStructureBlock(created);
+    _pushUndo(_UndoEntry(
+      label: 'criar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async => _insertBlockPreservingId(created.copyWith(id: newId)),
+    ));
     if (!mounted) return;
     setState(() {
       _selectedBlockId = newId;
@@ -343,43 +395,49 @@ class _StructureScreenState extends State<StructureScreen> {
   ) async {
     final result = await _showShapeForm(shape: shape);
     if (!mounted || result == null) return;
-    final size = (w: result.sizeW, d: result.sizeD, h: result.sizeH);
-    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
-    if (snap == null) {
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    final plan = planBlockPlacement(
+      origin: origin,
+      face: face,
+      sizeW: result.sizeW,
+      sizeD: result.sizeD,
+      sizeH: result.sizeH,
+      existing: blocks,
+      shape: shape,
+      structureId: widget.structureId,
+    );
+    if (plan.status == BuildPlacementStatus.belowGround) {
+      if (!mounted) return;
       showIsekaiMessage(context, '[Abaixo do chão não pode]');
       return;
     }
-    final candidate = candidateBlock(
-      structureId: widget.structureId,
-      shape: shape,
-      snap: snap,
-      sizeW: size.w,
-      sizeD: size.d,
-      sizeH: size.h,
-    );
-    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
-    if (overlapsAny(candidate, blocks)) {
+    if (plan.status == BuildPlacementStatus.overlap) {
       if (!mounted) return;
       showIsekaiMessage(context, '[Espaço ocupado]');
       return;
     }
-    final newId = await DatabaseHelper.instance.insertStructureBlock(
-      StructureBlock(
-        structureId: widget.structureId,
-        shape: shape,
-        label: result.label,
-        posX: snap.posX,
-        posY: snap.posY,
-        posZ: snap.posZ,
-        rotY: snap.rotY,
-        sizeW: size.w,
-        sizeD: size.d,
-        sizeH: size.h,
-        imagePath: result.imagePath,
-        color: result.color,
-        sortOrder: blocks.length,
-      ),
+    final snap = plan.snap!;
+    final created = StructureBlock(
+      structureId: widget.structureId,
+      shape: shape,
+      label: result.label,
+      posX: snap.posX,
+      posY: snap.posY,
+      posZ: snap.posZ,
+      rotY: snap.rotY,
+      sizeW: result.sizeW,
+      sizeD: result.sizeD,
+      sizeH: result.sizeH,
+      imagePath: result.imagePath,
+      color: result.color,
+      sortOrder: blocks.length,
     );
+    final newId = await DatabaseHelper.instance.insertStructureBlock(created);
+    _pushUndo(_UndoEntry(
+      label: 'criar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async => _insertBlockPreservingId(created.copyWith(id: newId)),
+    ));
     if (!mounted) return;
     setState(() {
       _selectedBlockId = newId;
@@ -391,36 +449,42 @@ class _StructureScreenState extends State<StructureScreen> {
   }
 
   Future<void> _addSameSizeSnapped(StructureBlock origin, BlockFace face) async {
-    final size = (w: origin.sizeW, d: origin.sizeD, h: origin.sizeH);
-    final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
-    if (snap == null) {
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    final plan = planBlockPlacement(
+      origin: origin,
+      face: face,
+      sizeW: origin.sizeW,
+      sizeD: origin.sizeD,
+      sizeH: origin.sizeH,
+      existing: blocks,
+      shape: origin.shape,
+      structureId: widget.structureId,
+    );
+    if (plan.status == BuildPlacementStatus.belowGround) {
+      if (!mounted) return;
       showIsekaiMessage(context, '[Abaixo do chão não pode]');
       return;
     }
-    final candidate = candidateBlock(
-      structureId: widget.structureId,
-      shape: origin.shape,
-      snap: snap,
-      sizeW: size.w,
-      sizeD: size.d,
-      sizeH: size.h,
-    );
-    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
-    if (overlapsAny(candidate, blocks)) {
+    if (plan.status == BuildPlacementStatus.overlap) {
       if (!mounted) return;
       showIsekaiMessage(context, '[Espaço ocupado]');
       return;
     }
-    final newId = await DatabaseHelper.instance.insertStructureBlock(
-      origin.copyWith(
-        id: null,
-        posX: snap.posX,
-        posY: snap.posY,
-        posZ: snap.posZ,
-        rotY: snap.rotY,
-        sortOrder: blocks.length,
-      ),
+    final snap = plan.snap!;
+    final created = origin.copyWith(
+      id: null,
+      posX: snap.posX,
+      posY: snap.posY,
+      posZ: snap.posZ,
+      rotY: snap.rotY,
+      sortOrder: blocks.length,
     );
+    final newId = await DatabaseHelper.instance.insertStructureBlock(created);
+    _pushUndo(_UndoEntry(
+      label: 'criar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async => _insertBlockPreservingId(created.copyWith(id: newId)),
+    ));
     if (!mounted) return;
     setState(() {
       _selectedBlockId = newId;
@@ -452,7 +516,8 @@ class _StructureScreenState extends State<StructureScreen> {
         child: Padding(
           key: const Key('structure_block_sheet'),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -518,12 +583,20 @@ class _StructureScreenState extends State<StructureScreen> {
                 const SizedBox(height: 8),
               ],
               OutlinedButton.icon(
+                key: const Key('structure_duplicate_button'),
+                onPressed: () => Navigator.of(sheetContext).pop('duplicate'),
+                icon: const Icon(Icons.copy),
+                label: const Text('Duplicar'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
                 key: const Key('structure_remove_block_button'),
                 onPressed: () => Navigator.of(sheetContext).pop('remove'),
                 icon: const Icon(Icons.delete_outline),
                 label: Text(decorative ? 'Remover forma' : 'Remover andar'),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -548,8 +621,23 @@ class _StructureScreenState extends State<StructureScreen> {
       await _clearShapeImage(block);
       return;
     }
+    if (action == 'duplicate') {
+      await _duplicateBlock(block);
+      return;
+    }
     if (action == 'remove' && block.id != null) {
+      final removed = block.copyWith();
       await DatabaseHelper.instance.deleteStructureBlock(block.id!);
+      _pushUndo(_UndoEntry(
+        label: 'remover',
+        undo: () async {
+          await _insertBlockPreservingId(removed);
+        },
+        redo: () async {
+          final id = removed.id;
+          if (id != null) await DatabaseHelper.instance.deleteStructureBlock(id);
+        },
+      ));
       if (!mounted) return;
       _selectedBlockId = null;
       _reload();
@@ -607,7 +695,24 @@ class _StructureScreenState extends State<StructureScreen> {
     if (sceneId == null || !mounted) {
       return;
     }
-    await DatabaseHelper.instance.addFloorBlock(widget.structureId, sceneId);
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    final scene = data.scenes[sceneId];
+    final y = blocks.fold<double>(0, (sum, block) => sum + block.sizeH);
+    final created = StructureBlock(
+      structureId: widget.structureId,
+      sceneId: sceneId,
+      posY: y,
+      sizeW: scene?.width ?? 4.0,
+      sizeD: scene?.depth ?? 4.0,
+      sizeH: scene?.height ?? 3.0,
+      sortOrder: blocks.length,
+    );
+    final newId = await DatabaseHelper.instance.insertStructureBlock(created);
+    _pushUndo(_UndoEntry(
+      label: 'criar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async => _insertBlockPreservingId(created.copyWith(id: newId)),
+    ));
     if (!mounted) {
       return;
     }
@@ -718,20 +823,139 @@ class _StructureScreenState extends State<StructureScreen> {
     );
   }
 
+
+
+  StructureBlock? _selectedBlock(_StructureData data) {
+    final id = _selectedBlockId;
+    if (id == null) return null;
+    for (final b in data.blocks) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  Future<void> _moveSelectedBy(_StructureData data, {double dx = 0, double dy = 0, double dz = 0}) async {
+    final block = _selectedBlock(data);
+    if (block == null || block.id == null) return;
+    final moved = block.copyWith(
+      posX: block.posX + dx,
+      posY: block.posY + dy,
+      posZ: block.posZ + dz,
+    );
+    if (moved.posY < -1e-6) {
+      showIsekaiMessage(context, '[Abaixo do chão não pode]');
+      return;
+    }
+    final clamped = moved.posY < 0 ? moved.copyWith(posY: 0) : moved;
+    final others = data.blocks.where((b) => b.id != block.id).toList();
+    if (overlapsAny(clamped, others, ignoreId: block.id)) {
+      showIsekaiMessage(context, '[Espaço ocupado]');
+      return;
+    }
+    final before = block.copyWith();
+    final after = clamped.copyWith();
+    await DatabaseHelper.instance.updateStructureBlock(after);
+    _pushUndo(_UndoEntry(
+      label: 'mover',
+      undo: () async => DatabaseHelper.instance.updateStructureBlock(before),
+      redo: () async => DatabaseHelper.instance.updateStructureBlock(after),
+    ));
+    if (!mounted) return;
+    _reload();
+  }
+  Future<void> _duplicateBlock(StructureBlock origin) async {
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    final size = (w: origin.sizeW, d: origin.sizeD, h: origin.sizeH);
+    const tryFaces = [
+      BlockFace.east,
+      BlockFace.north,
+      BlockFace.west,
+      BlockFace.south,
+      BlockFace.top,
+    ];
+    SnapResult? chosen;
+    for (final face in tryFaces) {
+      final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
+      if (snap == null) continue;
+      final cand = candidateBlock(
+        structureId: widget.structureId,
+        shape: origin.shape,
+        snap: snap,
+        sizeW: size.w,
+        sizeD: size.d,
+        sizeH: size.h,
+      );
+      if (!overlapsAny(cand, blocks)) {
+        chosen = snap;
+        break;
+      }
+    }
+    if (chosen == null) {
+      if (!mounted) return;
+      showIsekaiMessage(context, '[Sem espaço livre]');
+      return;
+    }
+    final newId = await DatabaseHelper.instance.insertStructureBlock(
+      origin.copyWith(
+        id: null,
+        posX: chosen.posX,
+        posY: chosen.posY,
+        posZ: chosen.posZ,
+        rotY: chosen.rotY,
+        sortOrder: blocks.length,
+      ),
+    );
+    _pushUndo(_UndoEntry(
+      label: 'duplicar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async {
+        await _insertBlockPreservingId(origin.copyWith(
+          id: newId,
+          posX: chosen!.posX,
+          posY: chosen.posY,
+          posZ: chosen.posZ,
+          rotY: chosen.rotY,
+          sortOrder: blocks.length,
+        ));
+      },
+    ));
+    if (!mounted) return;
+    setState(() {
+      _selectedBlockId = newId;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    _reload();
+    showIsekaiMessage(context, 'Bloco duplicado');
+  }
   Future<void> _addShape(String shape) async {
     final result = await _showShapeForm(shape: shape);
     if (!mounted || result == null) return;
-    await DatabaseHelper.instance.addShapeBlock(
-      widget.structureId,
-      shape,
+    final before = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
+    var top = 0.0;
+    for (final b in before) {
+      final t = b.posY + b.sizeH;
+      if (t > top) top = t;
+    }
+    final created = StructureBlock(
+      structureId: widget.structureId,
+      shape: shape,
       label: result.label,
+      posY: shape == 'plane' ? 0 : top,
       sizeW: result.sizeW,
       sizeD: result.sizeD,
       sizeH: result.sizeH,
       rotY: result.rotY,
       imagePath: result.imagePath,
       color: result.color,
+      sortOrder: before.length,
     );
+    final newId = await DatabaseHelper.instance.insertStructureBlock(created);
+    _pushUndo(_UndoEntry(
+      label: 'criar',
+      undo: () async => DatabaseHelper.instance.deleteStructureBlock(newId),
+      redo: () async => _insertBlockPreservingId(created.copyWith(id: newId)),
+    ));
     if (!mounted) return;
     _reload();
     showIsekaiMessage(context, 'Forma adicionada');
@@ -746,23 +970,27 @@ class _StructureScreenState extends State<StructureScreen> {
     if (!mounted || result == null) return;
     final clearLabel = result.label == null || result.label!.trim().isEmpty;
     final decorative = block.sceneId == null;
-    await DatabaseHelper.instance.updateStructureBlock(
-      block.copyWith(
-        label: clearLabel ? null : result.label!.trim(),
-        clearLabel: clearLabel,
-        posX: result.posX,
-        posY: result.posY,
-        posZ: result.posZ,
-        sizeW: result.sizeW,
-        sizeD: result.sizeD,
-        sizeH: result.sizeH,
-        rotY: result.rotY,
-        imagePath: decorative ? result.imagePath : null,
-        clearImage: decorative && result.clearImage,
-        color: decorative ? result.color : null,
-        clearColor: decorative && result.clearColor,
-      ),
+    final updated = block.copyWith(
+      label: clearLabel ? null : result.label!.trim(),
+      clearLabel: clearLabel,
+      posX: result.posX,
+      posY: result.posY,
+      posZ: result.posZ,
+      sizeW: result.sizeW,
+      sizeD: result.sizeD,
+      sizeH: result.sizeH,
+      rotY: result.rotY,
+      imagePath: decorative ? result.imagePath : null,
+      clearImage: decorative && result.clearImage,
+      color: decorative ? result.color : null,
+      clearColor: decorative && result.clearColor,
     );
+    await DatabaseHelper.instance.updateStructureBlock(updated);
+    _pushUndo(_UndoEntry(
+      label: 'editar',
+      undo: () async => DatabaseHelper.instance.updateStructureBlock(block.copyWith()),
+      redo: () async => DatabaseHelper.instance.updateStructureBlock(updated.copyWith()),
+    ));
     if (!mounted) return;
     _reload();
     showIsekaiMessage(
@@ -815,7 +1043,13 @@ class _StructureScreenState extends State<StructureScreen> {
   Future<void> _removeBlock(StructureBlock block) async {
     final id = block.id;
     if (id == null) return;
+    final removed = block.copyWith();
     await DatabaseHelper.instance.deleteStructureBlock(id);
+    _pushUndo(_UndoEntry(
+      label: 'remover',
+      undo: () async { await _insertBlockPreservingId(removed); },
+      redo: () async { final rid = removed.id; if (rid != null) await DatabaseHelper.instance.deleteStructureBlock(rid); },
+    ));
     if (!mounted) {
       return;
     }
@@ -934,7 +1168,11 @@ class _StructureScreenState extends State<StructureScreen> {
                 key: const Key('structure_view_toggle'),
                 icon: const Icon(Icons.more_vert),
                 tooltip: 'Mais opções',
-                onSelected: (_) => _toggleView(),
+                onSelected: (value) {
+                  if (value == 'toggle') _toggleView();
+                  if (value == 'undo') _doUndo();
+                  if (value == 'redo') _doRedo();
+                },
                 itemBuilder: (menuContext) => [
                   PopupMenuItem<String>(
                     key: const Key('structure_view_toggle_option'),
@@ -944,6 +1182,18 @@ class _StructureScreenState extends State<StructureScreen> {
                           ? 'Ver lista'
                           : 'Ver por fora',
                     ),
+                  ),
+                  PopupMenuItem<String>(
+                    key: const Key('structure_undo_button'),
+                    value: 'undo',
+                    enabled: _undoStack.isNotEmpty,
+                    child: const Text('Desfazer'),
+                  ),
+                  PopupMenuItem<String>(
+                    key: const Key('structure_redo_button'),
+                    value: 'redo',
+                    enabled: _redoStack.isNotEmpty,
+                    child: const Text('Refazer'),
                   ),
                 ],
               ),
@@ -958,9 +1208,30 @@ class _StructureScreenState extends State<StructureScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         color: IsekaiColors.surface,
-                        child: const Text(
-                          '[Toque numa face para construir]',
-                          style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '[Toque numa face para construir]',
+                              style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
+                            ),
+                            if (_selectedBlockId != null) ...[
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: [
+                                  IconButton(key: const Key('move_step_west'), tooltip: 'Oeste', onPressed: () => _moveSelectedBy(data, dx: -0.5), icon: const Icon(Icons.arrow_left, size: 20)),
+                                  IconButton(key: const Key('move_step_north'), tooltip: 'Norte', onPressed: () => _moveSelectedBy(data, dz: -0.5), icon: const Icon(Icons.arrow_drop_up, size: 20)),
+                                  IconButton(key: const Key('move_step_south'), tooltip: 'Sul', onPressed: () => _moveSelectedBy(data, dz: 0.5), icon: const Icon(Icons.arrow_drop_down, size: 20)),
+                                  IconButton(key: const Key('move_step_east'), tooltip: 'Leste', onPressed: () => _moveSelectedBy(data, dx: 0.5), icon: const Icon(Icons.arrow_right, size: 20)),
+                                  IconButton(key: const Key('move_step_down'), tooltip: 'Descer', onPressed: () => _moveSelectedBy(data, dy: -0.5), icon: const Icon(Icons.vertical_align_bottom, size: 20)),
+                                  IconButton(key: const Key('move_step_up'), tooltip: 'Subir', onPressed: () => _moveSelectedBy(data, dy: 0.5), icon: const Icon(Icons.vertical_align_top, size: 20)),
+                                  IconButton(key: const Key('structure_duplicate_selected_button'), tooltip: 'Duplicar', onPressed: () { final b = _selectedBlock(data); if (b != null) _duplicateBlock(b); }, icon: const Icon(Icons.copy, size: 20)),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     Expanded(
