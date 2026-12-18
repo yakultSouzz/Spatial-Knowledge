@@ -1,53 +1,71 @@
-# PROJECT STATUS
+# Project Status - Spatial Knowledge
 
-- Fase Atual: 8 (Ciclo 02 — em andamento)
-- Ciclo: 02 (em andamento)
-- Ambiente: Validado (Termux/PRoot aarch64)
-- CI/CD: GitHub Actions (build release APK)
+**Última atualização:** 2026-12-18
 
-## Fases
-- Fase 1: CONCLUÍDA
-- Fase 2: CONCLUÍDA
-- Fase 3: CONCLUÍDA
-- Fase 4: CONCLUÍDA (Especificação/estrutura inicial)
-- Fase 5: CONCLUÍDA (Implementação core do app)
-- Fase 6: CONCLUÍDA (Funcionalidades MVP e refinamentos)
-- Fase 7: CONCLUÍDA (MVP Validado / Handoff / Preparação Fase 2)
+## Status Geral
 
-## Features Entregues
-- Hub de Cenas (com estado vazio)
-- Point-and-Click (sem zoom livre, com transições Fade)
-- Efeito Parallax 2.5D (giroscópio)
-- Objetos Customizados (PNG com escala, rotação e z-index)
-- Modo Construtor (arrastar e posicionar objetos)
-- Exportação de Backup (JSON via share sheet)
-- Mapa do Universo (Graph View)
+- **Fase Atual:** 8 (Ciclo 02 — S8.1 a S8.5 entregues; Fase 9 pendente)
+- **Ciclo:** 02 (em andamento)
+- **Ambiente:** Validado (Termux/PRoot aarch64 para análise e testes; build release validado no CI)
+- **CI/CD:** GitHub Actions — `build_apk.yml` verde no run `#88` (commit `7cb2fcb`, CMake 3.22.1 estabilizado)
+
+## Funcionalidades Entregues
+
+- Renderização 3D de ambientes com paredes, pisos, tetos e janelas.
+- Objetos 3D para mobiliário e decoração com posicionamento e rotação.
+- Sistema de navegação com controles de câmera e colisão básica.
+- Efeitos visuais: iluminação, sombras e texturas.
+- Interface de usuário para criação e edição de ambientes.
+- Estruturas empilháveis, vista externa orbital e formas decorativas (S8.1–S8.3).
+- Modo Construir com encaixe, duplicar, mover e desfazer (S8.4).
+- Interface de construção finalizada com alternância Modo/Gaveta, cards de formas, mapa de estruturas read-only, pad de movimento e acento ciano (S8.5).
+- Exportação e importação de backup `.zip` v7 com imagens; importação compatível com v1–v7.
+- Portais entre ambientes com `targetSceneId` e encaixe por cena.
 
 ## Base Técnica
-- SQLite v5 com migrações
-- Rich Text em memórias (Flutter Quill) com imagens locais
-- Portais entre cenas via `targetSceneId`
-- CI/CD via GitHub Actions (release APK)
 
-## Ciclo 02 — Em andamento
-- [x] Importação de backup
-- [x] Moldes de perspectiva v1 (f2ca6c6) e v1.1 (532e758)
-- [x] Protótipo de quarto em primeira pessoa (85cdebc), testado no aparelho, CI verde
-- [x] Planta com colunas (3c9564c), testada no aparelho
-- [x] Assinatura fixa do APK (95b1d70); atualização por cima confirmada no aparelho
-- [ ] Construtor de ambientes (próximo)
+- Flutter/Dart com Riverpod para gerenciamento de estado.
+- SQLite via `sqflite` com migrações (schema **v11**).
+- Backups `.zip` versionados (**v7**) com imagens.
+- Modelo de dados com cenas, objetos/portais, peças de estrutura, formas e uns.
+- Padrão de cores ciano/ázul ciano `#00BCD4` para ações de construção/estruturas.
+- CI/CD com GitHub Actions (`build_apk.yml`) — build Android release validado no run `#88`.
+- Aviso não-bloqueante do KGP/`share_plus` monitorado; não impede build nem testes.
 
-## Observações do teste do quarto
-- Andar, virar e guardar memória funcionaram.
-- Aviso "Chegue mais perto" continua na tela ao andar.
-- Frestas escuras entre as tábuas do chão.
-- Título da lista cortado pelo ícone temporário.
-- Memórias do quarto não são salvas.
+## Ciclo 02 — Estruturas Empilháveis e Formas
+
+- [x] S8.1: Blocos/estruturas empilháveis + schema v10/backup v6.
+- [x] S8.2: Vista externa orbital.
+- [x] S8.2.1: Refinamentos de órbita/controles.
+- [x] S8.3: Formas decorativas (box, cylinder, cone, sphere, plane) — schema v11/backup v7.
+- [x] S8.4: Modo Construir com encaixe/duplicar/mover/desfazer.
+- [x] S8.5: Interface de construção finalizada (cyan, gaveta 252 dp, mapa de estruturas).
+- [x] Correção de CI: CMake 3.22.1 instalado/validado no workflow Android; run `#88` verde.
+- [ ] Validação visual real da S8.5 no aparelho (cores, gaveta, pad, cards, mapa, hit-test de face).
+- [ ] Fase 9 / Passo B: sala quadrada 6x6x3, grid de peças, moldes expandidos e schema v12.
 
 ## Testes
-35, executados em partes no Termux (a suíte completa pode travar no carregamento).
 
-## Notas anteriores
-- Ciclo 02 (item substituído): "- [ ] Molde de ambiente (próximo)".
-- Próximo Ciclo (antes desta atualização): iniciar Ciclo 02 com Importação de Backup, refinamento do Modo Construtor, internacionalização/temas e planejamento do Zoom Fractal.
-- Ciclo 02 (detalhe anterior): auditoria/saneamento/dumps/plano/file_picker/ImportService/replaceAllData/UI import/28 testes verdes/CI verde em 98cc3c6; Moldes Geométricos marcados como em andamento antes da entrega v1/v1.1 e do protótipo de quarto.
+- Validação S8.5: `flutter analyze --no-pub` limpo (`No issues found!`).
+- Testes por partes: 48 geometria, 65 banco, 7 build, 38 faces, 22 portais, 6 walker, 40 widget — todos passaram.
+- `test/widget_test.dart` isolado: 40 passed.
+- `git diff --check`: limpo.
+- Build release Android: validado no GitHub Actions run `#88` (`completed successfully` em 8m21s).
+- Não validado no aparelho físico após S8.5: acento ciano, gaveta, cards de formas, mapa de estruturas e hit-test de face.
+
+## Notas Anteriores (histórico do Ciclo 01)
+
+- Registro histórico: colisão básica, portais e exportação/importação em JSON; estados atuais estão nas seções acima.
+- Itens antigos do teste do quarto não devem ser lidos como pendências atuais.
+
+## Relatórios Relacionados
+
+- `docs/reports/ciclo-02/32-s8-3-formas.md`
+- `docs/reports/ciclo-02/33-s8-4-modo-construir.md`
+- `docs/reports/ciclo-02/34-s8-5-interface-construcao.md`
+- `docs/reports/ciclo-02/35-ci-cmake-3-22-1.md`
+- `docs/reports/ciclo-02/36-doc-estado-s8-5-ci.md`
+
+---
+
+**Próximo passo:** validar a S8.5 no aparelho; em seguida iniciar Fase 9 / Passo B (sala 6x6x3, grid de peças e schema v12).
