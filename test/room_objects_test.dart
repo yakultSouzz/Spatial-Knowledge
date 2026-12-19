@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/geometry/room_objects.dart';
-import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/room_object.dart';
 
 RoomObject _object({

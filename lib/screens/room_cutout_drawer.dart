@@ -1,0 +1,190 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:ske/models/cutout.dart';
+import 'package:ske/theme/isekai_theme.dart';
+
+class RoomCutoutDrawer extends StatelessWidget {
+  const RoomCutoutDrawer({
+    super.key,
+    required this.collapsed,
+    required this.activeTab,
+    required this.cutouts,
+    required this.onToggle,
+    required this.onTabChanged,
+    required this.onImport,
+    required this.onPlace,
+    required this.onDeleteCutout,
+  });
+
+  static const Map<String, String> tabs = {
+    'surface': 'Superfícies',
+    'architecture': 'Arquitetura',
+    'prop': 'Objetos',
+    'import': 'Importar',
+  };
+
+  final bool collapsed;
+  final String activeTab;
+  final List<Cutout> cutouts;
+  final VoidCallback onToggle;
+  final ValueChanged<String> onTabChanged;
+  final Future<void> Function() onImport;
+  final ValueChanged<Cutout> onPlace;
+  final ValueChanged<Cutout> onDeleteCutout;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = cutouts.where((c) => c.category == activeTab).toList();
+    return Container(
+      key: const Key('room_cutout_drawer'),
+      height: collapsed ? 46 : 236,
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh,
+        border: Border(
+          top: BorderSide(color: IsekaiColors.cyan.withValues(alpha: 0.55)),
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            key: const Key('room_cutout_drawer_handle'),
+            onTap: onToggle,
+            child: SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(
+                    collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                    color: IsekaiColors.cyan,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text('Recortes'),
+                  const Spacer(),
+                  Text(
+                    '${cutouts.length}',
+                    style: const TextStyle(color: IsekaiColors.textMuted),
+                  ),
+                  const SizedBox(width: 16),
+                ],
+              ),
+            ),
+          ),
+          if (!collapsed) ...[
+            SizedBox(
+              height: 40,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    for (final entry in tabs.entries)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          key: Key('room_cutout_tab_${entry.key}'),
+                          label: Text(entry.value),
+                          selected: activeTab == entry.key,
+                          onSelected: (_) => onTabChanged(entry.key),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: activeTab == 'import'
+                  ? _importPanel(context)
+                  : _cutoutList(context, visible),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _importPanel(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text(
+            'Escolha um PNG ou imagem da galeria. O recorte é copiado para o app.',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            key: const Key('cutout_import_button'),
+            onPressed: onImport,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Importar recorte'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cutoutList(BuildContext context, List<Cutout> visible) {
+    if (visible.isEmpty) {
+      return const Center(
+        child: Text('[Importe um recorte para começar]'),
+      );
+    }
+    return ListView.separated(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      itemCount: visible.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 10),
+      itemBuilder: (context, index) {
+        final cutout = visible[index];
+        return InkWell(
+          key: Key('cutout_item_${cutout.id}'),
+          onTap: () => onPlace(cutout),
+          onLongPress: () => onDeleteCutout(cutout),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: 86,
+            decoration: BoxDecoration(
+              color: IsekaiColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: IsekaiColors.cyan.withValues(alpha: 0.45),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Image.file(
+                    File(cutout.imagePath),
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    cutout.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

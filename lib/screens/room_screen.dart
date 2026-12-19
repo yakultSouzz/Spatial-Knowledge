@@ -4,12 +4,18 @@ import 'dart:ui' as ui;
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/face_texture.dart';
+import 'package:ske/geometry/room_objects.dart';
+import 'package:ske/models/cutout.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/room_cutout_drawer.dart';
+import 'package:ske/screens/room_object_edit_sheet.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/services/file_service.dart';
 import 'package:ske/theme/isekai_theme.dart';
@@ -17,12 +23,20 @@ import 'package:ske/theme/isekai_theme.dart';
 /// Molde de ambiente em primeira pessoa com persistência.
 /// D11=SIM, D12=A, D13=A, D14=A.
 class RoomScreen extends StatefulWidget {
-  const RoomScreen({super.key, this.sceneId, this.pickDressedImage});
+  const RoomScreen({
+    super.key,
+    this.sceneId,
+    this.pickDressedImage,
+    this.pickCutoutImage,
+  });
 
   final int? sceneId;
 
   /// Optional test hook. Returns an already persisted image path.
   final Future<String?> Function()? pickDressedImage;
+
+  /// Optional test hook. Returns an already persisted image path.
+  final Future<String?> Function()? pickCutoutImage;
 
   static void resetSession() => _RoomScreenState.reset();
 
@@ -264,6 +278,15 @@ class _RoomScreenState extends State<RoomScreen> {
   bool _dress = false;
   int? _selectedLocalId;
   int? _draggingLocalId;
+  List<Cutout> _cutouts = const [];
+  List<RoomObject> _roomObjects = const [];
+  Map<int, ui.Image> _roomObjectImages = {};
+  int? _selectedObjectId;
+  int? _draggingObjectId;
+  bool _snapEnabled = true;
+  bool _drawerCollapsed = true;
+  String _cutoutTab = 'prop';
+  RoomObject? _lastRemovedObject;
 
   @override
   void initState() {
@@ -274,6 +297,9 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   void dispose() {
     for (final image in _pieceImages.values) {
+      image.dispose();
+    }
+    for (final image in _roomObjectImages.values) {
       image.dispose();
     }
     super.dispose();
@@ -294,6 +320,8 @@ class _RoomScreenState extends State<RoomScreen> {
       return;
     }
     final parts = await helper.getScenePartsForScene(sid);
+    final cutouts = await helper.getAllCutouts();
+    final roomObjects = await helper.getRoomObjectsForEnvironment(sid);
     if (!mounted) return;
 
     final columns = <_Column>[];
@@ -335,8 +363,20 @@ class _RoomScreenState extends State<RoomScreen> {
         pieceImages[entry.key] = image;
       }
     }
+    final roomObjectImages = <int, ui.Image>{};
+    for (final object in roomObjects) {
+      final id = object.id;
+      if (id == null) continue;
+      final image = await _decodeImage(object.imagePath);
+      if (image != null) {
+        roomObjectImages[id] = image;
+      }
+    }
     if (!mounted) {
       for (final image in pieceImages.values) {
+        image.dispose();
+      }
+      for (final image in roomObjectImages.values) {
         image.dispose();
       }
       return;
@@ -345,6 +385,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final dims = _Dims(scene.width ?? 3, scene.depth ?? 3, scene.height ?? 2.7);
     final sceneName = scene.name.trim();
     final oldImages = _pieceImages.values.toList();
+    final oldObjectImages = _roomObjectImages.values.toList();
     setState(() {
       _sceneId = sid;
       _sceneName = sceneName.isEmpty ? 'Molde' : sceneName;
@@ -355,10 +396,16 @@ class _RoomScreenState extends State<RoomScreen> {
       _pieceImagePaths = pieceImagePaths;
       _pieceTargets = pieceTargets;
       _pieceImages = pieceImages;
+      _cutouts = cutouts;
+      _roomObjects = roomObjects;
+      _roomObjectImages = roomObjectImages;
       _cam = _freeStart(dims);
       _loading = false;
     });
     for (final image in oldImages) {
+      image.dispose();
+    }
+    for (final image in oldObjectImages) {
       image.dispose();
     }
   }
@@ -382,6 +429,329 @@ class _RoomScreenState extends State<RoomScreen> {
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null) return null;
     return FileService().saveImagePermanently(picked.path);
+  }
+
+  double _aspectFor(RoomObject object) {
+    for (final cutout in _cutouts) {
+      if (cutout.id == object.cutoutId) return cutout.aspect;
+    }
+    final image = _roomObjectImages[object.id];
+    if (image != null && image.height > 0) {
+      return image.width / image.height;
+    }
+    return 1.0;
+  }
+
+  double _objectWidth(RoomObject object) =>
+      object.heightM * _aspectFor(object);
+
+  Future<String?> _pickCutoutPath() async {
+    final override = widget.pickCutoutImage;
+    if (override != null) return override();
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    return FileService().saveImagePermanently(picked.path);
+  }
+
+  Future<void> _importCutout() async {
+    final path = await _pickCutoutPath();
+    if (!mounted || path == null) return;
+    final image = await _decodeImage(path);
+    final aspect = image == null || image.height == 0
+        ? 1.0
+        : image.width / image.height;
+    image?.dispose();
+    if (!mounted) return;
+    final fallbackName = p.basenameWithoutExtension(path).trim();
+    final meta = await showDialog<_CutoutMeta>(
+      context: context,
+      builder: (_) => _CutoutImportDialog(
+        initialName: fallbackName.isEmpty ? 'Recorte' : fallbackName,
+      ),
+    );
+    if (!mounted || meta == null) return;
+    final cutout = Cutout(
+      name: meta.name,
+      imagePath: path,
+      category: meta.category,
+      aspect: aspect,
+      createdAt: DateTime.now(),
+    );
+    final id = await DatabaseHelper.instance.insertCutout(cutout);
+    if (!mounted) return;
+    setState(() {
+      _cutouts = [..._cutouts, cutout.copyWith(id: id)];
+      _cutoutTab = meta.category;
+      _hint = 'Recorte "${meta.name}" importado.';
+    });
+  }
+
+  Future<void> _deleteCutout(Cutout cutout) async {
+    final id = cutout.id;
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir recorte'),
+        content: Text(
+          'Remover "${cutout.name}" da biblioteca? Objetos já colocados '
+          'continuam na sala.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await DatabaseHelper.instance.deleteCutout(id);
+    if (!mounted) return;
+    setState(() {
+      _cutouts = _cutouts.where((c) => c.id != id).toList();
+      _hint = 'Recorte removido da biblioteca.';
+    });
+  }
+
+  Future<void> _placeCutout(Cutout cutout) async {
+    final sid = _sceneId;
+    final id = cutout.id;
+    if (sid == null || id == null) return;
+    final width = cutout.aspect;
+    final spot = snapRoomPosition(
+      x: 0,
+      z: 0,
+      width: width,
+      rotationYDeg: 0,
+      roomWidth: _dims.width,
+      roomDepth: _dims.length,
+      snap: _snapEnabled,
+    );
+    final object = RoomObject(
+      environmentId: sid,
+      cutoutId: id,
+      imagePath: cutout.imagePath,
+      x: spot.x,
+      z: spot.z,
+      heightM: 1.0,
+      layer: 2,
+      label: cutout.name,
+      createdAt: DateTime.now(),
+    );
+    final objectId = await DatabaseHelper.instance.insertRoomObject(object);
+    final image = await _decodeImage(cutout.imagePath);
+    if (!mounted) {
+      image?.dispose();
+      return;
+    }
+    final placed = object.copyWith(id: objectId);
+    setState(() {
+      _roomObjects = [..._roomObjects, placed];
+      if (image != null) _roomObjectImages[objectId] = image;
+      _selectedObjectId = objectId;
+      _selectedLocalId = null;
+      _plan = true;
+      _dress = false;
+      _hint = '${cutout.name} adicionado. Arraste na planta para mover.';
+    });
+  }
+
+  void _toggleSnap() {
+    setState(() {
+      _snapEnabled = !_snapEnabled;
+      _hint = _snapEnabled
+          ? 'Snap ligado: grade de 0,25 m.'
+          : 'Snap desligado: posição livre.';
+    });
+  }
+
+  RoomObject? _selectedObject() {
+    final id = _selectedObjectId;
+    if (id == null) return null;
+    for (final object in _roomObjects) {
+      if (object.id == id) return object;
+    }
+    return null;
+  }
+
+  Future<void> _editSelectedObject() async {
+    final object = _selectedObject();
+    if (object == null) return;
+    final result = await showRoomObjectEditSheet(context, object: object);
+    if (!mounted || result == null) return;
+    if (result.action == 'delete') {
+      await _removeObject(result.object);
+      return;
+    }
+    if (result.action == 'duplicate') {
+      await _duplicateObject(result.object);
+      return;
+    }
+    final clamped = clampRoomPosition(
+      x: result.object.x,
+      z: result.object.z,
+      width: _objectWidth(result.object),
+      rotationYDeg: result.object.rotationYDeg,
+      roomWidth: _dims.width,
+      roomDepth: _dims.length,
+    );
+    final updated = result.object.copyWith(x: clamped.x, z: clamped.z);
+    await DatabaseHelper.instance.updateRoomObject(updated);
+    if (!mounted) return;
+    setState(() {
+      _roomObjects = [
+        for (final item in _roomObjects)
+          item.id == updated.id ? updated : item,
+      ];
+      _hint = 'Recorte atualizado.';
+    });
+  }
+
+  Future<void> _duplicateObject(RoomObject source) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final spot = snapRoomPosition(
+      x: source.x + 0.25,
+      z: source.z,
+      width: _objectWidth(source),
+      rotationYDeg: source.rotationYDeg,
+      roomWidth: _dims.width,
+      roomDepth: _dims.length,
+      snap: _snapEnabled,
+    );
+    final copy = RoomObject(
+      environmentId: source.environmentId,
+      cutoutId: source.cutoutId,
+      imagePath: source.imagePath,
+      x: spot.x,
+      z: spot.z,
+      y: source.y,
+      heightM: source.heightM,
+      rotationYDeg: source.rotationYDeg,
+      layer: source.layer,
+      label: source.label,
+      createdAt: DateTime.now(),
+    );
+    final newId = await DatabaseHelper.instance.insertRoomObject(copy);
+    final image = await _decodeImage(copy.imagePath);
+    if (!mounted) {
+      image?.dispose();
+      return;
+    }
+    final placed = copy.copyWith(id: newId);
+    setState(() {
+      _roomObjects = [..._roomObjects, placed];
+      if (image != null) _roomObjectImages[newId] = image;
+      _selectedObjectId = newId;
+      _hint = 'Recorte duplicado.';
+    });
+  }
+
+  Future<void> _removeObject(RoomObject object) async {
+    final id = object.id;
+    if (id == null) return;
+    await DatabaseHelper.instance.deleteRoomObject(id);
+    if (!mounted) return;
+    setState(() {
+      _roomObjects = _roomObjects.where((item) => item.id != id).toList();
+      _selectedObjectId = null;
+      _lastRemovedObject = object;
+      _hint = 'Recorte removido. Toque em Desfazer para voltar.';
+    });
+  }
+
+  Future<void> _undoRemoveObject() async {
+    final object = _lastRemovedObject;
+    if (object == null) return;
+    await DatabaseHelper.instance.insertRoomObject(object);
+    final image = _roomObjectImages[object.id] ?? await _decodeImage(object.imagePath);
+    if (!mounted) {
+      image?.dispose();
+      return;
+    }
+    setState(() {
+      final restored = [..._roomObjects, object]
+        ..sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
+      _roomObjects = restored;
+      if (image != null && object.id != null) {
+        _roomObjectImages[object.id!] = image;
+      }
+      _selectedObjectId = object.id;
+      _lastRemovedObject = null;
+      _hint = 'Recorte restaurado.';
+    });
+  }
+
+  RoomObject? _roomObjectAtPlan(Offset p, Size size) {
+    final world = _toWorld(p, size);
+    final scale = _planScale(size);
+    if (scale <= 0) return null;
+    final reach = math.max(18 / scale, 0.12);
+    RoomObject? best;
+    var bestDistance = double.infinity;
+    for (final object in _roomObjects) {
+      final quad = roomObjectQuad(object, aspect: _aspectFor(object));
+      final a = Offset(quad[0].x, quad[0].z);
+      final b = Offset(quad[1].x, quad[1].z);
+      final distance = _distanceToSegment(world, a, b);
+      if (distance <= reach && distance < bestDistance) {
+        best = object;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  double _distanceToSegment(Offset p, Offset a, Offset b) {
+    final ab = b - a;
+    final lengthSquared = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (lengthSquared <= 1e-12) return (p - a).distance;
+    final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / lengthSquared)
+        .clamp(0.0, 1.0);
+    final closest = a + ab * t;
+    return (p - closest).distance;
+  }
+
+  void _moveObjectTo(double x, double z, RoomObject object) {
+    final spot = snapRoomPosition(
+      x: x,
+      z: z,
+      width: _objectWidth(object),
+      rotationYDeg: object.rotationYDeg,
+      roomWidth: _dims.width,
+      roomDepth: _dims.length,
+      snap: _snapEnabled,
+    );
+    setState(() {
+      _roomObjects = [
+        for (final item in _roomObjects)
+          item.id == object.id ? item.copyWith(x: spot.x, z: spot.z) : item,
+      ];
+    });
+  }
+
+  Future<void> _planObjectDragEnd() async {
+    final id = _draggingObjectId;
+    _draggingObjectId = null;
+    if (id == null) return;
+    final object = _roomObjects.firstWhere(
+      (item) => item.id == id,
+      orElse: () => _roomObjects.isEmpty
+          ? RoomObject(
+              environmentId: _sceneId ?? 0,
+              cutoutId: 0,
+              imagePath: '',
+              createdAt: DateTime.now(),
+            )
+          : _roomObjects.first,
+    );
+    if (object.id == null) return;
+    await DatabaseHelper.instance.updateRoomObject(object);
   }
 
   bool _blocked(double x, double z) => _columns.any((c) => c.blocks(x, z));
@@ -509,10 +879,20 @@ class _RoomScreenState extends State<RoomScreen> {
   Future<void> _planTap(Offset p, Size size) async {
     final sid = _sceneId;
     if (sid == null) return;
+    final object = _roomObjectAtPlan(p, size);
+    if (object != null) {
+      setState(() {
+        _selectedObjectId = object.id;
+        _selectedLocalId = null;
+        _hint = '${object.label ?? 'Recorte'} selecionado. Arraste para mover.';
+      });
+      return;
+    }
     final hit = _columnAt(p, size);
     if (hit != null) {
       setState(() {
         _selectedLocalId = hit.localId;
+        _selectedObjectId = null;
         _hint = '${hit.name} selecionada. Arraste para mover.';
       });
       return;
@@ -548,17 +928,37 @@ class _RoomScreenState extends State<RoomScreen> {
       );
       _columns = [..._columns, col];
       _selectedLocalId = col.localId;
+      _selectedObjectId = null;
       _hint = '${col.name} criada.';
     });
   }
 
   void _planDragUpdate(Offset p, Size size) {
+    final objectId = _draggingObjectId;
+    if (objectId != null) {
+      final object = _roomObjects.firstWhere(
+        (item) => item.id == objectId,
+        orElse: () => _roomObjects.isEmpty
+            ? RoomObject(
+                environmentId: _sceneId ?? 0,
+                cutoutId: 0,
+                imagePath: '',
+                createdAt: DateTime.now(),
+              )
+            : _roomObjects.first,
+      );
+      if (object.id == null) return;
+      final world = _toWorld(p, size);
+      _moveObjectTo(world.dx, world.dy, object);
+      return;
+    }
     final id = _draggingLocalId;
     if (id == null) return;
     final spot = _spot(_toWorld(p, size), id);
     if (spot == null) return;
     setState(() {
       _selectedLocalId = id;
+      _selectedObjectId = null;
       _columns = [
         for (final c in _columns)
           c.localId == id ? c.copyWith(x: spot.dx, z: spot.dy) : c,
@@ -567,6 +967,10 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _planDragEnd() async {
+    if (_draggingObjectId != null) {
+      await _planObjectDragEnd();
+      return;
+    }
     final id = _draggingLocalId;
     _draggingLocalId = null;
     if (id == null) return;
@@ -608,6 +1012,7 @@ class _RoomScreenState extends State<RoomScreen> {
     setState(() {
       _columns = [..._columns.sublist(0, idx), ..._columns.sublist(idx + 1)];
       _selectedLocalId = null;
+      _selectedObjectId = null;
       _hint = 'Coluna $id removida.';
     });
   }
@@ -617,7 +1022,9 @@ class _RoomScreenState extends State<RoomScreen> {
       _plan = !_plan;
       _dress = false;
       _selectedLocalId = null;
+      _selectedObjectId = null;
       _draggingLocalId = null;
+      _draggingObjectId = null;
       _hint = _plan
           ? 'Toque para criar uma coluna. Arraste para mover.'
           : _idle;
@@ -629,7 +1036,9 @@ class _RoomScreenState extends State<RoomScreen> {
       _dress = !_dress;
       _plan = false;
       _selectedLocalId = null;
+      _selectedObjectId = null;
       _draggingLocalId = null;
+      _draggingObjectId = null;
       _hint = _dress ? _dressIdle : _idle;
     });
   }
@@ -1365,14 +1774,32 @@ class _RoomScreenState extends State<RoomScreen> {
                     constraints.maxHeight,
                   );
                   if (_plan) {
+                    final aspects = <int, double>{
+                      for (final object in _roomObjects)
+                        if (object.id != null)
+                          object.id!: _aspectFor(object),
+                    };
                     return GestureDetector(
                       key: const Key('plan_view'),
                       behavior: HitTestBehavior.opaque,
                       onTapUp: (d) => _planTap(d.localPosition, size),
-                      onPanDown: (d) => _draggingLocalId = _columnAt(
-                        d.localPosition,
-                        size,
-                      )?.localId,
+                      onPanDown: (d) {
+                        final object = _roomObjectAtPlan(d.localPosition, size);
+                        if (object != null) {
+                          _draggingObjectId = object.id;
+                          _draggingLocalId = null;
+                          setState(() {
+                            _selectedObjectId = object.id;
+                            _selectedLocalId = null;
+                          });
+                        } else {
+                          _draggingLocalId = _columnAt(
+                            d.localPosition,
+                            size,
+                          )?.localId;
+                          _draggingObjectId = null;
+                        }
+                      },
                       onPanUpdate: (d) =>
                           _planDragUpdate(d.localPosition, size),
                       onPanEnd: (_) => _planDragEnd(),
@@ -1383,6 +1810,9 @@ class _RoomScreenState extends State<RoomScreen> {
                           _columns,
                           _cam,
                           _selectedLocalId,
+                          _roomObjects,
+                          aspects,
+                          _selectedObjectId,
                         ),
                       ),
                     );
@@ -1429,32 +1859,156 @@ class _RoomScreenState extends State<RoomScreen> {
                 },
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                if (!_plan)
-                  TextButton(
-                    onPressed: () => _move(0, -0.25),
-                    child: const Text('◀ Passo'),
-                  ),
-                TextButton(onPressed: _editDims, child: Text(_dims.label)),
-                if (!_plan)
-                  TextButton(
-                    onPressed: () => _move(0, 0.25),
-                    child: const Text('Passo ▶'),
-                  ),
-                if (_plan)
-                  TextButton(
-                    onPressed: _selectedLocalId == null
-                        ? null
-                        : _removeSelected,
-                    child: const Text('Remover coluna'),
-                  ),
-              ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: [
+                  if (!_plan)
+                    TextButton(
+                      onPressed: () => _move(0, -0.25),
+                      child: const Text('◀ Passo'),
+                    ),
+                  TextButton(onPressed: _editDims, child: Text(_dims.label)),
+                  if (!_plan)
+                    TextButton(
+                      onPressed: () => _move(0, 0.25),
+                      child: const Text('Passo ▶'),
+                    ),
+                  if (_plan)
+                    FilterChip(
+                      key: const Key('room_snap_toggle'),
+                      label: Text(_snapEnabled ? 'Snap: ON' : 'Snap: OFF'),
+                      selected: _snapEnabled,
+                      onSelected: (_) => _toggleSnap(),
+                    ),
+                  if (_plan && _selectedObjectId != null)
+                    TextButton(
+                      key: const Key('room_edit_object_button'),
+                      onPressed: _editSelectedObject,
+                      child: const Text('Editar objeto'),
+                    ),
+                  if (_plan && _selectedObjectId == null)
+                    TextButton(
+                      onPressed: _selectedLocalId == null
+                          ? null
+                          : _removeSelected,
+                      child: const Text('Remover coluna'),
+                    ),
+                  if (_lastRemovedObject != null)
+                    TextButton(
+                      key: const Key('room_undo_object_button'),
+                      onPressed: _undoRemoveObject,
+                      child: const Text('Desfazer'),
+                    ),
+                ],
+              ),
+            ),
+            RoomCutoutDrawer(
+              collapsed: _drawerCollapsed,
+              activeTab: _cutoutTab,
+              cutouts: _cutouts,
+              onToggle: () =>
+                  setState(() => _drawerCollapsed = !_drawerCollapsed),
+              onTabChanged: (tab) => setState(() {
+                _cutoutTab = tab;
+                _drawerCollapsed = false;
+              }),
+              onImport: _importCutout,
+              onPlace: _placeCutout,
+              onDeleteCutout: _deleteCutout,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CutoutMeta {
+  const _CutoutMeta({required this.name, required this.category});
+
+  final String name;
+  final String category;
+}
+
+class _CutoutImportDialog extends StatefulWidget {
+  const _CutoutImportDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_CutoutImportDialog> createState() => _CutoutImportDialogState();
+}
+
+class _CutoutImportDialogState extends State<_CutoutImportDialog> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.initialName,
+  );
+  String _category = 'prop';
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('cutout_import_dialog'),
+      title: const Text('Importar recorte'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('cutout_name_field'),
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Nome'),
+          ),
+          const SizedBox(height: 12),
+          const Text('Categoria'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final entry in const {
+                'surface': 'Superfície',
+                'architecture': 'Arquitetura',
+                'prop': 'Objeto',
+              }.entries)
+                ChoiceChip(
+                  key: Key('cutout_category_${entry.key}'),
+                  label: Text(entry.value),
+                  selected: _category == entry.key,
+                  onSelected: (_) => setState(() => _category = entry.key),
+                ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          key: const Key('cutout_import_confirm'),
+          onPressed: () {
+            final name = _name.text.trim();
+            if (name.isEmpty) return;
+            Navigator.of(context).pop(
+              _CutoutMeta(name: name, category: _category),
+            );
+          },
+          child: const Text('Importar'),
+        ),
+      ],
     );
   }
 }
@@ -1921,11 +2475,22 @@ class _RoomPainter extends CustomPainter {
 }
 
 class _PlanPainter extends CustomPainter {
-  _PlanPainter(this.dims, this.columns, this.cam, this.selected);
+  _PlanPainter(
+    this.dims,
+    this.columns,
+    this.cam,
+    this.selected,
+    this.objects,
+    this.aspects,
+    this.selectedObject,
+  );
   final _Dims dims;
   final List<_Column> columns;
   final _Camera cam;
   final int? selected;
+  final List<RoomObject> objects;
+  final Map<int, double> aspects;
+  final int? selectedObject;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1971,6 +2536,59 @@ class _PlanPainter extends CustomPainter {
       );
     }
 
+    for (final object in objects) {
+      final aspect = aspects[object.id] ?? 1.0;
+      final quad = roomObjectQuad(object, aspect: aspect);
+      final a = at(quad[0].x, quad[0].z);
+      final b = at(quad[1].x, quad[1].z);
+      final isSelected = object.id == selectedObject;
+      final color = isSelected
+          ? IsekaiColors.cyan
+          : IsekaiMoldColors.planColumn;
+      canvas.drawLine(
+        a,
+        b,
+        Paint()
+          ..color = color
+          ..strokeWidth = isSelected ? 5 : 3
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(
+        at(object.x, object.z),
+        isSelected ? 5 : 3,
+        Paint()..color = color,
+      );
+      if (isSelected) {
+        final rect = Rect.fromPoints(a, b).inflate(8);
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = IsekaiColors.cyan
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+        final tick = Paint()
+          ..color = IsekaiColors.cyan
+          ..strokeWidth = 2;
+        const sizeTick = 6.0;
+        for (final corner in [
+          rect.topLeft,
+          rect.topRight,
+          rect.bottomLeft,
+          rect.bottomRight,
+        ]) {
+          final dx = corner == rect.topLeft || corner == rect.bottomLeft
+              ? sizeTick
+              : -sizeTick;
+          final dy = corner == rect.topLeft || corner == rect.topRight
+              ? sizeTick
+              : -sizeTick;
+          canvas.drawLine(corner, corner + Offset(dx, 0), tick);
+          canvas.drawLine(corner, corner + Offset(0, dy), tick);
+        }
+      }
+    }
+
     final me = at(cam.x, cam.z);
     final look = Offset(math.sin(cam.yaw), -math.cos(cam.yaw));
     final paint = Paint()
@@ -1985,5 +2603,8 @@ class _PlanPainter extends CustomPainter {
       oldDelegate.dims != dims ||
       oldDelegate.columns != columns ||
       oldDelegate.cam != cam ||
-      oldDelegate.selected != selected;
+      oldDelegate.selected != selected ||
+      oldDelegate.objects != objects ||
+      oldDelegate.aspects != aspects ||
+      oldDelegate.selectedObject != selectedObject;
 }
