@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/geometry/room_objects.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -414,5 +417,80 @@ void main() {
     );
     expect(objects.single.z, closeTo(0.5, 1e-9));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recorte aparece ao andar e toque abre folha do objeto', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final sceneId = await _db(tester, () => insertEnvironment('Sala andar'));
+    final cutoutId = await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      name: 'Vaso andar',
+    );
+    await placeFirstCutout(tester, cutoutId: cutoutId);
+    final planSize = tester.getSize(find.byKey(const Key('plan_view')));
+    final scale = [
+      (planSize.width - 32) / 3,
+      (planSize.height - 32) / 3,
+    ].reduce((a, b) => a < b ? a : b);
+    await tester.dragFrom(
+      _planPoint(tester, 0, 0),
+      Offset(0, -0.75 * scale),
+    );
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.tap(find.byKey(const Key('room_cutout_drawer_handle')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Andar'));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+
+    final objects = await _db(
+      tester,
+      () => DatabaseHelper.instance.getRoomObjectsForEnvironment(sceneId),
+    );
+    final object = objects.single;
+    expect(object.z, closeTo(-0.75, 1e-9));
+    expect(find.byKey(Key('room_object_3d_${object.id}')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final room = find.byKey(const Key('room_view'));
+    final size = tester.getSize(room);
+    final focal =
+        math.max(
+          0.88,
+          (size.width / size.height) / math.tan(35 * math.pi / 180),
+        ) *
+        size.height /
+        2;
+    const camera = RoomViewCamera(x: 0, z: 1.1, yaw: 0);
+    final view = camera.viewPoint(
+      Vec3(object.x, object.y + object.heightM * 0.9, object.z),
+    );
+    final local = camera.projectViewPoint(view, size, focal);
+    expect(
+      hitTestRoomObjects(
+        [object],
+        point: local,
+        camera: camera,
+        size: size,
+        focal: focal,
+        aspectOf: (_) => 1,
+      ),
+      isNotNull,
+    );
+    final point = tester.getTopLeft(room) + local;
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('room_object_sheet')), findsOneWidget);
+    expect(find.text('Vaso andar'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('room_object_sheet_close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_object_sheet')), findsNothing);
   });
 }

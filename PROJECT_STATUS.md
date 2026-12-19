@@ -4,7 +4,7 @@
 
 ## Status Geral
 
-- **Fase Atual:** 8 (Ciclo 02 — S8.1 a S8.5.1 entregues; próximo S9.1)
+- **Fase Atual:** 9 (Ciclo 02 — S8.1 a S8.5.1 e S9.1 entregues; próximo S9.2)
 - **Ciclo:** 02 (em andamento)
 - **Ambiente:** Validado (Termux/PRoot aarch64 para análise e testes; build release validado no CI)
 - **CI/CD:** GitHub Actions — `build_apk.yml` verde no run `#88` (commit `7cb2fcb`, CMake 3.22.1 estabilizado)
@@ -19,14 +19,15 @@
 - Estruturas empilháveis, vista externa orbital e formas decorativas (S8.1–S8.3).
 - Modo Construir com encaixe, duplicar, mover e desfazer (S8.4).
 - Interface de construção finalizada com alternância Modo/Gaveta, cards de formas, mapa de estruturas read-only, pad de movimento e acento ciano (S8.5); S8.5.1 traz ordem de desenho por face/triângulo, gaveta recolhível por arrasto, câmera reenquadrando pela área visível acima da gaveta, chip de dica único e campo "Prof.".
-- Exportação e importação de backup `.zip` v7 com imagens; importação compatível com v1–v7.
+- Biblioteca de recortes e objetos soltos na sala (S9.1): recortes PNG da galeria, planta editável com snap 0,25 m, objetos texturizados no modo Andar, edição/duplicar/excluir/desfazer.
+- Exportação e importação de backup `.zip` v8 com imagens; importação compatível com v1–v8.
 - Portais entre ambientes com `targetSceneId` e encaixe por cena.
 
 ## Base Técnica
 
 - Flutter/Dart com Riverpod para gerenciamento de estado.
-- SQLite via `sqflite` com migrações (schema **v11**).
-- Backups `.zip` versionados (**v7**) com imagens.
+- SQLite via `sqflite` com migrações (schema **v12**).
+- Backups `.zip` versionados (**v8**) com imagens.
 - Modelo de dados com cenas, objetos/portais, peças de estrutura, formas e uns.
 - Padrão de cores ciano/ázul ciano `#00BCD4` para ações de construção/estruturas.
 - CI/CD com GitHub Actions (`build_apk.yml`) — build Android release validado no run `#88`.
@@ -43,7 +44,7 @@
 - [x] S8.5.1: Ordem de desenho por face/triângulo (figura sobre bloco não some) e refinos da gaveta/câmera/dica/campo "Prof.".
 - [x] Correção de CI: CMake 3.22.1 instalado/validado no workflow Android; run `#88` verde.
 - [ ] Validação visual real da S8.5/S8.5.1 no aparelho (cores, gaveta recolhível, chip, campo "Prof.", ordem de desenho, pad, cards, mapa, hit-test de face com a gaveta aberta e recolhida).
-- [ ] S9.1: biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8).
+- [x] S9.1: biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8).
 - [ ] S9.2: modo Explorar com cartão de memória e âncoras Loci.
 - [ ] S9.3: mundo contínuo interior/exterior.
 - [ ] S9.4: gavetas inferiores e carrossel de salas.
@@ -55,7 +56,8 @@
 - Testes por partes (S8.5.1): 28 geometria (inclui `draw_order_test`), 11 build (gaveta aberta/recolhida, enquadramento, chip, câmera manual), 40 widget, 23 banco, 42 backup/importação — todos passaram.
 - `git diff --check`: limpo.
 - Build release Android: validado no GitHub Actions run `#88` (`completed successfully` em 8m21s) antes da S8.5.1; CI do push da S8.5.1 a confirmar no relatório 38.
-- Não validado no aparelho físico após S8.5/S8.5.1: acento ciano, gaveta recolhível, chip de dica, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas e hit-test de face.
+- S9.1: `flutter analyze --no-pub` limpo; testes verdes em `room_cutouts_test.dart` (6), `room_objects_test.dart` (6), `room_screen_test.dart` (18), `database_s9_test.dart`, `database_v11_migration_test.dart`, `import_service_test.dart` e `backup_service_test.dart`.
+- Não validado no aparelho físico após S8.5/S8.5.1/S9.1: acento ciano, gaveta recolhível, chip de dica, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas e hit-test de face.
 
 ## Notas Anteriores (histórico do Ciclo 01)
 
@@ -71,7 +73,8 @@
 - `docs/reports/ciclo-02/36-doc-estado-s8-5-ci.md`
 - `docs/reports/ciclo-02/37-refino-ui-s8-5.md`
 - `docs/reports/ciclo-02/38-s8-5-1-ordem-de-desenho-e-gaveta.md`
+- `docs/reports/ciclo-02/39-s9-1-recortes-na-sala.md`
 
 ---
 
-**Próximo passo:** validar a S8.5/S8.5.1 no aparelho; em seguida iniciar S9.1 (biblioteca de recortes e objetos soltos na sala, grade 2.5D aditiva, aba "Objetos", schema v12/backup v8).
+**Próximo passo:** validar a S8.5/S8.5.1 e a S9.1 no aparelho; em seguida iniciar S9.2 (modo Explorar com cartão de memória e âncoras Loci).

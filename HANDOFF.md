@@ -27,8 +27,8 @@
 
 - **Gerenciamento de estado:** Riverpod.
 - **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste, rotação e ordem de desenho por face/triângulo (`draw_order.dart`).
-- **Persistência:** SQLite (`sqflite`) com migrações — schema v11.
-- **Backup:** `.zip` v7 com imagens, importação v1–v7.
+- **Persistência:** SQLite (`sqflite`) com migrações — schema v12.
+- **Backup:** `.zip` v8 com imagens, importação v1–v8.
 - **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only.
 - **Interface:** Modo Construir/Gaveta recolhível por arrasto, chip de dica único, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer. A câmera reenquadra sozinha ao mudar a área visível só enquanto o usuário não a moveu manualmente.
 - **Portais:** `targetSceneId` em portais e peças de cena.
@@ -81,11 +81,10 @@
 
 ## Próximos Passos
 
-1. Validar a S8.5/S8.5.1 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível por arrasto, chip de dica, campo "Prof.", ordem de desenho por face, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida.
-2. S9.1: biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8).
-3. S9.2: modo Explorar com cartão de memória e âncoras Loci.
-4. S9.3: mundo contínuo interior/exterior.
-5. S9.4: gavetas inferiores e carrossel de salas.
+1. Validar a S8.5/S8.5.1 e a S9.1 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível por arrasto, chip de dica, campo "Prof.", ordem de desenho por face, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida.
+2. S9.2: modo Explorar com cartão de memória e âncoras Loci.
+3. S9.3: mundo contínuo interior/exterior.
+4. S9.4: gavetas inferiores e carrossel de salas.
 6. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
 7. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md` e relatórios após cada marco.
 
@@ -100,4 +99,4 @@
 ## Histórico Detalhado do Ciclo 01/02
 
 - Consulte `docs/reports/ciclo-01/` e `docs/reports/ciclo-02/` para decisões e evidências anteriores.
-- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`.
+- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`, `39-s9-1-recortes-na-sala.md`.

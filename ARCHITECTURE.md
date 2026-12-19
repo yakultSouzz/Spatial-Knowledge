@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 10 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 12 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -71,7 +71,28 @@ Schema atual: versão 10 (`database_helper.dart`, migrações em `onUpgrade`).
 - `color` INTEGER nulo (ARGB da forma; ausente usa a cor do molde)
 - `sort_order` INTEGER (ordem de baixo para cima)
 
-Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`) e demais tabelas. A importação aceita v1–v7; v8+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 8. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path` e `room_objects.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`), `cutouts` e `roomObjects`, e demais tabelas. A importação aceita v1–v8; v9+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+
+8. `cutouts` (S9.1)
+- `id` INTEGER PK AUTOINCREMENT
+- `name` TEXT NOT NULL
+- `category` TEXT NOT NULL (`surface`, `architecture`, `prop`)
+- `image_path` TEXT NOT NULL (imagem PNG pronta da galeria, copiada para documentos do app)
+- `aspect` REAL NOT NULL (largura/altura da imagem)
+- `created_at` TEXT NOT NULL
+
+9. `room_objects` (S9.1)
+- `id` INTEGER PK AUTOINCREMENT
+- `environment_id` INTEGER NOT NULL (**sem FK**; apagado por `deleteScene`)
+- `cutout_id` INTEGER NOT NULL (**sem FK**)
+- `image_path` TEXT NOT NULL (cópia própria da imagem do recorte para a instância)
+- `x`, `z` REAL (posição no chão em metros, relativa ao centro da sala)
+- `y` REAL DEFAULT 0 (altura da base)
+- `height_m` REAL (altura do quad; largura = `height_m * aspect`)
+- `rotation_y_deg` REAL DEFAULT 0
+- `layer` INTEGER DEFAULT 0 (desempate de ordem de desenho)
+- `label` TEXT nulo
+- `created_at` TEXT NOT NULL
 
 ## S8.4 — Modo Construir (encaixe)
 
@@ -101,6 +122,16 @@ Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entr
 - **Formulário:** o label do campo `shape_size_d` passou de `Profundidade` para `Prof.` (plano usa `Prof. (ign.)`), sem truncar `Largura`, `Altura` e `Prof.` e preservando as keys.
 - Limites: ordenação é painter's algorithm por primitivo (sem árvore espacial/BSP); custo cresce com triângulos de formas em cena; validação visual em aparelho físico permanece pendente; sem schema (v11), backup (v7), dependências ou lógica de domínio novas.
 
+## S9.1 — Biblioteca de recortes e objetos soltos na sala
+
+- Schema **v12** acrescenta `cutouts` e `room_objects` (sem FK; `deleteScene` remove os objetos do ambiente por código). Backup sobe para **v8**, com as imagens dos recortes e das instâncias no `.zip`; importação v1–v8 preenche listas ausentes com vazio.
+- `lib/models/cutout.dart` e `lib/models/room_object.dart`: recorte pronto (nome, categoria `surface`/`architecture`/`prop`, `image_path`, `aspect`) e instância na sala (`x/z` no chão, `y`, `height_m`, rotação Y, `layer`, `label`, `image_path`).
+- `lib/geometry/room_objects.dart` (puro): `roomSnapStep = 0,25 m`, `snapToGrid`, `clampRoomPosition`, `snapRoomPosition` (limites considerando largura girada), `roomObjectQuad`/`roomObjectQuadFrom`, `orderRoomObjects` (profundidade média + `layer` + id), `hitTestRoomObjects` (polígono projetado com recorte no plano próximo) e `RoomViewCamera` (mesma view/projeção do `RoomScreen`).
+- `lib/screens/room_cutout_drawer.dart`: gaveta inferior `room_cutout_drawer` com alça `room_cutout_drawer_handle`, abas `room_cutout_tab_surface|architecture|prop|import`, importação `cutout_import_button`, itens `cutout_item_<id>` e estado vazio `[Importe um recorte para começar]`. A importação abre `cutout_import_dialog` com nome e categoria, copia a imagem com `FileService.saveImagePermanently` e não remove fundo automaticamente.
+- `lib/screens/room_object_edit_sheet.dart`: folha `room_object_edit_sheet` com nome, altura, rotação, X/Z, camada, salvar, duplicar e excluir.
+- `lib/screens/room_screen.dart`: carrega recortes/objetos e imagens, desenha os objetos na Planta (linha do quad, círculo e seleção ciano), arrasta com snap opcional (`room_snap_toggle`, ligado por padrão), edita/duplica/remove com desfazer (`room_undo_object_button`) e mantém as chaves antigas. No modo Andar desenha cada objeto com textura PNG (`drawVertices`/`ImageShader`, subdivisão 2×2, recorte no plano próximo), sombra elíptica no chão e ordem de `orderRoomObjects`; tocar num objeto abre `room_object_sheet` (nome, altura, camada e aviso de que memória/âncoras chegam no S9.2). Recortes ficam só no interior; `structure_3d_view.dart`/`StructureScreen` não mudaram.
+- Limites: sem memória/âncoras de recorte (S9.2), sem remoção automática de fundo, sem warping; imagens e desempenho em aparelho físico não verificados; a câmera em primeira pessoa não tem pitch, então objetos muito próximos e baixos podem ficar fora do enquadramento vertical.
+
 ## Stack
 
 - Flutter/Dart (`sdk: ^3.14.0`)
@@ -120,12 +151,15 @@ Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entr
 - `lib/geometry/orbit_camera.dart`: câmera orbital pura (yaw/pitch/distância/alvo, projeção, fit e teste de face voltada).
 - `lib/geometry/outer_faces.dart`: faces externas das caixas, rotação Y, UV, ordenação por profundidade e hit-test.
 - `lib/geometry/draw_order.dart`: ordem de desenho combinada de faces de caixas e triângulos de formas (profundidade média no espaço da câmera + desempate estável para blocos apoiados).
+- `lib/geometry/room_objects.dart`: snap/limites/quad/ordem/hit-test dos recortes soltos na sala (S9.1).
+- `lib/models/cutout.dart` e `lib/models/room_object.dart`: modelos da biblioteca e das instâncias (S9.1).
+- `lib/screens/room_cutout_drawer.dart` e `lib/screens/room_object_edit_sheet.dart`: gaveta de recortes e folha de edição do objeto (S9.1).
 - `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e estruturas e tem o botão **Enquadrar lugares** (`map_fit_button`); estruturas aparecem como nós somente leitura.
-- `lib/screens/room_screen.dart`: protótipo do quarto em primeira pessoa.
+- `lib/screens/room_screen.dart`: sala em primeira pessoa, planta e biblioteca de recortes/objetos soltos (S9.1).
 - `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções.
-- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos, seed, exportação JSON v6, `replaceAllData` e `getAllSceneParts()` para carregar texturas da vista externa em uma consulta.
+- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos, seed, exportação JSON v8, `replaceAllData` e `getAllSceneParts()` para carregar texturas da vista externa em uma consulta.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
@@ -136,13 +170,14 @@ Backup: versão 7. `scene_parts.image_path` e `structure_blocks.image_path` entr
 - Desenho em `CustomPaint`/Canvas (sem modelo 3D).
 - Medidas ajustáveis (`_Dims`: largura, comprimento, altura) com presets; valores, colunas e memórias persistem no banco (`scenes`/`scene_parts`).
 - Seis peças planas (`_Piece`) com cor própria e malha de 50 cm / 1 m para escala: frente, direita, trás, esquerda, chão e teto. A partir do S7.1 cada face também pode receber uma imagem (`scene_parts.image_path`).
-- Vista "Planta": cria, move (arrasto) e remove colunas (40 x 40 cm) em grade de 25 cm; posição do observador e direção do olhar exibidas.
+- Vista "Planta": cria, move (arrasto) e remove colunas (40 x 40 cm) em grade de 25 cm; posição do observador e direção do olhar exibidas. Em S9.1 a planta também desenha, seleciona e arrasta recortes soltos; objetos têm prioridade de toque sobre colunas e o snap de 25 cm é ligado por padrão.
 - Colunas aparecem no 3D (faces voltadas para a câmera), têm colisão com margem e memória por toque.
 - Navegação por arrasto: vertical anda, horizontal vira; botões dão passo lateral; margem de 40 cm nas paredes.
 - Toque usa raio/projeção para identificar peça ou coluna; distância máxima `_reach = 1.8` m.
 - Memórias ficam no banco: peças fixas e colunas guardam `memory_id` em `scene_parts`; a mesma linha de peça pode ter `memory_id` e `image_path`.
 - **Vestir (S7.1/S7.2/S7.2.1):** botão só com ícone na AppBar (`dress_mode_button`, tooltip `Vestir`), com destaque dourado quando ligado; a dica curta é `Toque em uma face para vesti-la.` O modo ignora colunas e o alcance de 1,8 m; tocar numa face abre a folha `dress_sheet` com escolher/remover imagem e `dress_portal_button` (`Portal para…`). Keys `dress_pick_button` e `dress_remove_button` fecham o fluxo de imagem.
 - **Convenção de orientação (vista de dentro):** em qualquer face a imagem aparece sem espelhar e sem girar; o cover só corta o centro. Paredes: topo para cima e esquerda da imagem à esquerda da tela. Chão: de pé na entrada olhando para o fundo, o topo da imagem fica do lado do fundo e a esquerda à esquerda. Teto: olhando para cima, o topo da imagem fica do lado da entrada e a esquerda à esquerda. O mapeamento local já tem u alinhado à tela nas seis faces; `roomFaceUvMapping` (`FaceUvMapping(flipV: true)`) inverte só a coordenada vertical da textura, aplicada em `vertexUvPixels`. O default de `FaceUvMapping` continua identidade para os testes puros de UV.
+- **Recortes soltos (S9.1):** gaveta `room_cutout_drawer` importa PNG da galeria, classifica em `surface`/`architecture`/`prop` e coloca instâncias no centro da sala; o modo Andar desenha textura, sombra e ordem por profundidade/camada; toque abre `room_object_sheet`.
 - **Portais de face (S7.2):** a folha do Vestir lista fotos e ambientes (exceto o próprio), grava `scene_parts.target_scene_id` e mostra o destino atual (`Portal → nome`); `Sem portal` limpa o campo. Face com destino ganha aresta dourada mais grossa; a key estrutural é `portal_face_<part_type>`. Sem Vestir, tocar na face dentro de 1,8 m abre `portal_face_sheet` com `Atravessar` (`portal_cross_button`) e, se houver, `Abrir memória` (`portal_memory_button`). Foto abre `SceneViewer`; ambiente abre `RoomScreen(sceneId: destino)`. Portal órfão avisa `[Destino não encontrado]`, mantém a peça e não é apagado.
 
 ## Texturização de faces (S7.1/S7.2.1)

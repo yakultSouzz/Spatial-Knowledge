@@ -1045,6 +1045,20 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Future<void> _tap(Offset p, Size size) async {
     final f = _focal(size);
+    if (!_dress) {
+      final object = hitTestRoomObjects(
+        _roomObjects,
+        point: p,
+        camera: RoomViewCamera(x: _cam.x, z: _cam.z, yaw: _cam.yaw),
+        size: size,
+        focal: f,
+        aspectOf: _aspectFor,
+      );
+      if (object != null) {
+        await _openObjectSheet(object);
+        return;
+      }
+    }
     final a = (p.dx - size.width / 2) / f;
     final dy = (size.height / 2 - p.dy) / f;
     final s = math.sin(_cam.yaw);
@@ -1124,6 +1138,47 @@ class _RoomScreenState extends State<RoomScreen> {
       return;
     }
     await _openMemoryForPiece(pieceName);
+  }
+
+  Future<void> _openObjectSheet(RoomObject object) async {
+    final title = object.label?.trim();
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          key: const Key('room_object_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title == null || title.isEmpty ? 'Recorte' : title,
+                textAlign: TextAlign.center,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Altura ${_fmt(object.heightM)} m · '
+                'camada ${roomObjectLayerLabels[object.layer] ?? object.layer}',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'A memória e as âncoras deste recorte chegam no S9.2.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                key: const Key('room_object_sheet_close'),
+                onPressed: () => Navigator.of(sheetContext).pop(),
+                child: const Text('Fechar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openPortalFaceSheet(String pieceName, String slug) async {
@@ -1836,6 +1891,13 @@ class _RoomScreenState extends State<RoomScreen> {
                               _cam,
                               _pieceImages,
                               _pieceTargets.keys.toSet(),
+                              _roomObjects,
+                              _roomObjectImages,
+                              {
+                                for (final object in _roomObjects)
+                                  if (object.id != null)
+                                    object.id!: _aspectFor(object),
+                              },
                             ),
                           ),
                           if (_pieceTargets.isNotEmpty)
@@ -1848,6 +1910,24 @@ class _RoomScreenState extends State<RoomScreen> {
                                   children: [
                                     for (final slug in _pieceTargets.keys)
                                       SizedBox(key: Key('portal_face_$slug')),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (_roomObjects.isNotEmpty)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: IgnorePointer(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final object in _roomObjects)
+                                      SizedBox(
+                                        key: Key(
+                                          'room_object_3d_${object.id}',
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -2155,6 +2235,9 @@ class _RoomPainter extends CustomPainter {
     this.cam,
     this.images,
     this.portals,
+    this.objects,
+    this.objectImages,
+    this.objectAspects,
   );
   final List<_Piece> pieces;
   final List<_Column> columns;
@@ -2162,6 +2245,9 @@ class _RoomPainter extends CustomPainter {
   final _Camera cam;
   final Map<String, ui.Image> images;
   final Set<String> portals;
+  final List<RoomObject> objects;
+  final Map<int, ui.Image> objectImages;
+  final Map<int, double> objectAspects;
 
   _V _view(_V p) {
     final dx = p.x - cam.x;
@@ -2395,6 +2481,92 @@ class _RoomPainter extends CustomPainter {
     _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
   }
 
+  void _objectShadow(Canvas canvas, Size size, double f, RoomObject object) {
+    final view = _view(_V(object.x, 0, object.z));
+    if (view.z < _near) return;
+    final width = object.heightM * (objectAspects[object.id] ?? 1.0);
+    final screenWidth = width / view.z * f;
+    final center = _project(view, size, f);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center,
+        width: math.max(6, screenWidth * 0.85),
+        height: math.max(3, screenWidth * 0.22),
+      ),
+      Paint()..color = const Color(0x55000000),
+    );
+  }
+
+  void _texturedObject(
+    Canvas canvas,
+    Size size,
+    double f,
+    RoomObject object,
+  ) {
+    final image = objectImages[object.id];
+    final aspect = objectAspects[object.id] ?? 1.0;
+    final quad = [
+      for (final point in roomObjectQuad(object, aspect: aspect))
+        _V(point.x, point.y, point.z),
+    ];
+    if (image == null) {
+      _fill(canvas, size, f, quad, Paint()..color = IsekaiColors.cyanDim);
+      return;
+    }
+    final tl = _view(quad[3]);
+    final tr = _view(quad[2]);
+    final bl = _view(quad[0]);
+    final uvRect = ImageUvRect(
+      left: 0,
+      top: 0,
+      width: image.width.toDouble(),
+      height: image.height.toDouble(),
+    );
+    final mesh = subdivideFaceQuad(
+      ox: tl.x,
+      oy: tl.y,
+      oz: tl.z,
+      dux: tr.x - tl.x,
+      duy: tr.y - tl.y,
+      duz: tr.z - tl.z,
+      dvx: bl.x - tl.x,
+      dvy: bl.y - tl.y,
+      dvz: bl.z - tl.z,
+      nx: 2,
+      ny: 2,
+      uvRect: uvRect,
+    );
+    final clipped = clipTrianglesNearPlane(mesh, _near);
+    if (clipped.isEmpty) return;
+    final positions = <Offset>[];
+    final textureCoordinates = <Offset>[];
+    final indices = <int>[];
+    for (final tri in clipped) {
+      final base = positions.length;
+      for (final vertex in [tri.a, tri.b, tri.c]) {
+        positions.add(_project(_V(vertex.x, vertex.y, vertex.z), size, f));
+        textureCoordinates.add(vertexUvPixels(vertex, uvRect));
+      }
+      indices.addAll([base, base + 1, base + 2]);
+    }
+    final paint = Paint()
+      ..shader = ui.ImageShader(
+        image,
+        ui.TileMode.clamp,
+        ui.TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: ui.FilterQuality.medium,
+      );
+    final vertices = ui.Vertices(
+      ui.VertexMode.triangles,
+      positions,
+      textureCoordinates: textureCoordinates,
+      indices: indices,
+    );
+    canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
+    vertices.dispose();
+  }
+
   List<_Piece> _faces(_Column c) {
     const up = _V(0, 1, 0);
     const side = _colHalf * 2;
@@ -2455,6 +2627,17 @@ class _RoomPainter extends CustomPainter {
     for (final p in pieces) {
       _piece(canvas, size, f, p);
     }
+    final orderedObjects = orderRoomObjects(
+      objects,
+      camera: RoomViewCamera(x: cam.x, z: cam.z, yaw: cam.yaw),
+      aspectOf: (object) => objectAspects[object.id] ?? 1.0,
+    );
+    for (final object in orderedObjects) {
+      _objectShadow(canvas, size, f, object);
+    }
+    for (final object in orderedObjects) {
+      _texturedObject(canvas, size, f, object);
+    }
     double dist(_Column c) =>
         (c.x - cam.x) * (c.x - cam.x) + (c.z - cam.z) * (c.z - cam.z);
     final ordered = [...columns]..sort((a, b) => dist(b).compareTo(dist(a)));
@@ -2471,7 +2654,10 @@ class _RoomPainter extends CustomPainter {
       oldDelegate.pieces != pieces ||
       oldDelegate.columns != columns ||
       oldDelegate.images != images ||
-      oldDelegate.portals != portals;
+      oldDelegate.portals != portals ||
+      oldDelegate.objects != objects ||
+      oldDelegate.objectImages != objectImages ||
+      oldDelegate.objectAspects != objectAspects;
 }
 
 class _PlanPainter extends CustomPainter {

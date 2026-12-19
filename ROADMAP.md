@@ -57,7 +57,7 @@ Ordem por dependência técnica:
 - [x] **S8.4 — Modo Construir (encaixe por face, duplicar/mover/desfazer)**
 - [x] **S8.5 — Interface de construção** (pílula, barra, gaveta inferior, move pad, formulário em seções, ciano e mapa com estruturas)
 - [x] **S8.5.1 — Ordem de desenho por face e refinos da gaveta** (figura sobre bloco não some; gaveta recolhível; câmera reenquadra; dica única; campo "Prof.")
-- [ ] **S9.1 — Biblioteca de recortes e objetos soltos na sala** (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8)
+- [x] **S9.1 — Biblioteca de recortes e objetos soltos na sala** (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8)
 - [ ] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci**
 - [ ] **S9.3 — Mundo contínuo interior/exterior**
 - [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
