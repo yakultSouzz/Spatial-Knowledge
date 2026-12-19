@@ -10,6 +10,8 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/services/backup_service.dart';
+import 'package:ske/models/cutout.dart';
+import 'package:ske/models/room_object.dart';
 import 'package:ske/services/import_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -270,7 +272,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 7);
+    expect(backup['version'], 8);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
@@ -422,7 +424,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 7);
+    expect(backup['version'], 8);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
@@ -439,6 +441,85 @@ void main() {
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
     expect(parts.single.targetSceneId, targetId);
   });
+  test('zip v8 preserva cutouts e room_objects com imagens', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_s9_');
+    addTearDown(() => dir.delete(recursive: true));
+    final cutoutImage = File(p.join(dir.path, 'vaso.png'))
+      ..writeAsBytesSync([1, 2, 3, 4]);
+    final objectImage = File(p.join(dir.path, 'vaso_copia.png'))
+      ..writeAsBytesSync([5, 6, 7, 8]);
+    final now = DateTime.utc(2026);
+    final envId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: 4,
+        depth: 4,
+        height: 3,
+      ),
+    );
+    final cutoutId = await DatabaseHelper.instance.insertCutout(
+      Cutout(
+        name: 'Vaso',
+        imagePath: cutoutImage.path,
+        aspect: 0.5,
+        createdAt: now,
+      ),
+    );
+    await DatabaseHelper.instance.insertRoomObject(
+      RoomObject(
+        environmentId: envId,
+        cutoutId: cutoutId,
+        imagePath: objectImage.path,
+        x: 0.5,
+        z: 0.25,
+        heightM: 1.2,
+        rotationYDeg: 90,
+        layer: 1,
+        label: 'Vaso da mesa',
+        createdAt: now,
+      ),
+    );
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(backup['version'], 8);
+    expect(
+      (backup['cutouts'] as List).single['image_path'],
+      startsWith('images/'),
+    );
+    expect(
+      (backup['roomObjects'] as List).single['image_path'],
+      startsWith('images/'),
+    );
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+    );
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    expect(prepared.parsed.preview.cutoutCount, 1);
+    expect(prepared.parsed.preview.roomObjectCount, 1);
+    await prepared.execute(mediaDirectory: dir);
+
+    final cutout = (await DatabaseHelper.instance.getAllCutouts()).single;
+    final object = (await DatabaseHelper.instance
+        .getRoomObjectsForEnvironment(envId)).single;
+    expect(cutout.name, 'Vaso');
+    expect(File(cutout.imagePath).existsSync(), isTrue);
+    expect(object.label, 'Vaso da mesa');
+    expect(object.rotationYDeg, 90);
+    expect(File(object.imagePath).existsSync(), isTrue);
+  });
+
 }
 
 Future<String> _writeZip(Directory dir, Map<String, List<int>> entries) async {

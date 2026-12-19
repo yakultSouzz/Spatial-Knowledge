@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:ske/models/association.dart';
+import 'package:ske/models/cutout.dart';
+import 'package:ske/models/room_object.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/scene.dart';
@@ -33,7 +35,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 11,
+        version: 12,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -44,7 +46,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 11,
+        version: 12,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -55,7 +57,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 10,
+      version: 12,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -159,6 +161,9 @@ class DatabaseHelper {
         );
       }
     }
+    if (oldVersion < 12) {
+      await _createCutoutTables(db);
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -188,6 +193,35 @@ class DatabaseHelper {
         sort_order INTEGER NOT NULL DEFAULT 0,
         image_path TEXT,
         color INTEGER
+      )
+    ''');
+  }
+
+  Future<void> _createCutoutTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE cutouts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        image_path TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'prop',
+        aspect REAL NOT NULL DEFAULT 1.0,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE room_objects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        environment_id INTEGER NOT NULL,
+        cutout_id INTEGER NOT NULL,
+        image_path TEXT NOT NULL,
+        x REAL NOT NULL DEFAULT 0,
+        z REAL NOT NULL DEFAULT 0,
+        y REAL NOT NULL DEFAULT 0,
+        height_m REAL NOT NULL DEFAULT 1.0,
+        rotation_y_deg REAL NOT NULL DEFAULT 0,
+        layer INTEGER NOT NULL DEFAULT 2,
+        label TEXT,
+        created_at TEXT NOT NULL
       )
     ''');
   }
@@ -273,6 +307,7 @@ class DatabaseHelper {
       )
     ''');
     await _createStructureTables(db);
+    await _createCutoutTables(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -522,6 +557,11 @@ class DatabaseHelper {
         where: 'scene_id = ?',
         whereArgs: [sceneId],
       );
+      await txn.delete(
+        'room_objects',
+        where: 'environment_id = ?',
+        whereArgs: [sceneId],
+      );
       await txn.delete('hotspots', where: 'scene_id = ?', whereArgs: [sceneId]);
       return txn.delete('scenes', where: 'id = ?', whereArgs: [sceneId]);
     });
@@ -631,6 +671,87 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query('scene_parts', orderBy: 'scene_id ASC, id ASC');
     return rows.map((row) => ScenePart.fromMap(row)).toList();
+  }
+
+  Future<int> insertCutout(Cutout cutout) async {
+    final db = await database;
+    return db.insert('cutouts', cutout.toMap());
+  }
+
+  Future<int> updateCutout(Cutout cutout) async {
+    final id = cutout.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'cutouts',
+      cutout.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteCutout(int cutoutId) async {
+    final db = await database;
+    return db.delete('cutouts', where: 'id = ?', whereArgs: [cutoutId]);
+  }
+
+  Future<Cutout?> getCutoutById(int cutoutId) async {
+    final db = await database;
+    final rows = await db.query(
+      'cutouts',
+      where: 'id = ?',
+      whereArgs: [cutoutId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Cutout.fromMap(rows.first);
+  }
+
+  Future<List<Cutout>> getAllCutouts() async {
+    final db = await database;
+    final rows = await db.query('cutouts', orderBy: 'id ASC');
+    return rows.map((row) => Cutout.fromMap(row)).toList();
+  }
+
+  Future<int> insertRoomObject(RoomObject object) async {
+    final db = await database;
+    return db.insert('room_objects', object.toMap());
+  }
+
+  Future<int> updateRoomObject(RoomObject object) async {
+    final id = object.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'room_objects',
+      object.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteRoomObject(int objectId) async {
+    final db = await database;
+    return db.delete('room_objects', where: 'id = ?', whereArgs: [objectId]);
+  }
+
+  Future<List<RoomObject>> getRoomObjectsForEnvironment(
+    int environmentId,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'room_objects',
+      where: 'environment_id = ?',
+      whereArgs: [environmentId],
+      orderBy: 'id ASC',
+    );
+    return rows.map((row) => RoomObject.fromMap(row)).toList();
+  }
+
+  Future<List<RoomObject>> getAllRoomObjects() async {
+    final db = await database;
+    final rows = await db.query('room_objects', orderBy: 'id ASC');
+    return rows.map((row) => RoomObject.fromMap(row)).toList();
   }
 
   Future<List<Structure>> getAllStructures() async {
@@ -972,6 +1093,8 @@ class DatabaseHelper {
     List<Map<String, dynamic>> sceneParts = const [],
     List<Map<String, dynamic>> structures = const [],
     List<Map<String, dynamic>> structureBlocks = const [],
+    List<Map<String, dynamic>> cutouts = const [],
+    List<Map<String, dynamic>> roomObjects = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -979,7 +1102,9 @@ class DatabaseHelper {
       await txn.delete('scene_parts');
       await txn.delete('hotspots');
       await txn.delete('memories');
+      await txn.delete('room_objects');
       await txn.delete('scenes');
+      await txn.delete('cutouts');
       await txn.delete('structure_blocks');
       await txn.delete('structures');
       for (final row in scenes) {
@@ -1002,6 +1127,12 @@ class DatabaseHelper {
       }
       for (final row in structureBlocks) {
         await txn.insert('structure_blocks', row);
+      }
+      for (final row in cutouts) {
+        await txn.insert('cutouts', row);
+      }
+      for (final row in roomObjects) {
+        await txn.insert('room_objects', row);
       }
     });
   }
@@ -1076,9 +1207,11 @@ class DatabaseHelper {
       'structure_blocks',
       orderBy: 'structure_id ASC, sort_order ASC, id ASC',
     );
+    final cutouts = await db.query('cutouts', orderBy: 'id ASC');
+    final roomObjects = await db.query('room_objects', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 7,
+      'version': 8,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,
@@ -1087,6 +1220,8 @@ class DatabaseHelper {
       'sceneParts': sceneParts,
       'structures': structures,
       'structureBlocks': structureBlocks,
+      'cutouts': cutouts,
+      'roomObjects': roomObjects,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

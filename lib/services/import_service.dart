@@ -21,6 +21,8 @@ class BackupPreview {
   final int scenePartCount;
   final int structureCount;
   final int structureBlockCount;
+  final int cutoutCount;
+  final int roomObjectCount;
   final int missingSceneImages;
   final int missingHotspotImages;
   final List<String> warnings;
@@ -35,6 +37,8 @@ class BackupPreview {
     required this.scenePartCount,
     this.structureCount = 0,
     this.structureBlockCount = 0,
+    this.cutoutCount = 0,
+    this.roomObjectCount = 0,
     required this.missingSceneImages,
     required this.missingHotspotImages,
     required this.warnings,
@@ -50,6 +54,8 @@ class ParsedBackup {
   final List<Map<String, dynamic>> sceneParts;
   final List<Map<String, dynamic>> structures;
   final List<Map<String, dynamic>> structureBlocks;
+  final List<Map<String, dynamic>> cutouts;
+  final List<Map<String, dynamic>> roomObjects;
 
   const ParsedBackup({
     required this.preview,
@@ -60,6 +66,8 @@ class ParsedBackup {
     this.sceneParts = const [],
     this.structures = const [],
     this.structureBlocks = const [],
+    this.cutouts = const [],
+    this.roomObjects = const [],
   });
 }
 
@@ -174,6 +182,36 @@ class ImportService {
     'color',
   };
 
+  static const Set<String> _cutoutColumns = {
+    'id',
+    'name',
+    'image_path',
+    'category',
+    'aspect',
+    'created_at',
+  };
+
+  static const Set<String> _roomObjectColumns = {
+    'id',
+    'environment_id',
+    'cutout_id',
+    'image_path',
+    'x',
+    'z',
+    'y',
+    'height_m',
+    'rotation_y_deg',
+    'layer',
+    'label',
+    'created_at',
+  };
+
+  static const Set<String> _cutoutCategories = {
+    'surface',
+    'architecture',
+    'prop',
+  };
+
   static const Set<String> _structureBlockShapes = {
     'box',
     'cylinder',
@@ -203,7 +241,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 7) {
+    if (version < 1 || version > 8) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -233,12 +271,22 @@ class ImportService {
     );
     _validateStructures(structures);
     _validateStructureBlocks(structureBlocks);
+    final cutouts = _readOptionalList(decoded, 'cutouts', _cutoutColumns);
+    final roomObjects = _readOptionalList(
+      decoded,
+      'roomObjects',
+      _roomObjectColumns,
+    );
+    _validateCutouts(cutouts);
+    _validateRoomObjects(roomObjects);
 
     _validatePkUniqueness(scenes, 'id', 'scenes');
     _validatePkUniqueness(hotspots, 'id', 'hotspots');
     _validatePkUniqueness(memories, 'id', 'memories');
     _validatePkUniqueness(structures, 'id', 'structures');
     _validatePkUniqueness(structureBlocks, 'id', 'structure_blocks');
+    _validatePkUniqueness(cutouts, 'id', 'cutouts');
+    _validatePkUniqueness(roomObjects, 'id', 'room_objects');
 
     final sceneIds = scenes.map((r) => r['id'] as int).toSet();
     final hotspotIds = hotspots.map((r) => r['id'] as int).toSet();
@@ -348,6 +396,16 @@ class ImportService {
       }
     }
 
+    for (final object in roomObjects) {
+      final environmentId = object['environment_id'];
+      if (environmentId is! int || !sceneIds.contains(environmentId)) {
+        throw ImportException(
+          'RoomObject id=${object['id']} referencia environment_id inválido: '
+          '$environmentId',
+        );
+      }
+    }
+
     var missingSceneImages = 0;
     var missingHotspotImages = 0;
     final warnings = <String>[];
@@ -429,6 +487,8 @@ class ImportService {
         scenePartCount: sceneParts.length,
         structureCount: structures.length,
         structureBlockCount: structureBlocks.length,
+        cutoutCount: cutouts.length,
+        roomObjectCount: roomObjects.length,
         missingSceneImages: missingSceneImages,
         missingHotspotImages: missingHotspotImages,
         warnings: warnings,
@@ -440,6 +500,8 @@ class ImportService {
       sceneParts: sceneParts,
       structures: structures,
       structureBlocks: structureBlocks,
+      cutouts: cutouts,
+      roomObjects: roomObjects,
     );
   }
 
@@ -452,6 +514,8 @@ class ImportService {
       sceneParts: backup.sceneParts,
       structures: backup.structures,
       structureBlocks: backup.structureBlocks,
+      cutouts: backup.cutouts,
+      roomObjects: backup.roomObjects,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -473,6 +537,103 @@ class ImportService {
       throw ImportException('Campo "$key" não é uma lista');
     }
     return _readList(root, key, allowedColumns);
+  }
+
+  void _validateCutouts(List<Map<String, dynamic>> cutouts) {
+    for (var i = 0; i < cutouts.length; i++) {
+      final row = cutouts[i];
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('cutouts[$i].name inválido: $name');
+      }
+      final imagePath = row['image_path'];
+      if (imagePath is! String || imagePath.isEmpty) {
+        throw ImportException('cutouts[$i].image_path inválido: $imagePath');
+      }
+      var category = row['category'];
+      if (category == null) {
+        category = 'prop';
+        row['category'] = category;
+      }
+      if (category is! String || !_cutoutCategories.contains(category)) {
+        throw ImportException('cutouts[$i].category inválido: $category');
+      }
+      var aspect = row['aspect'];
+      if (aspect == null) {
+        aspect = 1.0;
+        row['aspect'] = aspect;
+      }
+      if (aspect is! num || aspect <= 0) {
+        throw ImportException('cutouts[$i].aspect inválido: $aspect');
+      }
+      if (row['created_at'] is! String) {
+        throw ImportException('cutouts[$i] tem data inválida');
+      }
+    }
+  }
+
+  void _validateRoomObjects(List<Map<String, dynamic>> objects) {
+    const numberColumns = {
+      'x',
+      'z',
+      'y',
+      'height_m',
+      'rotation_y_deg',
+    };
+    for (var i = 0; i < objects.length; i++) {
+      final row = objects[i];
+      final environmentId = row['environment_id'];
+      if (environmentId is! int) {
+        throw ImportException(
+          'roomObjects[$i].environment_id inválido: $environmentId',
+        );
+      }
+      final cutoutId = row['cutout_id'];
+      if (cutoutId is! int) {
+        throw ImportException(
+          'roomObjects[$i].cutout_id inválido: $cutoutId',
+        );
+      }
+      final imagePath = row['image_path'];
+      if (imagePath is! String || imagePath.isEmpty) {
+        throw ImportException(
+          'roomObjects[$i].image_path inválido: $imagePath',
+        );
+      }
+      for (final column in numberColumns) {
+        final value = row[column];
+        if (value != null && value is! num) {
+          throw ImportException(
+            'roomObjects[$i].$column deve ser número ou nulo: $value',
+          );
+        }
+      }
+      final height = row['height_m'];
+      if (height is num && height <= 0) {
+        throw ImportException(
+          'roomObjects[$i].height_m deve ser positivo: $height',
+        );
+      }
+      final layer = row['layer'];
+      if (layer != null) {
+        if (layer is! int || layer < 0 || layer > 3) {
+          throw ImportException(
+            'roomObjects[$i].layer inválido: $layer',
+          );
+        }
+      } else {
+        row['layer'] = 2;
+      }
+      final label = row['label'];
+      if (label != null && label is! String) {
+        throw ImportException(
+          'roomObjects[$i].label deve ser texto ou nulo: $label',
+        );
+      }
+      if (row['created_at'] is! String) {
+        throw ImportException('roomObjects[$i] tem data inválida');
+      }
+    }
   }
 
   void _validateStructures(List<Map<String, dynamic>> structures) {
