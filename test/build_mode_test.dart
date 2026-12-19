@@ -216,6 +216,305 @@ void main() {
     });
   });
 
+  testWidgets('tocar face funciona com a gaveta recolhida por arrasto', (
+    tester,
+  ) async {
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Torre', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+    expect(find.byKey(const Key('drawer_handle')), findsOneWidget);
+    expect(find.byKey(const Key('move_pad')), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const Key('drawer_handle')),
+      const Offset(0, 120),
+    );
+    await _settle(tester);
+    expect(find.byKey(const Key('drawer_add_button')), findsOneWidget);
+    expect(find.byKey(const Key('move_pad')), findsNothing);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final viewWidget = tester.widget<Structure3DView>(
+      find.byType(Structure3DView),
+    );
+    final camera = viewWidget.camera;
+    final focal = structureFocalFor(viewSize);
+
+    final blockCenter = camera.project(
+      const Vec3(0, 1.5, 0),
+      viewSize,
+      focal,
+    )!;
+    await _tapAt(tester, viewTopLeft + blockCenter);
+    await _settle(tester);
+
+    final eastCenter = camera.project(
+      const Vec3(2, 1.5, 0),
+      viewSize,
+      focal,
+    )!;
+    await _tapAt(tester, viewTopLeft + eastCenter);
+    await _settle(tester);
+    expect(find.byKey(const Key('build_face_sheet')), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('build_shape_box')));
+    await _settle(tester);
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('shape_save_button')));
+    await _settle(tester, ms: 500);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.length, 2);
+      final added = blocks.firstWhere((b) => b.id != blockId);
+      expect(added.posX, closeTo(3.5, 0.001));
+      expect(added.posY, closeTo(0.0, 0.001));
+      expect(added.posZ, closeTo(0.0, 0.001));
+    });
+
+    await tester.drag(
+      find.byKey(const Key('drawer_handle')),
+      const Offset(0, -120),
+    );
+    await _settle(tester);
+    expect(find.byKey(const Key('move_pad')), findsOneWidget);
+  });
+
+  testWidgets('enquadramento com gaveta aberta mantém bloco na área visível', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Enquadrada', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+    expect(find.byKey(const Key('move_pad')), findsOneWidget);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final focal = structureFocalFor(viewSize);
+    for (final corner in const [
+      Vec3(-2, 0, -2),
+      Vec3(2, 0, -2),
+      Vec3(2, 3, -2),
+      Vec3(-2, 3, -2),
+      Vec3(-2, 0, 2),
+      Vec3(2, 0, 2),
+      Vec3(2, 3, 2),
+      Vec3(-2, 3, 2),
+    ]) {
+      final projected = camera.project(corner, viewSize, focal);
+      expect(projected, isNotNull, reason: 'canto $corner ficou atrás');
+      expect(projected!.dx, greaterThanOrEqualTo(0));
+      expect(projected.dx, lessThanOrEqualTo(viewSize.width));
+      expect(projected.dy, greaterThanOrEqualTo(0));
+      expect(projected.dy, lessThanOrEqualTo(viewSize.height));
+    }
+  });
+
+  testWidgets('chip de dica muda ao selecionar e deselecionar bloco', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Dica', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+    final chip = find.byKey(const Key('build_mode_hint'));
+    expect(
+      find.descendant(
+        of: chip,
+        matching: find.text('Toque numa face para construir'),
+      ),
+      findsOneWidget,
+    );
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final focal = structureFocalFor(viewSize);
+    final center = camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+    expect(
+      find.descendant(
+        of: chip,
+        matching: find.text(
+          'Bloco selecionado • use o cruzeiro para mover',
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await _tapAt(
+      tester,
+      viewTopLeft + Offset(5, viewSize.height / 2),
+    );
+    await _settle(tester);
+    expect(
+      find.descendant(
+        of: chip,
+        matching: find.text('Toque numa face para construir'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('gaveta não reenquadra câmera movida manualmente', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Manual', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    await tester.drag(
+      find.byKey(const Key('structure_3d_view')),
+      const Offset(60, -30),
+    );
+    await tester.pump();
+    final moved = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    await tester.drag(
+      find.byKey(const Key('drawer_handle')),
+      const Offset(0, 120),
+    );
+    await _settle(tester);
+    final after = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    expect(after.yaw, closeTo(moved.yaw, 1e-6));
+    expect(after.pitch, closeTo(moved.pitch, 1e-6));
+    expect(after.distance, closeTo(moved.distance, 1e-6));
+
+    await _tap(tester, find.byKey(const Key('structure_reset_camera')));
+    await _settle(tester);
+    final reset = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    expect(reset.distance, isNot(closeTo(after.distance, 1e-6)));
+  });
+
   test('criar por face persiste no banco e bloqueia sobreposição/abaixo do chão', () async {
     final now = DateTime.now();
     final structureId = await DatabaseHelper.instance.insertStructure(

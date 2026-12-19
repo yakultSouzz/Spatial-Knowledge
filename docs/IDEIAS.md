@@ -172,7 +172,7 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Câmera orbital com `yaw = 0°` em `-Z`, `pitch` de `-10°` a `80°`, distância limitada pela caixa envoltória e alvo no centro. Pan e zoom usam o mesmo gesto de escala; toque só hit-testa quando não houve arraste.
 - Hit-test exige face voltada para a câmera e ponto dentro do quadrilátero projetado. A folha do bloco repete as regras de órfão do S8.1; entrar no ambiente e voltar preserva a câmera porque ela vive na tela pai.
 - Imagens são cacheadas por caminho com leitura síncrona no teste de widget; arquivo ausente cai na cor do molde sem quebrar o desenho. `getAllSceneParts()` evita consulta por bloco.
-- **S8.3 concluído** com cilindro, cone, esfera e plano com vestir; depois S8.4/S8.5 e, mais adiante, Passo B (schema **v12**).
+- **S8.3 concluído** com cilindro, cone, esfera e plano com vestir; depois S8.4/S8.5 e, mais adiante, S9.1 (schema **v12**/backup **v8**) e Passo B (mundos e pastas).
 
 ## Plano atualizado (09/12/2026)
 
@@ -193,5 +193,14 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S8.3 — formas decorativas (16/12/2026):** cilindro, cone, esfera e plano no schema **v11** e backup **v7**. Formas são exteriores (`scene_id` nulo), vestem com imagem ou cor e não oferecem `Entrar`. O alternador foi para o menu ⋮; `+` abre Andar/Forma; editor com posição/tamanho/giro usa passos de 0,5 m e 15°.
 - **S8.4 — Modo Construir (16/12/2026):** encaixe por face (grade 0,5 m, SAT XZ+Y, tolerância 1 mm), `build_face_sheet` (andar/forma/mesmo tamanho), duplicar (tenta leste/norte/oeste/sul/topo), mover por passos e desfazer/refazer em memória (máx. 30, limpa ao sair). Formas curvas encaixam pela caixa envolvente. Remoção automática de fundo descartada pelo usuário.
 - **S8.5 — Interface de construção (18/12/2026):** pílula Construir|Explorar, barra de ferramentas, gaveta inferior fixa, move pad, cartão deslizante do bloco e formulário em seções. Ciano passou a ser o acento do modo Construir (grade, seleção, highlight e ações); dourado ficou com título/Explorar/rótulos/avisos. Mapa-múndi passou a listar estruturas como nós somente leitura, sem nova lógica de domínio. Zero schema/backup/dependências novos e zero mudança de geometria/câmera/encaixe.
-- **Próximos:** S9.1 biblioteca de recortes e objetos soltos na sala; S9.2 cartão de memória e modo Explorar; S9.3 mundo contínuo. S9.4 (gavetas inferiores) foi antecipado na gaveta de S8.5. Depois Passo B (schema v12) e Passo C.
+- **Próximos:** S9.1 biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8); S9.2 modo Explorar com cartão de memória e âncoras Loci; S9.3 mundo contínuo interior/exterior; S9.4 gavetas inferiores e carrossel de salas; depois prefabs, estrutura dentro de estrutura/planeta/portal, Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada).
 - **Pós-S8.4 (modo Construir):** arrastar bloco com o dedo na vista, grade ajustável, copiar/colar grupo, régua/medidas.
+
+## DECISÕES — S8.5.1: ordem de desenho e gaveta (19/12/2026)
+
+- **Figura apoiada não some:** a ordenação do pintor passa a ser por face de caixa e por triângulo de forma, usando a profundidade média dos vértices no espaço da câmera; em empate/coplamar, o bloco apoiado desenha depois do que está embaixo. Culling, recorte no plano próximo, UV, texturas e hit-test intactos.
+- **Gaveta recolhível por arrasto:** alça `drawer_handle`; arrastar para baixo deixa só alça + Adicionar (80 dp), arrastar para cima reabre (236 dp). Estado em memória, não persistido.
+- **Câmera:** abrir/fechar/recolher a gaveta reenquadra o bloco na área visível acima dela apenas se o usuário não tiver movido a câmera manualmente; o botão Enquadrar refaz o fit e libera o reenquadramento automático.
+- **Dica única:** um chip no topo da cena (`build_mode_hint`) substitui as duas linhas da gaveta; muda entre "Toque numa face para construir" e "Bloco selecionado • use o cruzeiro para mover".
+- **Campo de tamanho:** `Profundidade` vira `Prof.` para caber sem truncar ao lado de Largura e Altura.
+- **Ordem combinada do S9:** S9.1 biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8); S9.2 modo Explorar com cartão de memória e âncoras Loci; S9.3 mundo contínuo interior/exterior; S9.4 gavetas inferiores e carrossel de salas; depois prefabs, estrutura dentro de estrutura/planeta/portal, Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada).

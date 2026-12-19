@@ -1450,19 +1450,35 @@ void _outsideTests() {
     await _settleDb(tester, ms: 500);
 
     final before = _painterCamera(tester);
-    await tester.drag(
-      find.byKey(const Key('structure_3d_view')),
-      const Offset(80, -40),
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    await tester.drag(viewFinder, const Offset(80, -40));
+    await tester.pump();
+    final center = tester.getCenter(viewFinder);
+    final first = await tester.startGesture(
+      center - const Offset(30, 0),
+      pointer: 1,
     );
+    final second = await tester.startGesture(
+      center + const Offset(30, 0),
+      pointer: 2,
+    );
+    await tester.pump();
+    await first.moveBy(const Offset(-40, 0));
+    await second.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await first.up();
+    await second.up();
     await tester.pump();
     final dragged = _painterCamera(tester);
     expect(dragged.yaw, greaterThan(before.yaw));
     expect(dragged.pitch, greaterThan(before.pitch));
+    expect(dragged.distance, isNot(closeTo(before.distance, 1e-6)));
 
     await tester.tap(find.byKey(const Key('structure_reset_camera')));
     await tester.pumpAndSettle();
     final reset = _painterCamera(tester);
     expect(reset.distance, isNot(closeTo(dragged.distance, 1e-6)));
+    expect(reset.distance, closeTo(before.distance, 1e-6));
     expect(reset.distance, greaterThanOrEqualTo(reset.minDistance));
     expect(reset.distance, lessThanOrEqualTo(reset.maxDistance));
   });
@@ -1716,6 +1732,10 @@ void _outsideTests() {
     expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
     expect(find.text('Identidade'), findsOneWidget);
     expect(find.text('Tamanho (m) e giro'), findsOneWidget);
+    expect(find.text('Largura'), findsOneWidget);
+    expect(find.text('Prof.'), findsOneWidget);
+    expect(find.text('Altura'), findsOneWidget);
+    expect(find.text('Profundidade'), findsNothing);
     expect(find.text('Aparência'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const Key('shape_save_button'))).height,

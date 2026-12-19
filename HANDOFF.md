@@ -1,7 +1,7 @@
 # HANDOFF - Spatial Knowledge
 
-**Data:** 2026-12-18
-**Ciclo:** 02 (em andamento — S8.1 a S8.5 entregues; CI verde)
+**Data:** 2026-12-19
+**Ciclo:** 02 (em andamento — S8.1 a S8.5.1 entregues; CI verde)
 
 ## Visão Geral do Projeto
 
@@ -10,12 +10,12 @@
 
 ## Status Atual
 
-- **Fase:** 8 concluída (Ciclo 02); Fase 9 pendente.
+- **Fase:** 8 concluída (Ciclo 02); S9.1 é o próximo marco na ordem combinada abaixo.
 - **Schema:** SQLite v11.
 - **Backup:** `.zip` v7 com imagens; importação compatível com v1–v7.
 - **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1; commit `7cb2fcb`; run GitHub Actions `#88` `completed successfully` em 8m21s.
 - **Análise:** `flutter analyze --no-pub` limpo; `git diff --check` limpo.
-- **Pendência crítica:** validação visual real da S8.5 no aparelho (cores, gaveta 252 dp, cards de formas, pad de movimento, mapa de estruturas e hit-test de face).
+- **Pendência crítica:** validação visual real da S8.5/S8.5.1 no aparelho (cores, gaveta recolhível, chip de dica, campo "Prof.", ordem de desenho, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida).
 - **Aviso não-bloqueante:** KGP/`share_plus` (`WARNING`); não impede build nem testes.
 
 ## Mudança de Direção (histórico)
@@ -26,11 +26,11 @@
 ## Arquitetura Atual
 
 - **Gerenciamento de estado:** Riverpod.
-- **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste e rotação.
+- **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste, rotação e ordem de desenho por face/triângulo (`draw_order.dart`).
 - **Persistência:** SQLite (`sqflite`) com migrações — schema v11.
 - **Backup:** `.zip` v7 com imagens, importação v1–v7.
 - **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only.
-- **Interface:** Modo Construir/Gaveta, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer.
+- **Interface:** Modo Construir/Gaveta recolhível por arrasto, chip de dica único, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer. A câmera reenquadra sozinha ao mudar a área visível só enquanto o usuário não a moveu manualmente.
 - **Portais:** `targetSceneId` em portais e peças de cena.
 
 ## Base de Conhecimento (carregada anteriormente)
@@ -81,23 +81,23 @@
 
 ## Próximos Passos
 
-1. Validar a S8.5 no aparelho real: alternância Modo/Gaveta, cores ciano, cards de formas, pad de movimento, mapa de estruturas e hit-test de face em moldes.
-2. Iniciar Fase 9 / Passo B: sala quadrada 6x6x3, grid de peças, moldes expandidos e schema v12.
-3. S9.1: tipagem semântica de moldes (floor/wall/wall_window/ceiling/wall_half/door/roof).
-4. S9.2: grid vertical de peças na criação de ambientes.
-5. S9.3: template de sala 6x6x3 com piso/forro/4 paredes/janelas/porta.
-6. S9.4: colisão expanded por `Aabb2` (concluída no planejamento; validar integração com a Fase 9).
+1. Validar a S8.5/S8.5.1 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível por arrasto, chip de dica, campo "Prof.", ordem de desenho por face, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida.
+2. S9.1: biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8).
+3. S9.2: modo Explorar com cartão de memória e âncoras Loci.
+4. S9.3: mundo contínuo interior/exterior.
+5. S9.4: gavetas inferiores e carrossel de salas.
+6. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
 7. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md` e relatórios após cada marco.
 
 ## Instruções para Próximo CTO/PM
 
-- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–36.
+- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–38.
 - Confirmar que o repositório está em `7cb2fcb` ou posterior e que `git status -sb` está limpo/sem alterações não revisadas.
-- Validar a S8.5 no aparelho antes de declarar a Fase 8 totalmente fechada; CIs e testes widget não substituem essa verificação.
+- Validar a S8.5/S8.5.1 no aparelho antes de declarar a Fase 8 totalmente fechada; CIs e testes widget não substituem essa verificação.
 - Não reverter as correções de S8.5/CI; usar `git revert` se alguma mudança precisar ser desfeita.
 - Não expor segredos/keystore e não executar `pkill` ou mover o projeto para dentro do proot-distro.
 
 ## Histórico Detalhado do Ciclo 01/02
 
 - Consulte `docs/reports/ciclo-01/` e `docs/reports/ciclo-02/` para decisões e evidências anteriores.
-- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`.
+- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`.

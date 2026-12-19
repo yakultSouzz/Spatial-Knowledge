@@ -74,6 +74,8 @@ class _StructureScreenState extends State<StructureScreen> {
   OrbitCamera? _camera;
   int? _selectedBlockId;
   Size _viewportSize = const Size(800, 600);
+  bool _cameraMovedManually = false;
+  bool _drawerCollapsed = false;
   bool _buildMode = false;
   int? _highlightedBlockId;
   String? _highlightedFacePartType;
@@ -102,9 +104,22 @@ class _StructureScreenState extends State<StructureScreen> {
       distance: 1,
       target: bounds.center,
       bounds: bounds,
-    ).fitTo(bounds);
+    ).fitTo(
+      bounds,
+      viewport: _viewportSize,
+      focal: structureFocalFor(_viewportSize),
+    );
     setState(() {
-      _camera ??= camera;
+      if (_camera == null) {
+        _camera = camera;
+        _cameraMovedManually = false;
+      } else if (!_cameraMovedManually) {
+        _camera = _camera!.fitTo(
+          bounds,
+          viewport: _viewportSize,
+          focal: structureFocalFor(_viewportSize),
+        );
+      }
       _viewMode ??=
           data.blocks.any(
             (block) =>
@@ -198,15 +213,27 @@ class _StructureScreenState extends State<StructureScreen> {
     });
   }
 
-  void _resetCamera() {
+  void _resetCamera(_StructureData data) {
     final camera = _camera;
     if (camera == null) return;
-    setState(
-      () => _camera = camera.fitTo(
-        camera.bounds,
+    final bounds = boundsForBlocks(data.blocks);
+    setState(() {
+      _camera = camera.fitTo(
+        bounds,
         viewport: _viewportSize,
         focal: structureFocalFor(_viewportSize),
-      ),
+      );
+      _cameraMovedManually = false;
+    });
+  }
+
+  void _refitForViewport(Size size, _StructureData data) {
+    final camera = _camera;
+    if (camera == null || _cameraMovedManually) return;
+    _camera = camera.fitTo(
+      boundsForBlocks(data.blocks),
+      viewport: size,
+      focal: structureFocalFor(size),
     );
   }
 
@@ -1190,7 +1217,7 @@ class _StructureScreenState extends State<StructureScreen> {
                 outside: _viewMode == StructureViewMode.outside,
                 cameraReady: _camera != null,
                 onAdd: () => _showAddSheet(data),
-                onResetCamera: _resetCamera,
+                onResetCamera: () => _resetCamera(data),
                 viewMenu: _viewMenu(data),
               ),
               Expanded(
@@ -1198,39 +1225,71 @@ class _StructureScreenState extends State<StructureScreen> {
                     ? Column(
                         children: [
                           Expanded(
-                            child: Structure3DView(
-                              blocks: data.blocks,
-                              scenes: data.scenes,
-                              parts: data.parts,
-                              camera: _camera!,
-                              selectedBlockId: _selectedBlockId,
-                              buildMode: _buildMode,
-                              highlightedBlockId: _highlightedBlockId,
-                              highlightedFacePartType:
-                                  _highlightedFacePartType,
-                              onCameraChanged: (camera) {
-                                setState(() => _camera = camera);
-                              },
-                              onSelectBlock: (block) {
-                                setState(() {
-                                  _selectedBlockId = block?.id;
-                                  _highlightedBlockId = null;
-                                  _highlightedFacePartType = null;
-                                });
-                                if (block != null && !_buildMode) {
-                                  _openBlockSheet(block, data);
-                                }
-                              },
-                              onFaceTap: (hit) => _onFaceTap(hit, data),
-                              onViewportChanged: (size) {
-                                if (_viewportSize != size) {
-                                  setState(() => _viewportSize = size);
-                                }
-                              },
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: Structure3DView(
+                                    blocks: data.blocks,
+                                    scenes: data.scenes,
+                                    parts: data.parts,
+                                    camera: _camera!,
+                                    selectedBlockId: _selectedBlockId,
+                                    buildMode: _buildMode,
+                                    highlightedBlockId: _highlightedBlockId,
+                                    highlightedFacePartType:
+                                        _highlightedFacePartType,
+                                    onCameraChanged: (camera) {
+                                      setState(() {
+                                        _camera = camera;
+                                        _cameraMovedManually = true;
+                                      });
+                                    },
+                                    onSelectBlock: (block) {
+                                      setState(() {
+                                        _selectedBlockId = block?.id;
+                                        _highlightedBlockId = null;
+                                        _highlightedFacePartType = null;
+                                      });
+                                      if (block != null && !_buildMode) {
+                                        _openBlockSheet(block, data);
+                                      }
+                                    },
+                                    onFaceTap: (hit) =>
+                                        _onFaceTap(hit, data),
+                                    onViewportChanged: (size) {
+                                      if (_viewportSize == size) return;
+                                      setState(() {
+                                        _viewportSize = size;
+                                        _refitForViewport(size, data);
+                                      });
+                                    },
+                                  ),
+                                ),
+                                if (_buildMode)
+                                  Positioned(
+                                    top: 8,
+                                    left: 12,
+                                    right: 12,
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: IgnorePointer(
+                                        child: _StructureBuildHintChip(
+                                          selected:
+                                              _selectedBlock(data) != null,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                           if (_buildMode)
                             _StructureBuildDrawer(
+                              collapsed: _drawerCollapsed,
+                              onCollapse: () =>
+                                  setState(() => _drawerCollapsed = true),
+                              onExpand: () =>
+                                  setState(() => _drawerCollapsed = false),
                               selectedBlock: _selectedBlock(data),
                               onAdd: () => _showAddSheet(data),
                               onDuplicate: () {
@@ -1534,8 +1593,92 @@ class _CommandButton extends StatelessWidget {
   }
 }
 
+class _StructureBuildHintChip extends StatelessWidget {
+  const _StructureBuildHintChip({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('build_mode_hint'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: IsekaiColors.cyanDim),
+      ),
+      child: Text(
+        selected
+            ? 'Bloco selecionado • use o cruzeiro para mover'
+            : 'Toque numa face para construir',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 12,
+          color: IsekaiColors.goldSoft,
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerHandle extends StatefulWidget {
+  const _DrawerHandle({
+    required this.collapsed,
+    required this.onCollapse,
+    required this.onExpand,
+  });
+
+  final bool collapsed;
+  final VoidCallback onCollapse;
+  final VoidCallback onExpand;
+
+  @override
+  State<_DrawerHandle> createState() => _DrawerHandleState();
+}
+
+class _DrawerHandleState extends State<_DrawerHandle> {
+  double _dragDelta = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const Key('drawer_handle'),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (_) => _dragDelta = 0,
+      onVerticalDragUpdate: (details) => _dragDelta += details.delta.dy,
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if ((_dragDelta > 24 || velocity > 250) && !widget.collapsed) {
+          widget.onCollapse();
+        } else if ((_dragDelta < -24 || velocity < -250) &&
+            widget.collapsed) {
+          widget.onExpand();
+        }
+        _dragDelta = 0;
+      },
+      child: SizedBox(
+        height: 18,
+        child: Center(
+          child: Container(
+            width: 44,
+            height: 4,
+            decoration: BoxDecoration(
+              color: IsekaiColors.cyanDim,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StructureBuildDrawer extends StatelessWidget {
   const _StructureBuildDrawer({
+    required this.collapsed,
+    required this.onCollapse,
+    required this.onExpand,
     required this.selectedBlock,
     required this.onAdd,
     required this.onDuplicate,
@@ -1544,6 +1687,9 @@ class _StructureBuildDrawer extends StatelessWidget {
     required this.onMove,
   });
 
+  final bool collapsed;
+  final VoidCallback onCollapse;
+  final VoidCallback onExpand;
   final StructureBlock? selectedBlock;
   final VoidCallback onAdd;
   final VoidCallback onDuplicate;
@@ -1555,11 +1701,11 @@ class _StructureBuildDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = selectedBlock;
     return SizedBox(
-      height: 236,
+      height: collapsed ? 80 : 236,
       child: Container(
         key: const Key('build_mode_drawer'),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         decoration: BoxDecoration(
           color: IsekaiColors.surface,
           border: Border(top: BorderSide(color: IsekaiColors.cyanDim, width: 2)),
@@ -1567,38 +1713,25 @@ class _StructureBuildDrawer extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 18,
-              child: Container(
-                key: const Key('build_mode_hint'),
-                alignment: Alignment.centerLeft,
-                child: const Text(
-                  '[Toque numa face para construir]',
-                  style: TextStyle(fontSize: 12, color: IsekaiColors.goldSoft),
-                ),
-              ),
+            _DrawerHandle(
+              collapsed: collapsed,
+              onCollapse: onCollapse,
+              onExpand: onExpand,
             ),
             const SizedBox(height: 4),
-            SizedBox(
-              height: 44,
-              child: selected == null
-                  ? const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '[Selecione um bloco para mover]',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: IsekaiColors.textMuted,
-                        ),
+            if (!collapsed) ...[
+              SizedBox(
+                height: 44,
+                child: selected == null
+                    ? const SizedBox.shrink()
+                    : _SelectedBlockCard(
+                        block: selected,
+                        onEdit: onEdit,
+                        onRemove: onRemove,
                       ),
-                    )
-                  : _SelectedBlockCard(
-                      block: selected,
-                      onEdit: onEdit,
-                      onRemove: onRemove,
-                    ),
-            ),
-            const SizedBox(height: 4),
+              ),
+              const SizedBox(height: 4),
+            ],
             SizedBox(
               height: 44,
               child: FilledButton.icon(
@@ -1612,12 +1745,14 @@ class _StructureBuildDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            _MovePad(
-              enabled: selected != null,
-              onDuplicate: onDuplicate,
-              onMove: onMove,
-            ),
+            if (!collapsed) ...[
+              const SizedBox(height: 4),
+              _MovePad(
+                enabled: selected != null,
+                onDuplicate: onDuplicate,
+                onMove: onMove,
+              ),
+            ],
           ],
         ),
       ),
@@ -2205,7 +2340,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                     keyBase: 'shape_size_d',
                     label: widget.shape == 'plane'
                         ? 'Prof. (ign.)'
-                        : 'Profundidade',
+                        : 'Prof.',
                     controller: _depth,
                     onMinus: () => _step(_depth, -0.5),
                     onPlus: () => _step(_depth, 0.5),

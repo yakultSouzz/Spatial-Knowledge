@@ -32,7 +32,7 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (schema v12)
+- [ ] **Passo B — Mundos e pastas aninhadas** (após S9.1 e etapas anteriores)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
@@ -56,12 +56,14 @@ Ordem por dependência técnica:
 - [x] **S8.3 — Cilindro, cone, esfera e plano com vestir** (schema v11; backup v7; UI de formas)
 - [x] **S8.4 — Modo Construir (encaixe por face, duplicar/mover/desfazer)**
 - [x] **S8.5 — Interface de construção** (pílula, barra, gaveta inferior, move pad, formulário em seções, ciano e mapa com estruturas)
-- [ ] **S9.1 — Biblioteca de recortes e objetos soltos na sala**
-- [ ] **S9.2 — Cartão de memória e modo Explorar**
-- [ ] **S9.3 — Mundo contínuo**
-- [x] **S9.4 — Interface de gavetas inferiores** (gaveta do modo Construir entregue em S8.5)
-- [ ] **Passo B — Mundos e pastas** (schema v12)
-- [ ] **Passo C — Notas com links, busca, grafo e percurso numerado**
+- [x] **S8.5.1 — Ordem de desenho por face e refinos da gaveta** (figura sobre bloco não some; gaveta recolhível; câmera reenquadra; dica única; campo "Prof.")
+- [ ] **S9.1 — Biblioteca de recortes e objetos soltos na sala** (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8)
+- [ ] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci**
+- [ ] **S9.3 — Mundo contínuo interior/exterior**
+- [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
+- [ ] **Prefabs e estrutura dentro de estrutura/planeta/portal**
+- [ ] **Passo B — Mundos e pastas**
+- [ ] **Passo C — Notas com links, busca, grafo e rota numerada**
 
 ## Pendências técnicas
 - [x] Portal de foto para ambiente abre `RoomScreen`; destino excluído vira órfão e avisa `[Destino não encontrado]`.
