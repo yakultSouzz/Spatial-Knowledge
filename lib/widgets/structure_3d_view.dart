@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/geometry/block_snap.dart';
+import 'package:ske/geometry/draw_order.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
@@ -72,22 +73,6 @@ ImageUvRect _shapeUvRect(
     imageWidth: width,
     imageHeight: height,
   );
-}
-
-class _PaintItem {
-  const _PaintItem({
-    required this.block,
-    required this.depth,
-    required this.order,
-    this.face,
-    this.mesh,
-  });
-
-  final StructureBlock block;
-  final Vec3 depth;
-  final int order;
-  final OuterFace? face;
-  final ShapeMesh? mesh;
 }
 
 double structureFocalFor(Size size) =>
@@ -458,63 +443,29 @@ class _StructurePainter extends CustomPainter {
     );
     _ground(canvas, size);
     _blockShadows(canvas, size);
-    final items = _paintItems(size);
-    for (final item in items) {
+    final items = orderStructurePrimitives(
+      blocks: blocks,
+      camera: camera,
+      project: (point) => project(point, size),
+    );
+    var index = 0;
+    while (index < items.length) {
+      final item = items[index];
       if (item.face != null) {
         _face(canvas, size, item.face!);
-      } else if (item.mesh != null) {
-        _shape(canvas, size, item.block, item.mesh!);
-      }
-    }
-  }
-
-  List<_PaintItem> _paintItems(Size size) {
-    final items = <_PaintItem>[];
-    var order = 0;
-    for (final block in blocks) {
-      if (block.shape == 'box') {
-        for (final face in boxOuterFaces(block)) {
-          if (face.partType == 'piece_floor') continue;
-          if (!isFaceFrontFacing(face.normal, face.center, camera.position)) {
-            continue;
-          }
-          if (project(face.center, size) == null) continue;
-          items.add(
-            _PaintItem(
-              block: block,
-              depth: face.center,
-              order: order++,
-              face: face,
-            ),
-          );
-        }
+        index++;
         continue;
       }
-      final mesh = shapeMeshFor(block);
-      final visible = mesh.triangles
-          .where(
-            (triangle) =>
-                shapeTriangleFrontFacing(triangle, camera.position) &&
-                project(triangle.center, size) != null,
-          )
-          .toList();
-      if (visible.isEmpty) continue;
-      items.add(
-        _PaintItem(
-          block: block,
-          depth: shapeBlockCenter(block),
-          order: order++,
-          mesh: ShapeMesh(visible),
-        ),
-      );
+      final block = item.block;
+      final triangles = <ShapeMeshTriangle>[];
+      while (index < items.length &&
+          items[index].triangle != null &&
+          identical(items[index].block, block)) {
+        triangles.add(items[index].triangle!);
+        index++;
+      }
+      _shape(canvas, size, block, ShapeMesh(triangles));
     }
-    items.sort((a, b) {
-      final depth = b.depth
-          .distanceTo(camera.position)
-          .compareTo(a.depth.distanceTo(camera.position));
-      return depth != 0 ? depth : a.order.compareTo(b.order);
-    });
-    return items;
   }
 
   void _blockShadows(Canvas canvas, Size size) {
