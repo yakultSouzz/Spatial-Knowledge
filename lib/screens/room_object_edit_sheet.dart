@@ -124,135 +124,192 @@ class _RoomObjectEditSheetState extends State<_RoomObjectEditSheet> {
           16,
           16 + MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Editar recorte',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 12),
-              _section('Identidade', [
-                TextField(
-                  key: const Key('room_object_name_field'),
-                  controller: _label,
-                  decoration: const InputDecoration(labelText: 'Nome/rótulo'),
-                ),
-              ]),
-              _section('Tamanho', [
-                TextField(
-                  key: const Key('room_object_height_field'),
-                  controller: _height,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Altura (m)',
-                  ),
-                ),
-              ]),
-              _section('Rotação', [
-                Wrap(
-                  spacing: 6,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Editar recorte',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: SingleChildScrollView(
+                key: const Key('room_object_edit_scroll'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final deg in [0, 90, 180, 270])
-                      ActionChip(
-                        key: Key('room_object_rotation_$deg'),
-                        label: Text('$deg°'),
-                        onPressed: () => setState(() {
-                          _rotation.text = '$deg';
-                        }),
+                    _section('Identidade', [
+                      TextField(
+                        key: const Key('room_object_name_field'),
+                        controller: _label,
+                        decoration: const InputDecoration(
+                          labelText: 'Nome/rótulo',
+                        ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  key: const Key('room_object_rotation_field'),
-                  controller: _rotation,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Rotação livre (°)',
-                  ),
-                ),
-              ]),
-              _section('Posição na planta', [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('room_object_x_field'),
-                        controller: _x,
+                    ]),
+                    _section('Tamanho', [
+                      TextField(
+                        key: const Key('room_object_height_field'),
+                        controller: _height,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(labelText: 'X (m)'),
+                        decoration: const InputDecoration(
+                          labelText: 'Altura (m)',
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        key: const Key('room_object_z_field'),
-                        controller: _z,
+                    ]),
+                    _section('Rotação', [
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final deg in [0, 90, 180, 270])
+                            ActionChip(
+                              key: Key('room_object_rotation_$deg'),
+                              label: Text('$deg°'),
+                              onPressed: () => setState(() {
+                                _rotation.text = '$deg';
+                              }),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const Key('room_object_rotation_field'),
+                        controller: _rotation,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(labelText: 'Z (m)'),
+                        decoration: const InputDecoration(
+                          labelText: 'Rotação livre (°)',
+                        ),
+                      ),
+                    ]),
+                    _section('Posição na planta', [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('room_object_x_field'),
+                              controller: _x,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'X (m)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('room_object_z_field'),
+                              controller: _z,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Z (m)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ]),
+                    _section('Camada', [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final entry in roomObjectLayerLabels.entries)
+                            ChoiceChip(
+                              key: Key('room_object_layer_${entry.key}'),
+                              label: Text(entry.value),
+                              selected: _layer == entry.key,
+                              onSelected: (_) =>
+                                  setState(() => _layer = entry.key),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Camada define quem aparece na frente quando recortes '
+                        'se sobrepõem.',
+                        key: Key('room_object_layer_help'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: IsekaiColors.textMuted,
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('room_object_save_button'),
+                    onPressed: () => Navigator.of(context).pop(
+                      RoomObjectEditResult(
+                        action: 'save',
+                        object: _edited(),
                       ),
                     ),
-                  ],
+                    child: const Text('Salvar'),
+                  ),
                 ),
-              ]),
-              _section('Camada', [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final entry in roomObjectLayerLabels.entries)
-                      ChoiceChip(
-                        key: Key('room_object_layer_${entry.key}'),
-                        label: Text(entry.value),
-                        selected: _layer == entry.key,
-                        onSelected: (_) => setState(() => _layer = entry.key),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('room_object_duplicate_button'),
+                    onPressed: () => Navigator.of(context).pop(
+                      RoomObjectEditResult(
+                        action: 'duplicate',
+                        object: _edited(),
                       ),
-                  ],
+                    ),
+                    icon: const Icon(Icons.copy_all_outlined),
+                    label: const Text('Duplicar'),
+                  ),
                 ),
-              ]),
-              const SizedBox(height: 4),
-              FilledButton(
-                key: const Key('room_object_save_button'),
-                onPressed: () => Navigator.of(context).pop(
-                  RoomObjectEditResult(action: 'save', object: _edited()),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const Key('room_object_delete_button'),
+                    onPressed: () => Navigator.of(context).pop(
+                      RoomObjectEditResult(
+                        action: 'delete',
+                        object: _edited(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Excluir'),
+                  ),
                 ),
-                child: const Text('Salvar'),
-              ),
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('room_object_duplicate_button'),
-                onPressed: () => Navigator.of(context).pop(
-                  RoomObjectEditResult(action: 'duplicate', object: _edited()),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextButton(
+                    key: const Key('room_object_cancel_button'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancelar'),
+                  ),
                 ),
-                icon: const Icon(Icons.copy_all_outlined),
-                label: const Text('Duplicar'),
-              ),
-              TextButton.icon(
-                key: const Key('room_object_delete_button'),
-                onPressed: () => Navigator.of(context).pop(
-                  RoomObjectEditResult(action: 'delete', object: _edited()),
-                ),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Excluir'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );

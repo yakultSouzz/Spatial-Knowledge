@@ -89,8 +89,10 @@ void main() {
     WidgetTester tester, {
     required int sceneId,
     required File image,
-    String name = 'Vaso',
+    String? name = 'Vaso',
+    void Function(String)? onSuggestedName,
   }) async {
+    await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
       MaterialApp(
         home: RoomScreen(
@@ -111,7 +113,12 @@ void main() {
     await _settleIo(tester);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cutout_import_dialog')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('cutout_name_field')), name);
+    final field = find.byKey(const Key('cutout_name_field'));
+    final controller = tester.widget<TextField>(field).controller!;
+    onSuggestedName?.call(controller.text);
+    if (name != null) {
+      await tester.enterText(field, name);
+    }
     await tester.tap(find.byKey(const Key('cutout_import_confirm')));
     await tester.pumpAndSettle();
     await _settleIo(tester);
@@ -119,7 +126,7 @@ void main() {
       tester,
       () => DatabaseHelper.instance.getAllCutouts(),
     );
-    return cutouts.single.id!;
+    return cutouts.last.id!;
   }
 
   Future<void> placeFirstCutout(
@@ -353,6 +360,15 @@ void main() {
     await tester.tap(find.byKey(const Key('room_cutout_drawer_handle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('room_cutout_tab_prop')), findsOneWidget);
+    expect(find.byKey(const Key('room_cutout_place_hint')), findsNothing);
+    expect(find.text('Superf.'), findsOneWidget);
+    for (final tab in ['surface', 'architecture', 'prop', 'import']) {
+      final rect = tester.getRect(
+        find.byKey(Key('room_cutout_tab_$tab')),
+      );
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(360));
+    }
     final importTab = find.byKey(const Key('room_cutout_tab_import'));
     await tester.ensureVisible(importTab);
     await tester.tap(importTab);
@@ -492,5 +508,142 @@ void main() {
     await tester.tap(find.byKey(const Key('room_object_sheet_close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('room_object_sheet')), findsNothing);
+  });
+
+  testWidgets('nome padrao usa o nome do arquivo sem extensao', (tester) async {
+    final image = _writePng('junho.png');
+    final sceneId = await _db(tester, () => insertEnvironment('Sala nome'));
+    String? suggested;
+    await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      name: null,
+      onSuggestedName: (value) => suggested = value,
+    );
+    expect(suggested, 'junho');
+    final cutouts = await _db(
+      tester,
+      () => DatabaseHelper.instance.getAllCutouts(),
+    );
+    expect(cutouts.single.name, 'junho');
+  });
+
+  testWidgets('nome gerado sugere Recorte 1 e Recorte 2', (tester) async {
+    final image = _writePng('scene_1797775079986.png');
+    final sceneId = await _db(tester, () => insertEnvironment('Sala gerada'));
+    String? firstSuggested;
+    await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      name: null,
+      onSuggestedName: (value) => firstSuggested = value,
+    );
+    expect(firstSuggested, 'Recorte 1');
+    String? secondSuggested;
+    await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      name: null,
+      onSuggestedName: (value) => secondSuggested = value,
+    );
+    expect(secondSuggested, 'Recorte 2');
+    final cutouts = await _db(
+      tester,
+      () => DatabaseHelper.instance.getAllCutouts(),
+    );
+    expect(cutouts.map((c) => c.name).toList(), ['Recorte 1', 'Recorte 2']);
+  });
+
+  testWidgets('dica da gaveta aparece com recorte e some ao recolher', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final sceneId = await _db(tester, () => insertEnvironment('Sala dica'));
+    await importCutout(tester, sceneId: sceneId, image: image);
+    expect(
+      find.text('Toque num recorte para colocar na sala'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('room_cutout_place_hint')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('room_cutout_drawer_handle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_cutout_place_hint')), findsNothing);
+  });
+
+  testWidgets('planta mantem dica de coluna e marcador seleciona em 44 dp', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final sceneId = await _db(tester, () => insertEnvironment('Sala marcador'));
+    final cutoutId = await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+    );
+    await placeFirstCutout(tester, cutoutId: cutoutId);
+    await tester.tap(find.text('Andar'));
+    await tester.pump();
+    await tester.tap(find.text('Planta'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Toque na grade para criar uma coluna • toque num recorte da gaveta '
+        'para colocá-lo',
+      ),
+      findsOneWidget,
+    );
+    final center = _planPoint(tester, 0, 0);
+    await tester.tapAt(center + const Offset(0, 20));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('selecionado'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('aba de edicao tem rodape fixo e formulario rolavel em 360x640', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final image = _writePng();
+    final sceneId = await _db(tester, () => insertEnvironment('Sala folha'));
+    final cutoutId = await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+    );
+    await placeFirstCutout(tester, cutoutId: cutoutId);
+    await tester.tap(find.byKey(const Key('room_edit_object_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_object_edit_sheet')), findsOneWidget);
+    expect(
+      find.text(
+        'Camada define quem aparece na frente quando recortes se sobrepõem.',
+      ),
+      findsOneWidget,
+    );
+    for (final key in [
+      'room_object_save_button',
+      'room_object_duplicate_button',
+      'room_object_delete_button',
+      'room_object_cancel_button',
+    ]) {
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
+    }
+    final scroll = find.byKey(const Key('room_object_edit_scroll'));
+    expect(scroll, findsOneWidget);
+    final scrollable = find
+        .descendant(of: scroll, matching: find.byType(Scrollable))
+        .first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    await tester.drag(scroll, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 }

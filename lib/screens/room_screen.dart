@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/room_objects.dart';
@@ -15,6 +14,7 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/room_cutout_drawer.dart';
+import 'package:ske/screens/room_cutout_name.dart';
 import 'package:ske/screens/room_object_edit_sheet.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/services/file_service.dart';
@@ -52,6 +52,8 @@ const double _colHalf = 0.2;
 const double _colGap = 0.2;
 const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
 const String _dressIdle = 'Toque em uma face para vesti-la.';
+const String _planIdle =
+    'Toque na grade para criar uma coluna • toque num recorte da gaveta para colocá-lo';
 const int _dressSubdivisions = 12;
 const Map<String, double> _dressShade = {
   'piece_wall_front': 0.08,
@@ -462,12 +464,13 @@ class _RoomScreenState extends State<RoomScreen> {
         : image.width / image.height;
     image?.dispose();
     if (!mounted) return;
-    final fallbackName = p.basenameWithoutExtension(path).trim();
+    final suggestedName = suggestCutoutName(
+      path,
+      nextNumber: _cutouts.length + 1,
+    );
     final meta = await showDialog<_CutoutMeta>(
       context: context,
-      builder: (_) => _CutoutImportDialog(
-        initialName: fallbackName.isEmpty ? 'Recorte' : fallbackName,
-      ),
+      builder: (_) => _CutoutImportDialog(initialName: suggestedName),
     );
     if (!mounted || meta == null) return;
     final cutout = Cutout(
@@ -691,7 +694,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final world = _toWorld(p, size);
     final scale = _planScale(size);
     if (scale <= 0) return null;
-    final reach = math.max(18 / scale, 0.12);
+    final reach = math.max(22 / scale, 0.12);
     RoomObject? best;
     var bestDistance = double.infinity;
     for (final object in _roomObjects) {
@@ -1025,9 +1028,7 @@ class _RoomScreenState extends State<RoomScreen> {
       _selectedObjectId = null;
       _draggingLocalId = null;
       _draggingObjectId = null;
-      _hint = _plan
-          ? 'Toque para criar uma coluna. Arraste para mover.'
-          : _idle;
+      _hint = _plan ? _planIdle : _idle;
     });
   }
 
@@ -1868,6 +1869,7 @@ class _RoomScreenState extends State<RoomScreen> {
                           _roomObjects,
                           aspects,
                           _selectedObjectId,
+                          _roomObjectImages,
                         ),
                       ),
                     );
@@ -2669,6 +2671,7 @@ class _PlanPainter extends CustomPainter {
     this.objects,
     this.aspects,
     this.selectedObject,
+    this.images,
   );
   final _Dims dims;
   final List<_Column> columns;
@@ -2677,6 +2680,10 @@ class _PlanPainter extends CustomPainter {
   final List<RoomObject> objects;
   final Map<int, double> aspects;
   final int? selectedObject;
+  final Map<int, ui.Image> images;
+
+  String _shortName(String name) =>
+      name.length <= 10 ? name : '${name.substring(0, 9)}…';
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2727,32 +2734,66 @@ class _PlanPainter extends CustomPainter {
       final quad = roomObjectQuad(object, aspect: aspect);
       final a = at(quad[0].x, quad[0].z);
       final b = at(quad[1].x, quad[1].z);
+      final center = at(object.x, object.z);
       final isSelected = object.id == selectedObject;
-      final color = isSelected
-          ? IsekaiColors.cyan
-          : IsekaiMoldColors.planColumn;
-      canvas.drawLine(
-        a,
-        b,
-        Paint()
-          ..color = color
-          ..strokeWidth = isSelected ? 5 : 3
-          ..strokeCap = StrokeCap.round,
+      final widthPx = (a - b).distance;
+      final length = math.max(26.0, widthPx);
+      final thickness = math.max(22.0, math.min(40.0, widthPx * 0.55));
+      final rect = Rect.fromCenter(
+        center: Offset.zero,
+        width: length,
+        height: thickness,
       );
-      canvas.drawCircle(
-        at(object.x, object.z),
-        isSelected ? 5 : 3,
-        Paint()..color = color,
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(4));
+      final image = images[object.id];
+      final rad = object.rotationYDeg * math.pi / 180;
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(-rad);
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = image == null
+              ? IsekaiColors.cyanDim
+              : IsekaiMoldColors.planBackground,
+      );
+      if (image != null && image.width > 0 && image.height > 0) {
+        canvas.save();
+        canvas.clipRRect(rrect);
+        final imageAspect = image.width / image.height;
+        var drawWidth = length;
+        var drawHeight = length / imageAspect;
+        if (drawHeight < thickness) {
+          drawHeight = thickness;
+          drawWidth = thickness * imageAspect;
+        }
+        canvas.drawImageRect(
+          image,
+          Rect.fromLTWH(
+            0,
+            0,
+            image.width.toDouble(),
+            image.height.toDouble(),
+          ),
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: drawWidth,
+            height: drawHeight,
+          ),
+          Paint()..filterQuality = ui.FilterQuality.medium,
+        );
+        canvas.restore();
+      }
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = isSelected
+              ? IsekaiColors.cyan
+              : IsekaiColors.cyan.withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 2 : 1,
       );
       if (isSelected) {
-        final rect = Rect.fromPoints(a, b).inflate(8);
-        canvas.drawRect(
-          rect,
-          Paint()
-            ..color = IsekaiColors.cyan
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
-        );
         final tick = Paint()
           ..color = IsekaiColors.cyan
           ..strokeWidth = 2;
@@ -2773,6 +2814,32 @@ class _PlanPainter extends CustomPainter {
           canvas.drawLine(corner, corner + Offset(0, dy), tick);
         }
       }
+      canvas.restore();
+      final label = object.label?.trim();
+      final name = _shortName(
+        label == null || label.isEmpty ? 'Recorte' : label,
+      );
+      final text = TextPainter(
+        text: TextSpan(
+          text: name,
+          style: TextStyle(
+            fontSize: 10,
+            color: isSelected ? IsekaiColors.cyan : IsekaiColors.textMuted,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 110);
+      final halfDiagonal =
+          math.sqrt(length * length + thickness * thickness) / 2;
+      text.paint(
+        canvas,
+        Offset(
+          center.dx - text.width / 2,
+          center.dy + halfDiagonal + 3,
+        ),
+      );
     }
 
     final me = at(cam.x, cam.z);
@@ -2792,5 +2859,6 @@ class _PlanPainter extends CustomPainter {
       oldDelegate.selected != selected ||
       oldDelegate.objects != objects ||
       oldDelegate.aspects != aspects ||
-      oldDelegate.selectedObject != selectedObject;
+      oldDelegate.selectedObject != selectedObject ||
+      oldDelegate.images != images;
 }

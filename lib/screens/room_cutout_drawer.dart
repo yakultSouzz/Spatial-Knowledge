@@ -18,9 +18,9 @@ class RoomCutoutDrawer extends StatelessWidget {
   });
 
   static const Map<String, String> tabs = {
-    'surface': 'Superfícies',
-    'architecture': 'Arquitetura',
-    'prop': 'Objetos',
+    'surface': 'Superf.',
+    'architecture': 'Arquit.',
+    'prop': 'Obj.',
     'import': 'Importar',
   };
 
@@ -72,21 +72,69 @@ class RoomCutoutDrawer extends StatelessWidget {
             ),
           ),
           if (!collapsed) ...[
+            if (cutouts.isNotEmpty)
+              SizedBox(
+                height: 18,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    'Toque num recorte para colocar na sala',
+                    key: const Key('room_cutout_place_hint'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: IsekaiColors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
             SizedBox(
               height: 40,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Row(
                   children: [
                     for (final entry in tabs.entries)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: ChoiceChip(
-                          key: Key('room_cutout_tab_${entry.key}'),
-                          label: Text(entry.value),
-                          selected: activeTab == entry.key,
-                          onSelected: (_) => onTabChanged(entry.key),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: InkWell(
+                            key: Key('room_cutout_tab_${entry.key}'),
+                            onTap: () => onTabChanged(entry.key),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              height: 32,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: activeTab == entry.key
+                                    ? IsekaiColors.cyan.withValues(alpha: 0.22)
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: activeTab == entry.key
+                                      ? IsekaiColors.cyan
+                                      : IsekaiColors.textMuted.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                entry.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: activeTab == entry.key
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: activeTab == entry.key
+                                      ? IsekaiColors.cyan
+                                      : IsekaiColors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                   ],
