@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 12 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 13 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -71,7 +71,7 @@ Schema atual: versão 12 (`database_helper.dart`, migrações em `onUpgrade`).
 - `color` INTEGER nulo (ARGB da forma; ausente usa a cor do molde)
 - `sort_order` INTEGER (ordem de baixo para cima)
 
-Backup: versão 8. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path` e `room_objects.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`), `cutouts` e `roomObjects`, e demais tabelas. A importação aceita v1–v8; v9+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 9. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path`, `room_objects.image_path` e `object_memories.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path` e `color`), `cutouts`, `roomObjects` (com `billboard`) e `objectMemories`, além das demais tabelas. A importação aceita v1–v9; v10+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios; em v1–v8, `roomObjects.billboard` ausente vira `false` e `objectMemories` ausente importa vazio. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 8. `cutouts` (S9.1)
 - `id` INTEGER PK AUTOINCREMENT
@@ -92,7 +92,20 @@ Backup: versão 8. `scene_parts.image_path`, `structure_blocks.image_path`, `cut
 - `rotation_y_deg` REAL DEFAULT 0
 - `layer` INTEGER DEFAULT 0 (desempate de ordem de desenho)
 - `label` TEXT nulo
+- `billboard` INTEGER NOT NULL DEFAULT 0 (`1` = encara a câmera no eixo vertical ao andar)
 - `created_at` TEXT NOT NULL
+
+10. `object_memories` (S9.2)
+- `id` INTEGER PK AUTOINCREMENT
+- `room_object_id` INTEGER NOT NULL UNIQUE (**sem FK**; apagado em transação com o recorte)
+- `title` TEXT NOT NULL
+- `body` TEXT DEFAULT ''
+- `tags` TEXT DEFAULT '' (vírgulas; `tagList` limpa e ignora vazios)
+- `image_path` TEXT nulo (imagem própria da memória em documentos do app)
+- `locus_number` INTEGER NOT NULL (1..N por ambiente; máximo+1, nunca reaproveitado ou renumerado)
+- `recall_ok` INTEGER DEFAULT 0; `recall_miss` INTEGER DEFAULT 0
+- `last_reviewed_at` TEXT nulo
+- `created_at`, `updated_at` TEXT NOT NULL
 
 ## S8.4 — Modo Construir (encaixe)
 
@@ -129,9 +142,19 @@ Backup: versão 8. `scene_parts.image_path`, `structure_blocks.image_path`, `cut
 - `lib/geometry/room_objects.dart` (puro): `roomSnapStep = 0,25 m`, `snapToGrid`, `clampRoomPosition`, `snapRoomPosition` (limites considerando largura girada), `roomObjectQuad`/`roomObjectQuadFrom`, `orderRoomObjects` (profundidade média + `layer` + id), `hitTestRoomObjects` (polígono projetado com recorte no plano próximo) e `RoomViewCamera` (mesma view/projeção do `RoomScreen`).
 - `lib/screens/room_cutout_drawer.dart`: gaveta inferior `room_cutout_drawer` com alça `room_cutout_drawer_handle`, abas `room_cutout_tab_surface|architecture|prop|import`, importação `cutout_import_button`, itens `cutout_item_<id>` e estado vazio `[Importe um recorte para começar]`. A importação abre `cutout_import_dialog` com nome e categoria, copia a imagem com `FileService.saveImagePermanently` e não remove fundo automaticamente.
 - `lib/screens/room_object_edit_sheet.dart`: folha `room_object_edit_sheet` com nome, altura, rotação, X/Z, camada, salvar, duplicar e excluir.
-- `lib/screens/room_screen.dart`: carrega recortes/objetos e imagens, desenha os objetos na Planta (linha do quad, círculo e seleção ciano), arrasta com snap opcional (`room_snap_toggle`, ligado por padrão), edita/duplica/remove com desfazer (`room_undo_object_button`) e mantém as chaves antigas. No modo Andar desenha cada objeto com textura PNG (`drawVertices`/`ImageShader`, subdivisão 2×2, recorte no plano próximo), sombra elíptica no chão e ordem de `orderRoomObjects`; tocar num objeto abre `room_object_sheet` (nome, altura, camada e aviso de que memória/âncoras chegam no S9.2). Recortes ficam só no interior; `structure_3d_view.dart`/`StructureScreen` não mudaram.
+- `lib/screens/room_screen.dart`: carrega recortes/objetos e imagens, desenha os objetos na Planta (linha do quad, círculo e seleção ciano), arrasta com snap opcional (`room_snap_toggle`, ligado por padrão), edita/duplica/remove com desfazer (`room_undo_object_button`) e mantém as chaves antigas. No modo Andar desenha cada objeto com textura PNG (`drawVertices`/`ImageShader`, subdivisão 2×2, recorte no plano próximo), sombra elíptica no chão e ordem de `orderRoomObjects`; tocar num objeto abre `room_object_sheet` (nome, altura, camada e botão de memória do S9.2). Recortes ficam só no interior; `structure_3d_view.dart`/`StructureScreen` não mudaram.
 - S9.1.1 (só interface): nome padrão vem do arquivo sem extensão (`suggestCutoutName`) ou `Recorte N`; gaveta mostra dica de colocação e abas compactas em 360 dp; Planta desenha pegada com miniatura, nome abreviado e área de toque mínima de 44 dp; folha de edição fixa as quatro ações no rodapé com formulário rolável e legenda da camada. Sem schema/backup/geometria novos.
-- Limites: sem memória/âncoras de recorte (S9.2), sem remoção automática de fundo, sem warping; imagens e desempenho em aparelho físico não verificados; a câmera em primeira pessoa não tem pitch, então objetos muito próximos e baixos podem ficar fora do enquadramento vertical.
+- Limites: memória/âncoras de recorte chegaram no S9.2; sem remoção automática de fundo, sem warping; imagens e desempenho em aparelho físico não verificados; a câmera em primeira pessoa não tem pitch, então objetos muito próximos e baixos podem ficar fora do enquadramento vertical.
+
+## S9.2 — Memória do recorte e modo Explorar
+
+- Schema **v13** acrescenta `object_memories` (tabela separada de `memories`) e `room_objects.billboard`; backup sobe para **v9**. Excluir objeto, ambiente ou recorte remove/limpa a memória associada por transação/lógica própria; desfazer exclusão do objeto restaura objeto e memória; duplicar não copia memória.
+- `lib/models/object_memory.dart` + CRUD em `database_helper.dart`: `nextLocusNumber` = máximo+1 no ambiente, sem reaproveitar/renumerar; `getRoomObjectsWithMemoriesForEnvironment` retorna objetos e memórias em uma única consulta SQL (`LEFT JOIN`) para manter o carregamento da sala no mesmo custo de rodadas dos testes.
+- Geometria: `roomObjectQuadBillboard` em `lib/geometry/room_objects.dart` (quad horizontal em torno de X voltado à câmera no modelo, só no eixo vertical); `_objectQuadFor` usa billboard na ordem, desenho e hit-test. `lib/geometry/locus_pins.dart` projeta `LocusPin` acima do topo do quad (folga 0,08 m), retorna nulo atrás do plano próximo e acompanha billboard.
+- `RoomScreen`: pílula `room_mode_switch` (`room_build_toggle`/`room_explore_toggle`) sobreposta no topo do `Expanded` (não consome altura nem quebra o touch slop dos testes de arraste). Em Explorar esconde ações da AppBar (`dress_mode_button`, Planta/Andar), controles inferiores e a gaveta; pan continua movendo a câmera; toque em pino `locus_pin_<id>` (alvo 44×48) abre `ObjectMemoryCard`; a Planta mostra marcador `room_object_locus_marker_<id>`.
+- `lib/screens/object_memory_card.dart` + `lib/screens/object_memory_edit_sheet.dart`: cartão (título, corpo, tags, imagem, Loci, contadores, última revisão) com editar/revisar (`Lembrei`/`Esqueci` atualizam `recall_ok`/`recall_miss`/`last_reviewed_at`/`updated_at`) e editor com imagem própria, tags e exclusão. Controles de edição do objeto continuam só em Construir.
+- `RoomScreen` ganhou `pickMemoryImage` para testes; `test/locus_pins_test.dart` e testes de banco/migração/importação/backup/cartão cobrem projeção, numeração, cascata, billboard, v13/v9, importação v8 sem memórias e revisão.
+- Limites: posição dos pinos depende da câmera sem pitch (topo pode sair da tela em recortes muito altos próximos); `object_memories` não é `memories` de cena; sem S9.3; validação visual em aparelho real permanece pendente.
 
 ## Stack
 
@@ -153,14 +176,15 @@ Backup: versão 8. `scene_parts.image_path`, `structure_blocks.image_path`, `cut
 - `lib/geometry/outer_faces.dart`: faces externas das caixas, rotação Y, UV, ordenação por profundidade e hit-test.
 - `lib/geometry/draw_order.dart`: ordem de desenho combinada de faces de caixas e triângulos de formas (profundidade média no espaço da câmera + desempate estável para blocos apoiados).
 - `lib/geometry/room_objects.dart`: snap/limites/quad/ordem/hit-test dos recortes soltos na sala (S9.1).
-- `lib/models/cutout.dart` e `lib/models/room_object.dart`: modelos da biblioteca e das instâncias (S9.1).
+- `lib/models/cutout.dart`, `lib/models/room_object.dart` e `lib/models/object_memory.dart`: biblioteca, instâncias e memória do recorte (S9.1/S9.2).
+- `lib/geometry/locus_pins.dart`, `lib/screens/object_memory_card.dart` e `lib/screens/object_memory_edit_sheet.dart`: projeção do pino Loci, cartão de memória e editor (S9.2).
 - `lib/screens/room_cutout_drawer.dart` e `lib/screens/room_object_edit_sheet.dart`: gaveta de recortes e folha de edição do objeto (S9.1).
 - `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e estruturas e tem o botão **Enquadrar lugares** (`map_fit_button`); estruturas aparecem como nós somente leitura.
-- `lib/screens/room_screen.dart`: sala em primeira pessoa, planta e biblioteca de recortes/objetos soltos (S9.1).
+- `lib/screens/room_screen.dart`: sala em primeira pessoa, planta, biblioteca de recortes/objetos soltos (S9.1) e modo Explorar com pinos/cartão/edição de memória por recorte (S9.2).
 - `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções.
-- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos, seed, exportação JSON v8, `replaceAllData` e `getAllSceneParts()` para carregar texturas da vista externa em uma consulta.
+- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos/memórias de objeto, seed, exportação JSON v9, `replaceAllData`, `getAllSceneParts()` para texturas da vista externa e `getRoomObjectsWithMemoriesForEnvironment` em consulta única.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.

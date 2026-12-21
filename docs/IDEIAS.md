@@ -206,3 +206,14 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **Dica única:** um chip no topo da cena (`build_mode_hint`) substitui as duas linhas da gaveta; muda entre "Toque numa face para construir" e "Bloco selecionado • use o cruzeiro para mover".
 - **Campo de tamanho:** `Profundidade` vira `Prof.` para caber sem truncar ao lado de Largura e Altura.
 - **Ordem combinada do S9:** S9.1 biblioteca de recortes e objetos soltos na sala (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8); S9.2 modo Explorar com cartão de memória e âncoras Loci; S9.3 mundo contínuo interior/exterior; S9.4 gavetas inferiores e carrossel de salas; depois prefabs, estrutura dentro de estrutura/planeta/portal, Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada).
+
+## DECISÕES — S9.2: memória do recorte e modo Explorar (21/12/2026)
+
+- **Tabela própria `object_memories`** (1:1 com `room_objects`, sem FK, apagada em transação), em vez de estender `memories`: evita misturar memórias de cena/hotspot, não altera exportação existente e permite backup/imagem própria por memória. Schema **v13**, backup **v9**; importação v1–v8 continua aceita (v10+ rejeitada).
+- **Número Loci:** `MAX(locus_number)+1` por ambiente; nunca reaproveita nem renumera ao excluir. Excluir objeto/ambiente apaga a memória vinculada; desfazer exclusão do objeto restaura a memória; duplicar objeto **não** copia memória.
+- **Billboard:** `room_objects.billboard` (0/1) faz o recorte encarar a câmera só no eixo vertical ao andar, preservando rotação Y na Planta. Ordem de desenho, hit-test e `projectLocusPin` usam a mesma geometria escolhida por `_objectQuadFor`.
+- **Modo Explorar:** a pílula fica sobreposta no topo do `Expanded` (não consome 52 px) para não alterar a área de toque/arraste dos testes existentes. Em Explorar ficam visíveis pinos Loci (alvo 44 dp), cartão e revisão; ações de construção/edição do objeto somem. Pan continua movendo a câmera.
+- **Carregamento:** `object_memories` entra na mesma consulta SQL dos `room_objects` (`LEFT JOIN`) via `getRoomObjectsWithMemoriesForEnvironment`; consultas extras em sequência/concorrência estouravam o settle dos testes de widget e criavam timers pendentes do sqflite.
+- **Revisão:** `Lembrei` incrementa `recall_ok`, `Esqueci` incrementa `recall_miss`; ambos atualizam `last_reviewed_at` e `updated_at`. A memória é editável (título, corpo, tags, imagem própria, excluir).
+- **Aviso de aba vazia:** a gaveta distingue biblioteca inteira vazia (`[Importe um recorte para começar]`) de aba sem itens (`Nenhum recorte nesta aba`, `room_cutout_empty_tab`).
+- **Fora do escopo:** S9.3 (mundo contínuo), S9.4 (gavetas inferiores/carrossel), revisão espaçada automática e remoção de fundo.

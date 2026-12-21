@@ -1,7 +1,7 @@
 # HANDOFF - Spatial Knowledge
 
-**Data:** 2026-12-19
-**Ciclo:** 02 (em andamento — S8.1 a S8.5.1 entregues; CI verde)
+**Data:** 2026-12-21
+**Ciclo:** 02 (em andamento — S8.1 a S9.2 entregues; CI do S9.2 a confirmar)
 
 ## Visão Geral do Projeto
 
@@ -10,12 +10,12 @@
 
 ## Status Atual
 
-- **Fase:** 8 concluída (Ciclo 02); S9.1 é o próximo marco na ordem combinada abaixo.
-- **Schema:** SQLite v11.
-- **Backup:** `.zip` v7 com imagens; importação compatível com v1–v7.
-- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1; commit `7cb2fcb`; run GitHub Actions `#88` `completed successfully` em 8m21s.
+- **Fase:** 9 em andamento (Ciclo 02); S9.2 concluído; próximo marco é S9.3 (mundo contínuo interior/exterior).
+- **Schema:** SQLite v13 (`object_memories` + `room_objects.billboard`).
+- **Backup:** `.zip` v9 com imagens de objetos e memórias; importação compatível com v1–v9 (v10+ rejeitada).
+- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1 (run `#88` verde em `7cb2fcb`); run do push do S9.2 ainda a confirmar.
 - **Análise:** `flutter analyze --no-pub` limpo; `git diff --check` limpo.
-- **Pendência crítica:** validação visual real da S8.5/S8.5.1 no aparelho (cores, gaveta recolhível, chip de dica, campo "Prof.", ordem de desenho, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida).
+- **Pendência crítica:** validação visual real no aparelho da S8.5/S8.5.1/S9.1/S9.1.1/S9.2 (cores, gaveta recolhível, chip, campo "Prof.", ordem de desenho, pad, mapa, hit-test de face, marcador Loci na Planta, pinos 44×48, cartão/revisão e billboard ao andar).
 - **Aviso não-bloqueante:** KGP/`share_plus` (`WARNING`); não impede build nem testes.
 
 ## Mudança de Direção (histórico)
@@ -27,10 +27,10 @@
 
 - **Gerenciamento de estado:** Riverpod.
 - **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste, rotação e ordem de desenho por face/triângulo (`draw_order.dart`).
-- **Persistência:** SQLite (`sqflite`) com migrações — schema v12.
-- **Backup:** `.zip` v8 com imagens, importação v1–v8.
+- **Persistência:** SQLite (`sqflite`) com migrações — schema v13.
+- **Backup:** `.zip` v9 com imagens, importação v1–v9.
 - **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only.
-- **Sala:** recortes PNG da galeria e objetos soltos (schema v12/backup v8); S9.1.1 refina nome padrão, dicas, marcador com miniatura e toque de 44 dp, abas compactas e folha de edição com rodapé fixo.
+- **Sala:** recortes PNG da galeria e objetos soltos (S9.1/S9.1.1, schema v12/backup v8); **S9.2** acrescenta memória por recorte (`object_memories`, `image_path` própria, tags, revisão), número Loci estável por ambiente, billboard e modo Explorar com pinos/cartão/editor (schema v13/backup v9).
 - **Interface:** Modo Construir/Gaveta recolhível por arrasto, chip de dica único, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer. A câmera reenquadra sozinha ao mudar a área visível só enquanto o usuário não a moveu manualmente.
 - **Portais:** `targetSceneId` em portais e peças de cena.
 
@@ -82,22 +82,21 @@
 
 ## Próximos Passos
 
-1. Validar a S8.5/S8.5.1, a S9.1 e a S9.1.1 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível por arrasto, chip de dica, campo "Prof.", ordem de desenho por face, cards de formas, pad de movimento, mapa de estruturas e hit-test de face com a gaveta aberta e recolhida.
-2. S9.2: modo Explorar com cartão de memória e âncoras Loci.
-3. S9.3: mundo contínuo interior/exterior.
-4. S9.4: gavetas inferiores e carrossel de salas.
-6. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
-7. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md` e relatórios após cada marco.
+1. Validar a S8.5/S8.5.1, a S9.1, a S9.1.1 e a S9.2 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho, cards de formas, pad, mapa, hit-test de face, marcador Loci, pinos/cartão/revisão e billboard.
+2. S9.3: mundo contínuo interior/exterior.
+3. S9.4: gavetas inferiores e carrossel de salas.
+4. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
+5. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md` e relatórios após cada marco.
 
 ## Instruções para Próximo CTO/PM
 
-- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–38.
-- Confirmar que o repositório está em `7cb2fcb` ou posterior e que `git status -sb` está limpo/sem alterações não revisadas.
-- Validar a S8.5/S8.5.1 no aparelho antes de declarar a Fase 8 totalmente fechada; CIs e testes widget não substituem essa verificação.
+- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–41.
+- Confirmar que o repositório está em `d309ae8` (ou commit de docs posterior) e que `git status -sb` está limpo/sem alterações não revisadas.
+- Validar S8.5/S8.5.1/S9.1/S9.1.1/S9.2 no aparelho antes de declarar a Fase 9 totalmente fechada; CIs e testes widget não substituem essa verificação.
 - Não reverter as correções de S8.5/CI; usar `git revert` se alguma mudança precisar ser desfeita.
 - Não expor segredos/keystore e não executar `pkill` ou mover o projeto para dentro do proot-distro.
 
 ## Histórico Detalhado do Ciclo 01/02
 
 - Consulte `docs/reports/ciclo-01/` e `docs/reports/ciclo-02/` para decisões e evidências anteriores.
-- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`, `39-s9-1-recortes-na-sala.md`, `40-s9-1-1-refinos-recortes.md`.
+- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`, `39-s9-1-recortes-na-sala.md`, `40-s9-1-1-refinos-recortes.md`, `41-s9-2-explorar-memoria.md`.

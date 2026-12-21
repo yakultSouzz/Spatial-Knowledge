@@ -24,7 +24,7 @@ Ordem por dependência técnica:
 - [x] Vestir molde com recorte retangular (sem warp — Fase 3) — S7.1
 - [ ] Empilhar recortes
 - [x] **Empilhar ambientes em estruturas (S8.1)**
-- [ ] Memórias ligadas a peças e recortes
+- [x] Memórias ligadas a peças e recortes
 - [x] Remover o parallax por giroscópio
 
 ## Fase 3: Expansão Cognitiva (Futuro)
@@ -59,7 +59,7 @@ Ordem por dependência técnica:
 - [x] **S8.5.1 — Ordem de desenho por face e refinos da gaveta** (figura sobre bloco não some; gaveta recolhível; câmera reenquadra; dica única; campo "Prof.")
 - [x] **S9.1 — Biblioteca de recortes e objetos soltos na sala** (grade 2.5D aditiva, aba "Objetos", schema v12/backup v8)
 - [x] **S9.1.1 — Refinos dos recortes na sala** (só interface: nome padrão, dicas, marcador com miniatura, abas em 360 dp, rodapé fixo da folha e ajuda de camada)
-- [ ] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci**
+- [x] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci** (memória por recorte em `object_memories`, billboard, numeração Loci estável, revisão e schema v13/backup v9)
 - [ ] **S9.3 — Mundo contínuo interior/exterior**
 - [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
 - [ ] **Prefabs e estrutura dentro de estrutura/planeta/portal**
