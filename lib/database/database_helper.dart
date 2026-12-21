@@ -794,6 +794,47 @@ class DatabaseHelper {
     return rows.map((row) => RoomObject.fromMap(row)).toList();
   }
 
+  Future<({List<RoomObject> objects, List<ObjectMemory> memories})>
+  getRoomObjectsWithMemoriesForEnvironment(int environmentId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT o.*, '
+      'm.id AS m_id, m.room_object_id AS m_room_object_id, '
+      'm.title AS m_title, m.body AS m_body, m.tags AS m_tags, '
+      'm.image_path AS m_image_path, m.locus_number AS m_locus_number, '
+      'm.recall_ok AS m_recall_ok, m.recall_miss AS m_recall_miss, '
+      'm.last_reviewed_at AS m_last_reviewed_at, '
+      'm.created_at AS m_created_at, m.updated_at AS m_updated_at '
+      'FROM room_objects AS o '
+      'LEFT JOIN object_memories AS m ON m.room_object_id = o.id '
+      'WHERE o.environment_id = ? ORDER BY o.id ASC',
+      [environmentId],
+    );
+    final objects = <RoomObject>[];
+    final memories = <ObjectMemory>[];
+    for (final row in rows) {
+      objects.add(RoomObject.fromMap(row));
+      if (row['m_id'] == null) continue;
+      memories.add(
+        ObjectMemory.fromMap({
+          'id': row['m_id'],
+          'room_object_id': row['m_room_object_id'],
+          'title': row['m_title'],
+          'body': row['m_body'],
+          'tags': row['m_tags'],
+          'image_path': row['m_image_path'],
+          'locus_number': row['m_locus_number'],
+          'recall_ok': row['m_recall_ok'],
+          'recall_miss': row['m_recall_miss'],
+          'last_reviewed_at': row['m_last_reviewed_at'],
+          'created_at': row['m_created_at'],
+          'updated_at': row['m_updated_at'],
+        }),
+      );
+    }
+    return (objects: objects, memories: memories);
+  }
+
   Future<List<RoomObject>> getAllRoomObjects() async {
     final db = await database;
     final rows = await db.query('room_objects', orderBy: 'id ASC');

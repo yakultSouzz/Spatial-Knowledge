@@ -338,17 +338,12 @@ class _RoomScreenState extends State<RoomScreen> {
       setState(() => _loading = false);
       return;
     }
-    final loaded = await Future.wait<List<Object>>([
-      helper.getScenePartsForScene(sid),
-      helper.getAllCutouts(),
-      helper.getRoomObjectsForEnvironment(sid),
-      helper.getObjectMemoriesForEnvironment(sid),
-    ]);
+    final parts = await helper.getScenePartsForScene(sid);
+    final cutouts = await helper.getAllCutouts();
+    final roomData = await helper.getRoomObjectsWithMemoriesForEnvironment(sid);
+    final roomObjects = roomData.objects;
+    final objectMemories = roomData.memories;
     if (!mounted) return;
-    final parts = loaded[0].cast<ScenePart>();
-    final cutouts = loaded[1].cast<Cutout>();
-    final roomObjects = loaded[2].cast<RoomObject>();
-    final objectMemories = loaded[3].cast<ObjectMemory>();
 
     final columns = <_Column>[];
     final pieceMemories = <String, int>{};

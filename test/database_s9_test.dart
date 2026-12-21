@@ -313,6 +313,9 @@ void main() {
     final firstMemory = ObjectMemory(
       roomObjectId: firstId,
       title: 'Primeiro',
+      body: 'Perto da janela',
+      tags: 'sala, vaso',
+      imagePath: '/tmp/memoria_vaso.png',
       locusNumber: 1,
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
@@ -335,6 +338,13 @@ void main() {
           .map((m) => m.locusNumber),
       [1, 2],
     );
+    final bundled = await DatabaseHelper.instance
+        .getRoomObjectsWithMemoriesForEnvironment(envId);
+    expect(bundled.objects.map((o) => o.id), [firstId, secondId]);
+    expect(bundled.memories.map((m) => m.locusNumber), [1, 2]);
+    expect(bundled.memories.first.body, 'Perto da janela');
+    expect(bundled.memories.first.tags, 'sala, vaso');
+    expect(bundled.memories.first.imagePath, '/tmp/memoria_vaso.png');
     final saved = (await DatabaseHelper.instance
         .getRoomObjectsForEnvironment(envId))
         .firstWhere((o) => o.id == firstId);
