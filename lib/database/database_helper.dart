@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/cutout.dart';
+import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
@@ -35,7 +36,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 12,
+        version: 13,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -46,7 +47,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 12,
+        version: 13,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -57,7 +58,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 12,
+      version: 13,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -164,6 +165,16 @@ class DatabaseHelper {
     if (oldVersion < 12) {
       await _createCutoutTables(db);
     }
+    if (oldVersion < 13) {
+      final columns = await db.rawQuery('PRAGMA table_info(room_objects)');
+      final names = columns.map((row) => row['name']).toSet();
+      if (!names.contains('billboard')) {
+        await db.execute(
+          'ALTER TABLE room_objects ADD COLUMN billboard INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      await _createObjectMemoryTable(db);
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -221,7 +232,27 @@ class DatabaseHelper {
         rotation_y_deg REAL NOT NULL DEFAULT 0,
         layer INTEGER NOT NULL DEFAULT 2,
         label TEXT,
+        billboard INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createObjectMemoryTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE object_memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        room_object_id INTEGER NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '',
+        image_path TEXT,
+        locus_number INTEGER NOT NULL,
+        recall_ok INTEGER NOT NULL DEFAULT 0,
+        recall_miss INTEGER NOT NULL DEFAULT 0,
+        last_reviewed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       )
     ''');
   }
@@ -308,6 +339,7 @@ class DatabaseHelper {
     ''');
     await _createStructureTables(db);
     await _createCutoutTables(db);
+    await _createObjectMemoryTable(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -558,6 +590,13 @@ class DatabaseHelper {
         whereArgs: [sceneId],
       );
       await txn.delete(
+        'object_memories',
+        where:
+            'room_object_id IN (SELECT id FROM room_objects '
+            'WHERE environment_id = ?)',
+        whereArgs: [sceneId],
+      );
+      await txn.delete(
         'room_objects',
         where: 'environment_id = ?',
         whereArgs: [sceneId],
@@ -732,7 +771,14 @@ class DatabaseHelper {
 
   Future<int> deleteRoomObject(int objectId) async {
     final db = await database;
-    return db.delete('room_objects', where: 'id = ?', whereArgs: [objectId]);
+    return db.transaction((txn) async {
+      await txn.delete(
+        'object_memories',
+        where: 'room_object_id = ?',
+        whereArgs: [objectId],
+      );
+      return txn.delete('room_objects', where: 'id = ?', whereArgs: [objectId]);
+    });
   }
 
   Future<List<RoomObject>> getRoomObjectsForEnvironment(
@@ -752,6 +798,74 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query('room_objects', orderBy: 'id ASC');
     return rows.map((row) => RoomObject.fromMap(row)).toList();
+  }
+
+  Future<int> insertObjectMemory(ObjectMemory memory) async {
+    final db = await database;
+    return db.insert('object_memories', memory.toMap());
+  }
+
+  Future<int> updateObjectMemory(ObjectMemory memory) async {
+    final id = memory.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'object_memories',
+      memory.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteObjectMemory(int memoryId) async {
+    final db = await database;
+    return db.delete(
+      'object_memories',
+      where: 'id = ?',
+      whereArgs: [memoryId],
+    );
+  }
+
+  Future<ObjectMemory?> getObjectMemoryForRoomObject(int objectId) async {
+    final db = await database;
+    final rows = await db.query(
+      'object_memories',
+      where: 'room_object_id = ?',
+      whereArgs: [objectId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : ObjectMemory.fromMap(rows.first);
+  }
+
+  Future<List<ObjectMemory>> getObjectMemoriesForEnvironment(
+    int environmentId,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT m.* FROM object_memories AS m '
+      'INNER JOIN room_objects AS o ON o.id = m.room_object_id '
+      'WHERE o.environment_id = ? ORDER BY m.locus_number ASC, m.id ASC',
+      [environmentId],
+    );
+    return rows.map((row) => ObjectMemory.fromMap(row)).toList();
+  }
+
+  Future<List<ObjectMemory>> getAllObjectMemories() async {
+    final db = await database;
+    final rows = await db.query('object_memories', orderBy: 'id ASC');
+    return rows.map((row) => ObjectMemory.fromMap(row)).toList();
+  }
+
+  Future<int> nextLocusNumber(int environmentId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT MAX(m.locus_number) AS max_locus FROM object_memories AS m '
+      'INNER JOIN room_objects AS o ON o.id = m.room_object_id '
+      'WHERE o.environment_id = ?',
+      [environmentId],
+    );
+    final value = rows.first['max_locus'] as int?;
+    return (value ?? 0) + 1;
   }
 
   Future<List<Structure>> getAllStructures() async {
@@ -1095,6 +1209,7 @@ class DatabaseHelper {
     List<Map<String, dynamic>> structureBlocks = const [],
     List<Map<String, dynamic>> cutouts = const [],
     List<Map<String, dynamic>> roomObjects = const [],
+    List<Map<String, dynamic>> objectMemories = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -1102,6 +1217,7 @@ class DatabaseHelper {
       await txn.delete('scene_parts');
       await txn.delete('hotspots');
       await txn.delete('memories');
+      await txn.delete('object_memories');
       await txn.delete('room_objects');
       await txn.delete('scenes');
       await txn.delete('cutouts');
@@ -1133,6 +1249,9 @@ class DatabaseHelper {
       }
       for (final row in roomObjects) {
         await txn.insert('room_objects', row);
+      }
+      for (final row in objectMemories) {
+        await txn.insert('object_memories', row);
       }
     });
   }
@@ -1209,9 +1328,10 @@ class DatabaseHelper {
     );
     final cutouts = await db.query('cutouts', orderBy: 'id ASC');
     final roomObjects = await db.query('room_objects', orderBy: 'id ASC');
+    final objectMemories = await db.query('object_memories', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 8,
+      'version': 9,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,
@@ -1222,6 +1342,7 @@ class DatabaseHelper {
       'structureBlocks': structureBlocks,
       'cutouts': cutouts,
       'roomObjects': roomObjects,
+      'objectMemories': objectMemories,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

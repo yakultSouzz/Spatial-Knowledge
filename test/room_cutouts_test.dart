@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/room_objects.dart';
+import 'package:ske/models/cutout.dart';
 import 'package:ske/models/scene.dart';
+import 'package:ske/screens/room_cutout_drawer.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -645,5 +647,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('aba sem recortes avisa sem parecer biblioteca vazia', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final cutout = Cutout(
+      id: 1,
+      name: 'Vaso',
+      imagePath: image.path,
+      category: 'prop',
+      aspect: 1,
+      createdAt: DateTime.utc(2026),
+    );
+    Widget drawer(List<Cutout> cutouts) => MaterialApp(
+      home: Scaffold(
+        body: RoomCutoutDrawer(
+          collapsed: false,
+          activeTab: 'surface',
+          cutouts: cutouts,
+          onToggle: () {},
+          onTabChanged: (_) {},
+          onImport: () async {},
+          onPlace: (_) {},
+          onDeleteCutout: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(drawer([cutout]));
+    await tester.pump();
+    expect(
+      find.byKey(const Key('room_cutout_empty_tab')),
+      findsOneWidget,
+    );
+    expect(find.text('Nenhum recorte nesta aba'), findsOneWidget);
+    expect(find.text('[Importe um recorte para começar]'), findsNothing);
+
+    await tester.pumpWidget(drawer(const []));
+    await tester.pump();
+    expect(find.byKey(const Key('room_cutout_empty_tab')), findsNothing);
+    expect(find.text('[Importe um recorte para começar]'), findsOneWidget);
   });
 }

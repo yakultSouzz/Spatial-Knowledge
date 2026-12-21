@@ -13,6 +13,7 @@ RoomObject _object({
   double height = 1,
   double rotation = 0,
   int layer = 2,
+  bool billboard = false,
 }) {
   return RoomObject(
     id: id,
@@ -25,6 +26,7 @@ RoomObject _object({
     heightM: height,
     rotationYDeg: rotation,
     layer: layer,
+    billboard: billboard,
     createdAt: DateTime.utc(2026),
   );
 }
@@ -121,6 +123,30 @@ void main() {
     expect(zero[1].x, closeTo(1, 1e-9));
     expect(zero[2].y, closeTo(1, 1e-9));
     expect(zero[3].x, closeTo(-1, 1e-9));
+  });
+
+  test('billboard encara a câmera mantendo base e altura', () {
+    final object = _object(x: 0, y: 0.2, z: 0, height: 1.5);
+    final camera = const RoomViewCamera(x: 3, z: 0, yaw: 0);
+    final quad = roomObjectQuadBillboard(object, aspect: 0.5, camera: camera);
+    expect(quad, hasLength(4));
+    for (final corner in quad) {
+      expect(corner.x, closeTo(0, 1e-9));
+    }
+    expect(quad[0].z, closeTo(0.375, 1e-9));
+    expect(quad[1].z, closeTo(-0.375, 1e-9));
+    expect(quad[0].y, closeTo(0.2, 1e-9));
+    expect(quad[2].y, closeTo(1.7, 1e-9));
+
+    final sideHit = hitTestRoomObjects(
+      [_object(id: 9, x: 0, z: 0, height: 2, billboard: true)],
+      point: const Offset(200, 300),
+      camera: RoomViewCamera(x: 3, z: 0, yaw: -math.pi / 2),
+      size: const Size(400, 400),
+      focal: 400,
+      aspectOf: (_) => 1,
+    );
+    expect(sideHit?.id, 9);
   });
 
   test('ordem desenha mais longe primeiro e desempata por layer', () {

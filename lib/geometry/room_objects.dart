@@ -96,6 +96,36 @@ List<Vec3> roomObjectQuad(
   );
 }
 
+List<Vec3> roomObjectQuadBillboard(
+  RoomObject object, {
+  required double aspect,
+  required RoomViewCamera camera,
+}) {
+  final vx = camera.x - object.x;
+  final vz = camera.z - object.z;
+  final rotationDeg = vx == 0 && vz == 0
+      ? 0.0
+      : math.atan2(vx, vz) * 180 / math.pi;
+  return roomObjectQuadFrom(
+    x: object.x,
+    y: object.y,
+    z: object.z,
+    width: object.heightM * aspect,
+    height: object.heightM,
+    rotationYDeg: rotationDeg,
+  );
+}
+
+List<Vec3> _objectQuadFor(
+  RoomObject object, {
+  required double aspect,
+  required RoomViewCamera camera,
+}) {
+  return object.billboard
+      ? roomObjectQuadBillboard(object, aspect: aspect, camera: camera)
+      : roomObjectQuad(object, aspect: aspect);
+}
+
 List<Vec3> roomObjectQuadFrom({
   required double x,
   required double y,
@@ -142,7 +172,11 @@ List<RoomObject> orderRoomObjects(
       object: object,
       depth: _averageViewDepth(
         camera,
-        roomObjectQuad(object, aspect: aspectOf(object)),
+        _objectQuadFor(
+          object,
+          aspect: aspectOf(object),
+          camera: camera,
+        ),
       ),
       index: i,
     ));
@@ -203,7 +237,11 @@ RoomObject? hitTestRoomObjects(
   RoomObject? best;
   double? bestDepth;
   for (final object in objects) {
-    final quad = roomObjectQuad(object, aspect: aspectOf(object));
+    final quad = _objectQuadFor(
+      object,
+      aspect: aspectOf(object),
+      camera: camera,
+    );
     final viewQuad = [for (final corner in quad) camera.viewPoint(corner)];
     final clipped = _clipNear(viewQuad, near);
     if (clipped.length < 3) continue;

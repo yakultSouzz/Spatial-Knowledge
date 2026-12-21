@@ -300,7 +300,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.preview.backupVersion, 9);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -343,10 +343,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 8);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.preview.backupVersion, 9);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -530,7 +530,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 8);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -605,10 +605,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 8);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.preview.backupVersion, 9);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -749,10 +749,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 8);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.preview.backupVersion, 9);
     expect(parsed.preview.structureCount, 1);
     expect(parsed.preview.structureBlockCount, 1);
     await ImportService().execute(parsed);
@@ -889,10 +889,10 @@ void main() {
     );
   });
 
-  test('T31: backup v9 é rejeitado', () async {
+  test('T31: backup v10 é rejeitado', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 9, "scenes": [], "hotspots": [], '
+        '{"version": 10, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -1019,5 +1019,120 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('T34: v8 antigo recebe billboard 0 e sem memórias', () async {
+    final now = DateTime.now().toIso8601String();
+    final json = jsonEncode({
+      'version': 8,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Sala',
+          'image_path': '',
+          'created_at': now,
+          'type': 'environment',
+          'width': 4,
+          'depth': 4,
+          'height': 3,
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'cutouts': [
+        {
+          'id': 1,
+          'name': 'Vaso',
+          'image_path': '/tmp/vaso.png',
+          'category': 'prop',
+          'aspect': 1,
+          'created_at': now,
+        },
+      ],
+      'roomObjects': [
+        {
+          'id': 1,
+          'environment_id': 1,
+          'cutout_id': 1,
+          'image_path': '/tmp/vaso.png',
+          'created_at': now,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.roomObjects.single['billboard'], 0);
+    expect(parsed.objectMemories, isEmpty);
+    expect(parsed.preview.objectMemoryCount, 0);
+  });
+
+  test('T35: v9 importa memória de objeto preservando Loci e tags', () async {
+    final now = DateTime.utc(2026).toIso8601String();
+    final json = jsonEncode({
+      'version': 9,
+      'scenes': [
+        {
+          'id': 1,
+          'name': 'Sala',
+          'image_path': '',
+          'created_at': now,
+          'type': 'environment',
+          'width': 4,
+          'depth': 4,
+          'height': 3,
+        },
+      ],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'cutouts': [
+        {
+          'id': 1,
+          'name': 'Vaso',
+          'image_path': '/tmp/vaso.png',
+          'category': 'prop',
+          'aspect': 1,
+          'created_at': now,
+        },
+      ],
+      'roomObjects': [
+        {
+          'id': 4,
+          'environment_id': 1,
+          'cutout_id': 1,
+          'image_path': '/tmp/vaso.png',
+          'billboard': 1,
+          'created_at': now,
+        },
+      ],
+      'objectMemories': [
+        {
+          'id': 2,
+          'room_object_id': 4,
+          'title': 'Vaso',
+          'body': 'Da avó',
+          'tags': 'familia,sala',
+          'locus_number': 3,
+          'recall_ok': 2,
+          'recall_miss': 1,
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.objectMemoryCount, 1);
+    await ImportService().execute(parsed);
+    final object = (await DatabaseHelper.instance
+        .getRoomObjectsForEnvironment(1)).single;
+    expect(object.billboard, isTrue);
+    final memory = (await DatabaseHelper.instance
+        .getObjectMemoriesForEnvironment(1)).single;
+    expect(memory.locusNumber, 3);
+    expect(memory.tags, 'familia,sala');
+    expect(memory.recallOk, 2);
+    expect(memory.recallMiss, 1);
   });
 }

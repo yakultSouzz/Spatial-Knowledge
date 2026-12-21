@@ -10,6 +10,7 @@ class RoomObject {
   final double rotationYDeg;
   final int layer;
   final String? label;
+  final bool billboard;
   final DateTime createdAt;
 
   RoomObject({
@@ -24,6 +25,7 @@ class RoomObject {
     this.rotationYDeg = 0,
     this.layer = 2,
     this.label,
+    this.billboard = false,
     required this.createdAt,
   });
 
@@ -40,6 +42,7 @@ class RoomObject {
       rotationYDeg: (map['rotation_y_deg'] as num?)?.toDouble() ?? 0,
       layer: (map['layer'] as int?) ?? 2,
       label: map['label'] as String?,
+      billboard: ((map['billboard'] as int?) ?? 0) != 0,
       createdAt: DateTime.parse(map['created_at'] as String),
     );
   }
@@ -57,6 +60,7 @@ class RoomObject {
       'rotation_y_deg': rotationYDeg,
       'layer': layer,
       'label': label,
+      'billboard': billboard ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -73,6 +77,7 @@ class RoomObject {
     double? rotationYDeg,
     int? layer,
     String? label,
+    bool? billboard,
     DateTime? createdAt,
     bool clearLabel = false,
   }) {
@@ -88,6 +93,7 @@ class RoomObject {
       rotationYDeg: rotationYDeg ?? this.rotationYDeg,
       layer: layer ?? this.layer,
       label: clearLabel ? null : (label ?? this.label),
+      billboard: billboard ?? this.billboard,
       createdAt: createdAt ?? this.createdAt,
     );
   }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/cutout.dart';
+import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/services/import_service.dart';
@@ -194,7 +195,7 @@ void main() {
         createdAt: DateTime.utc(2026),
       ),
     );
-    await DatabaseHelper.instance.insertRoomObject(
+    final objectId = await DatabaseHelper.instance.insertRoomObject(
       RoomObject(
         environmentId: envId,
         cutoutId: cutoutId,
@@ -205,7 +206,19 @@ void main() {
         rotationYDeg: 180,
         layer: 2,
         label: 'Cadeira da mesa',
+        billboard: true,
         createdAt: DateTime.utc(2026),
+      ),
+    );
+    await DatabaseHelper.instance.insertObjectMemory(
+      ObjectMemory(
+        roomObjectId: objectId,
+        title: 'Cadeira da mesa',
+        body: 'Fica perto da janela',
+        tags: 'sala,mobilia',
+        locusNumber: 1,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
       ),
     );
 
@@ -214,15 +227,29 @@ void main() {
     );
     final map1 = jsonDecode(await File(path1).readAsString())
         as Map<String, dynamic>;
-    expect(map1['version'], 8);
+    expect(map1['version'], 9);
     expect((map1['cutouts'] as List), hasLength(1));
     expect((map1['roomObjects'] as List), hasLength(1));
+    expect((map1['roomObjects'] as List).single['billboard'], 1);
+    expect((map1['objectMemories'] as List), hasLength(1));
 
     final parsed = await ImportService().parse(jsonEncode(map1));
-    expect(parsed.preview.backupVersion, 8);
+    expect(parsed.preview.backupVersion, 9);
     expect(parsed.preview.cutoutCount, 1);
     expect(parsed.preview.roomObjectCount, 1);
+    expect(parsed.preview.objectMemoryCount, 1);
     await ImportService().execute(parsed);
+    final restored = (await DatabaseHelper.instance
+        .getObjectMemoriesForEnvironment(envId)).single;
+    expect(restored.title, 'Cadeira da mesa');
+    expect(restored.tags, 'sala,mobilia');
+    expect(restored.locusNumber, 1);
+    expect(
+      (await DatabaseHelper.instance.getRoomObjectsForEnvironment(envId))
+          .single
+          .billboard,
+      isTrue,
+    );
 
     final path2 = await DatabaseHelper.instance.exportDatabaseToJson(
       directory: dir,
@@ -243,5 +270,117 @@ void main() {
     await ImportService().execute(v7);
     expect(await DatabaseHelper.instance.getAllCutouts(), isEmpty);
     expect(await DatabaseHelper.instance.getAllRoomObjects(), isEmpty);
+  });
+
+  test('memórias de objeto: numeração Loci, exclusão e billboard', () async {
+    final envId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala',
+        imagePath: '',
+        createdAt: DateTime.utc(2026),
+        type: 'environment',
+        width: 4,
+        depth: 4,
+        height: 3,
+      ),
+    );
+    final cutoutId = await DatabaseHelper.instance.insertCutout(
+      Cutout(
+        name: 'Vaso',
+        imagePath: '/tmp/vaso.png',
+        aspect: 1,
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    final firstId = await DatabaseHelper.instance.insertRoomObject(
+      RoomObject(
+        environmentId: envId,
+        cutoutId: cutoutId,
+        imagePath: '/tmp/vaso.png',
+        billboard: true,
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    final secondId = await DatabaseHelper.instance.insertRoomObject(
+      RoomObject(
+        environmentId: envId,
+        cutoutId: cutoutId,
+        imagePath: '/tmp/vaso.png',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    expect(await DatabaseHelper.instance.nextLocusNumber(envId), 1);
+    final firstMemory = ObjectMemory(
+      roomObjectId: firstId,
+      title: 'Primeiro',
+      locusNumber: 1,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    final firstMemoryId = await DatabaseHelper.instance.insertObjectMemory(
+      firstMemory,
+    );
+    expect(await DatabaseHelper.instance.nextLocusNumber(envId), 2);
+    await DatabaseHelper.instance.insertObjectMemory(
+      ObjectMemory(
+        roomObjectId: secondId,
+        title: 'Segundo',
+        locusNumber: 2,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+    );
+    expect(
+      (await DatabaseHelper.instance.getObjectMemoriesForEnvironment(envId))
+          .map((m) => m.locusNumber),
+      [1, 2],
+    );
+    final saved = (await DatabaseHelper.instance
+        .getRoomObjectsForEnvironment(envId))
+        .firstWhere((o) => o.id == firstId);
+    expect(saved.billboard, isTrue);
+    await DatabaseHelper.instance.updateRoomObject(
+      saved.copyWith(billboard: false),
+    );
+    expect(
+      (await DatabaseHelper.instance.getRoomObjectsForEnvironment(envId))
+          .firstWhere((o) => o.id == firstId)
+          .billboard,
+      isFalse,
+    );
+
+    await DatabaseHelper.instance.deleteObjectMemory(firstMemoryId);
+    expect(
+      await DatabaseHelper.instance.getObjectMemoryForRoomObject(firstId),
+      isNull,
+    );
+    expect(
+      (await DatabaseHelper.instance.getObjectMemoriesForEnvironment(envId))
+          .single
+          .title,
+      'Segundo',
+    );
+    await DatabaseHelper.instance.insertObjectMemory(
+      ObjectMemory(
+        roomObjectId: firstId,
+        title: 'Terceiro',
+        locusNumber: await DatabaseHelper.instance.nextLocusNumber(envId),
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+    );
+    expect(
+      (await DatabaseHelper.instance.getObjectMemoryForRoomObject(firstId))
+          ?.locusNumber,
+      3,
+    );
+
+    await DatabaseHelper.instance.deleteRoomObject(secondId);
+    expect(
+      await DatabaseHelper.instance.getObjectMemoryForRoomObject(secondId),
+      isNull,
+    );
+    await DatabaseHelper.instance.deleteScene(envId);
+    expect(await DatabaseHelper.instance.getAllObjectMemories(), isEmpty);
   });
 }

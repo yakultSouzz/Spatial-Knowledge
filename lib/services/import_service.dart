@@ -23,6 +23,7 @@ class BackupPreview {
   final int structureBlockCount;
   final int cutoutCount;
   final int roomObjectCount;
+  final int objectMemoryCount;
   final int missingSceneImages;
   final int missingHotspotImages;
   final List<String> warnings;
@@ -39,6 +40,7 @@ class BackupPreview {
     this.structureBlockCount = 0,
     this.cutoutCount = 0,
     this.roomObjectCount = 0,
+    this.objectMemoryCount = 0,
     required this.missingSceneImages,
     required this.missingHotspotImages,
     required this.warnings,
@@ -56,6 +58,7 @@ class ParsedBackup {
   final List<Map<String, dynamic>> structureBlocks;
   final List<Map<String, dynamic>> cutouts;
   final List<Map<String, dynamic>> roomObjects;
+  final List<Map<String, dynamic>> objectMemories;
 
   const ParsedBackup({
     required this.preview,
@@ -68,6 +71,7 @@ class ParsedBackup {
     this.structureBlocks = const [],
     this.cutouts = const [],
     this.roomObjects = const [],
+    this.objectMemories = const [],
   });
 }
 
@@ -203,7 +207,23 @@ class ImportService {
     'rotation_y_deg',
     'layer',
     'label',
+    'billboard',
     'created_at',
+  };
+
+  static const Set<String> _objectMemoryColumns = {
+    'id',
+    'room_object_id',
+    'title',
+    'body',
+    'tags',
+    'image_path',
+    'locus_number',
+    'recall_ok',
+    'recall_miss',
+    'last_reviewed_at',
+    'created_at',
+    'updated_at',
   };
 
   static const Set<String> _cutoutCategories = {
@@ -241,7 +261,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 8) {
+    if (version < 1 || version > 9) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -279,6 +299,12 @@ class ImportService {
     );
     _validateCutouts(cutouts);
     _validateRoomObjects(roomObjects);
+    final objectMemories = _readOptionalList(
+      decoded,
+      'objectMemories',
+      _objectMemoryColumns,
+    );
+    _validateObjectMemories(objectMemories);
 
     _validatePkUniqueness(scenes, 'id', 'scenes');
     _validatePkUniqueness(hotspots, 'id', 'hotspots');
@@ -287,6 +313,7 @@ class ImportService {
     _validatePkUniqueness(structureBlocks, 'id', 'structure_blocks');
     _validatePkUniqueness(cutouts, 'id', 'cutouts');
     _validatePkUniqueness(roomObjects, 'id', 'room_objects');
+    _validatePkUniqueness(objectMemories, 'id', 'object_memories');
 
     final sceneIds = scenes.map((r) => r['id'] as int).toSet();
     final hotspotIds = hotspots.map((r) => r['id'] as int).toSet();
@@ -396,12 +423,22 @@ class ImportService {
       }
     }
 
+    final roomObjectIds = roomObjects.map((r) => r['id'] as int).toSet();
     for (final object in roomObjects) {
       final environmentId = object['environment_id'];
       if (environmentId is! int || !sceneIds.contains(environmentId)) {
         throw ImportException(
           'RoomObject id=${object['id']} referencia environment_id inválido: '
           '$environmentId',
+        );
+      }
+    }
+    for (final memory in objectMemories) {
+      final objectId = memory['room_object_id'];
+      if (objectId is! int || !roomObjectIds.contains(objectId)) {
+        throw ImportException(
+          'ObjectMemory id=${memory['id']} referencia room_object_id inválido: '
+          '$objectId',
         );
       }
     }
@@ -489,6 +526,7 @@ class ImportService {
         structureBlockCount: structureBlocks.length,
         cutoutCount: cutouts.length,
         roomObjectCount: roomObjects.length,
+        objectMemoryCount: objectMemories.length,
         missingSceneImages: missingSceneImages,
         missingHotspotImages: missingHotspotImages,
         warnings: warnings,
@@ -502,6 +540,7 @@ class ImportService {
       structureBlocks: structureBlocks,
       cutouts: cutouts,
       roomObjects: roomObjects,
+      objectMemories: objectMemories,
     );
   }
 
@@ -516,6 +555,7 @@ class ImportService {
       structureBlocks: backup.structureBlocks,
       cutouts: backup.cutouts,
       roomObjects: backup.roomObjects,
+      objectMemories: backup.objectMemories,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -630,8 +670,79 @@ class ImportService {
           'roomObjects[$i].label deve ser texto ou nulo: $label',
         );
       }
+      final billboard = row['billboard'];
+      if (billboard == null) {
+        row['billboard'] = 0;
+      } else if (billboard is! int || (billboard != 0 && billboard != 1)) {
+        throw ImportException(
+          'roomObjects[$i].billboard deve ser 0 ou 1: $billboard',
+        );
+      }
       if (row['created_at'] is! String) {
         throw ImportException('roomObjects[$i] tem data inválida');
+      }
+    }
+  }
+
+  void _validateObjectMemories(List<Map<String, dynamic>> memories) {
+    for (var i = 0; i < memories.length; i++) {
+      final row = memories[i];
+      final objectId = row['room_object_id'];
+      if (objectId is! int) {
+        throw ImportException(
+          'objectMemories[$i].room_object_id inválido: $objectId',
+        );
+      }
+      final title = row['title'];
+      if (title is! String || title.trim().isEmpty) {
+        throw ImportException('objectMemories[$i].title inválido: $title');
+      }
+      final body = row['body'];
+      if (body == null) {
+        row['body'] = '';
+      } else if (body is! String) {
+        throw ImportException('objectMemories[$i].body inválido: $body');
+      }
+      final tags = row['tags'];
+      if (tags == null) {
+        row['tags'] = '';
+      } else if (tags is! String) {
+        throw ImportException('objectMemories[$i].tags inválido: $tags');
+      }
+      final imagePath = row['image_path'];
+      if (imagePath != null && imagePath is! String) {
+        throw ImportException(
+          'objectMemories[$i].image_path deve ser texto ou nulo: $imagePath',
+        );
+      }
+      final locus = row['locus_number'];
+      if (locus is! int || locus < 1) {
+        throw ImportException(
+          'objectMemories[$i].locus_number inválido: $locus',
+        );
+      }
+      for (final column in const ['recall_ok', 'recall_miss']) {
+        final value = row[column];
+        if (value == null) {
+          row[column] = 0;
+        } else if (value is! int || value < 0) {
+          throw ImportException(
+            'objectMemories[$i].$column inválido: $value',
+          );
+        }
+      }
+      final reviewed = row['last_reviewed_at'];
+      if (reviewed != null &&
+          (reviewed is! String || DateTime.tryParse(reviewed) == null)) {
+        throw ImportException(
+          'objectMemories[$i].last_reviewed_at inválido: $reviewed',
+        );
+      }
+      if (row['created_at'] is! String ||
+          DateTime.tryParse(row['created_at'] as String) == null ||
+          row['updated_at'] is! String ||
+          DateTime.tryParse(row['updated_at'] as String) == null) {
+        throw ImportException('objectMemories[$i] tem datas inválidas');
       }
     }
   }

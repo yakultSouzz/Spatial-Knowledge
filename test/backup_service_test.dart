@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
@@ -272,7 +273,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 8);
+    expect(backup['version'], 9);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
@@ -424,7 +425,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 8);
+    expect(backup['version'], 9);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
@@ -441,13 +442,15 @@ void main() {
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
     expect(parts.single.targetSceneId, targetId);
   });
-  test('zip v8 preserva cutouts e room_objects com imagens', () async {
+  test('zip v9 preserva cutouts, room_objects e memórias com imagens', () async {
     final dir = await Directory.systemTemp.createTemp('ske_backup_s9_');
     addTearDown(() => dir.delete(recursive: true));
     final cutoutImage = File(p.join(dir.path, 'vaso.png'))
       ..writeAsBytesSync([1, 2, 3, 4]);
     final objectImage = File(p.join(dir.path, 'vaso_copia.png'))
       ..writeAsBytesSync([5, 6, 7, 8]);
+    final memoryImage = File(p.join(dir.path, 'memoria.png'))
+      ..writeAsBytesSync([9, 10, 11, 12]);
     final now = DateTime.utc(2026);
     final envId = await DatabaseHelper.instance.insertScene(
       Scene(
@@ -468,7 +471,7 @@ void main() {
         createdAt: now,
       ),
     );
-    await DatabaseHelper.instance.insertRoomObject(
+    final objectId = await DatabaseHelper.instance.insertRoomObject(
       RoomObject(
         environmentId: envId,
         cutoutId: cutoutId,
@@ -479,7 +482,20 @@ void main() {
         rotationYDeg: 90,
         layer: 1,
         label: 'Vaso da mesa',
+        billboard: true,
         createdAt: now,
+      ),
+    );
+    await DatabaseHelper.instance.insertObjectMemory(
+      ObjectMemory(
+        roomObjectId: objectId,
+        title: 'Vaso da mesa',
+        body: 'Presente da avó',
+        tags: 'sala,familia',
+        imagePath: memoryImage.path,
+        locusNumber: 1,
+        createdAt: now,
+        updatedAt: now,
       ),
     );
 
@@ -488,13 +504,18 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 8);
+    expect(backup['version'], 9);
     expect(
       (backup['cutouts'] as List).single['image_path'],
       startsWith('images/'),
     );
     expect(
       (backup['roomObjects'] as List).single['image_path'],
+      startsWith('images/'),
+    );
+    expect((backup['roomObjects'] as List).single['billboard'], 1);
+    expect(
+      (backup['objectMemories'] as List).single['image_path'],
       startsWith('images/'),
     );
 
@@ -508,6 +529,7 @@ void main() {
     addTearDown(prepared.dispose);
     expect(prepared.parsed.preview.cutoutCount, 1);
     expect(prepared.parsed.preview.roomObjectCount, 1);
+    expect(prepared.parsed.preview.objectMemoryCount, 1);
     await prepared.execute(mediaDirectory: dir);
 
     final cutout = (await DatabaseHelper.instance.getAllCutouts()).single;
@@ -517,7 +539,14 @@ void main() {
     expect(File(cutout.imagePath).existsSync(), isTrue);
     expect(object.label, 'Vaso da mesa');
     expect(object.rotationYDeg, 90);
+    expect(object.billboard, isTrue);
     expect(File(object.imagePath).existsSync(), isTrue);
+    final memory = (await DatabaseHelper.instance
+        .getObjectMemoriesForEnvironment(envId)).single;
+    expect(memory.title, 'Vaso da mesa');
+    expect(memory.body, 'Presente da avó');
+    expect(memory.locusNumber, 1);
+    expect(File(memory.imagePath!).existsSync(), isTrue);
   });
 
 }

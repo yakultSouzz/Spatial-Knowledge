@@ -178,6 +178,15 @@ class RoomCutoutDrawer extends StatelessWidget {
 
   Widget _cutoutList(BuildContext context, List<Cutout> visible) {
     if (visible.isEmpty) {
+      if (cutouts.isNotEmpty) {
+        return const Center(
+          child: Text(
+            'Nenhum recorte nesta aba',
+            key: Key('room_cutout_empty_tab'),
+            style: TextStyle(color: IsekaiColors.textMuted),
+          ),
+        );
+      }
       return const Center(
         child: Text('[Importe um recorte para começar]'),
       );
