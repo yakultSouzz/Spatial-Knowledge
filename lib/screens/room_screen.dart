@@ -1338,13 +1338,30 @@ class _RoomScreenState extends State<RoomScreen> {
                     size: 38,
                   ),
                   Positioned(
-                    top: 7,
-                    child: Text(
-                      '${memory.locusNumber}',
-                      style: const TextStyle(
+                    top: 5,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
                         color: IsekaiColors.background,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: IsekaiColors.gold,
+                          width: 1,
+                        ),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${memory.locusNumber}',
+                          style: const TextStyle(
+                            color: IsekaiColors.goldSoft,
+                            fontSize: 11,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
                   ),

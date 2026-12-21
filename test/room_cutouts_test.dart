@@ -788,6 +788,10 @@ void main() {
   testWidgets('modo Explorar: pinos Loci, cartao, revisao e editar', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final image = _writePng();
     final memoryImage = _writePng('memoria.png');
     final sceneId = await _db(tester, () => insertEnvironment('Sala explorar'));
@@ -840,6 +844,10 @@ void main() {
     final pinSize = tester.getSize(pin);
     expect(pinSize.width, greaterThanOrEqualTo(44));
     expect(pinSize.height, greaterThanOrEqualTo(44));
+    expect(
+      find.descendant(of: pin, matching: find.text('1')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('room_cutout_drawer')), findsNothing);
     expect(find.byKey(const Key('room_snap_toggle')), findsNothing);
     expect(find.byKey(const Key('dress_mode_button')), findsNothing);
@@ -862,13 +870,107 @@ void main() {
 
     await tester.tap(find.byKey(const Key('memory_card_review_button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('memory_review_dialog')), findsOneWidget);
+    expect(find.byKey(const Key('memory_review_dialog')), findsNothing);
+    expect(find.byKey(const Key('memory_review_prompt')), findsOneWidget);
+    expect(find.text('O que está aqui?'), findsOneWidget);
+    expect(find.text('LOCUS #1'), findsOneWidget);
+    expect(find.text('Loci #1'), findsNothing);
+    expect(find.byKey(const Key('memory_card_title')), findsNothing);
+    expect(find.text('Vaso da avó'), findsNothing);
+    expect(find.byKey(const Key('memory_card_body')), findsNothing);
+    expect(find.text('Presente de família'), findsNothing);
+    expect(find.byKey(const Key('memory_card_tags')), findsNothing);
+    expect(find.text('sala'), findsNothing);
+    expect(find.text('familia'), findsNothing);
+    expect(find.byKey(const Key('memory_card_image')), findsNothing);
+    expect(find.byKey(const Key('memory_card_recall')), findsNothing);
+    expect(find.byKey(const Key('memory_card_edit_button')), findsNothing);
+    expect(
+      find.byKey(const Key('memory_review_remember_button')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('memory_review_forget_button')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('memory_review_reveal_button')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Fechar'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_card')), findsNothing);
+    var saved = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    )).single;
+    expect(saved.recallOk, 0);
+    expect(saved.recallMiss, 0);
+    expect(saved.lastReviewedAt, isNull);
+
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    expect(find.text('Vaso da avó'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('memory_card_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_review_reveal_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_review_prompt')), findsNothing);
+    expect(
+      find.byKey(const Key('memory_review_reveal_button')),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('memory_card_title')), findsOneWidget);
+    expect(find.text('Vaso da avó'), findsOneWidget);
+    expect(find.byKey(const Key('memory_card_body')), findsOneWidget);
+    expect(find.text('Presente de família'), findsOneWidget);
+    expect(find.byKey(const Key('memory_card_tags')), findsOneWidget);
+    expect(find.text('sala'), findsOneWidget);
+    expect(find.text('familia'), findsOneWidget);
+    expect(find.byKey(const Key('memory_card_image')), findsOneWidget);
+    expect(find.text('Lembrou 0 • Esqueceu 0'), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory_review_remember_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('memory_review_forget_button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('memory_card_edit_button')), findsNothing);
+    expect(find.byKey(const Key('memory_card_review_button')), findsNothing);
+
+    await tester.tap(find.byTooltip('Fechar'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_card')), findsNothing);
+    saved = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    )).single;
+    expect(saved.recallOk, 0);
+    expect(saved.recallMiss, 0);
+    expect(saved.lastReviewedAt, isNull);
+
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_card_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_review_reveal_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('memory_review_remember_button')));
     await tester.pumpAndSettle();
     await _settleIo(tester);
     await tester.pump();
     expect(find.text('Lembrou 1 • Esqueceu 0'), findsOneWidget);
-    var saved = (await _db(
+    expect(find.byKey(const Key('memory_card_review_button')), findsOneWidget);
+    expect(find.byKey(const Key('memory_card_edit_button')), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory_review_remember_button')),
+      findsNothing,
+    );
+    expect(find.text('Vaso da avó'), findsOneWidget);
+    saved = (await _db(
       tester,
       () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
     )).single;
@@ -877,6 +979,8 @@ void main() {
     expect(saved.lastReviewedAt, isNotNull);
 
     await tester.tap(find.byKey(const Key('memory_card_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_review_reveal_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('memory_review_forget_button')));
     await tester.pumpAndSettle();
