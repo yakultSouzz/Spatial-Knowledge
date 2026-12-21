@@ -92,6 +92,7 @@ void main() {
     required int sceneId,
     required File image,
     String? name = 'Vaso',
+    File? memoryImage,
     void Function(String)? onSuggestedName,
   }) async {
     await tester.pumpWidget(const SizedBox());
@@ -100,6 +101,9 @@ void main() {
         home: RoomScreen(
           sceneId: sceneId,
           pickCutoutImage: () async => image.path,
+          pickMemoryImage: memoryImage == null
+              ? null
+              : () async => memoryImage.path,
         ),
       ),
     );
@@ -646,6 +650,138 @@ void main() {
     await tester.drag(scroll, const Offset(0, -120));
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('memoria do recorte: billboard, Loci, duplicar e desfazer', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final memoryImage = _writePng('memoria.png');
+    final sceneId = await _db(tester, () => insertEnvironment('Sala Loci'));
+    final cutoutId = await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      memoryImage: memoryImage,
+    );
+    await placeFirstCutout(tester, cutoutId: cutoutId);
+    final firstId = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getRoomObjectsForEnvironment(sceneId),
+    )).single.id!;
+
+    await tester.tap(find.byKey(const Key('room_edit_object_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('room_object_billboard_switch')),
+    );
+    await tester.tap(find.byKey(const Key('room_object_billboard_switch')));
+    await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const Key('room_object_memory_button')),
+    );
+    await tester.tap(find.byKey(const Key('room_object_memory_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_editor_sheet')), findsOneWidget);
+    expect(find.textContaining('Loci #1'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('memory_title_field')),
+      'Vaso da avó',
+    );
+    await tester.enterText(
+      find.byKey(const Key('memory_body_field')),
+      'Presente de família',
+    );
+    await tester.enterText(
+      find.byKey(const Key('memory_tags_field')),
+      'sala, familia',
+    );
+    await tester.tap(find.byKey(const Key('memory_image_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('memory_save_button')));
+    await tester.tap(find.byKey(const Key('memory_save_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+
+    final objects = await _db(
+      tester,
+      () => DatabaseHelper.instance.getRoomObjectsForEnvironment(sceneId),
+    );
+    expect(objects.single.billboard, isTrue);
+    var memories = await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    );
+    expect(memories.single.title, 'Vaso da avó');
+    expect(memories.single.body, 'Presente de família');
+    expect(memories.single.tags, 'sala, familia');
+    expect(memories.single.locusNumber, 1);
+    expect(memories.single.roomObjectId, firstId);
+    expect(File(memories.single.imagePath!).existsSync(), isTrue);
+    final marker = find.byKey(Key('room_object_locus_marker_$firstId'));
+    expect(marker, findsOneWidget);
+    expect(
+      find.descendant(of: marker, matching: find.text('1')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('room_edit_object_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('room_object_delete_button')),
+    );
+    await tester.tap(find.byKey(const Key('room_object_delete_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    expect(
+      await _db(
+        tester,
+        () => DatabaseHelper.instance.getAllObjectMemories(),
+      ),
+      isEmpty,
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('room_undo_object_button')),
+    );
+    await tester.tap(find.byKey(const Key('room_undo_object_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    memories = await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    );
+    expect(memories.single.title, 'Vaso da avó');
+    expect(memories.single.locusNumber, 1);
+    expect(
+      find.byKey(Key('room_object_locus_marker_$firstId')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('room_edit_object_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('room_object_duplicate_button')),
+    );
+    await tester.tap(find.byKey(const Key('room_object_duplicate_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    final afterDuplicate = await _db(
+      tester,
+      () => DatabaseHelper.instance.getRoomObjectsForEnvironment(sceneId),
+    );
+    expect(afterDuplicate, hasLength(2));
+    expect(afterDuplicate.last.billboard, isTrue);
+    expect(
+      await _db(
+        tester,
+        () => DatabaseHelper.instance.getAllObjectMemories(),
+      ),
+      hasLength(1),
+    );
     expect(tester.takeException(), isNull);
   });
 

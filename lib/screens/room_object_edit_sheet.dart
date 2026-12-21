@@ -53,6 +53,7 @@ class _RoomObjectEditSheetState extends State<_RoomObjectEditSheet> {
     text: _fmt(widget.object.z),
   );
   late int _layer = widget.object.layer;
+  late bool _billboard = widget.object.billboard;
 
   static String _fmt(double value) {
     if (value == value.roundToDouble()) return value.round().toString();
@@ -90,6 +91,7 @@ class _RoomObjectEditSheetState extends State<_RoomObjectEditSheet> {
       x: _parse(_x.text, widget.object.x),
       z: _parse(_z.text, widget.object.z),
       layer: _layer,
+      billboard: _billboard,
     );
   }
 
@@ -247,6 +249,30 @@ class _RoomObjectEditSheetState extends State<_RoomObjectEditSheet> {
                         ),
                       ),
                     ]),
+                    SwitchListTile(
+                      key: const Key('room_object_billboard_switch'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Encara a câmera'),
+                      subtitle: const Text(
+                        'Gira só na vertical ao andar; na Planta mantém a '
+                        'rotação fixa.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      value: _billboard,
+                      onChanged: (value) =>
+                          setState(() => _billboard = value),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('room_object_memory_button'),
+                      onPressed: () => Navigator.of(context).pop(
+                        RoomObjectEditResult(
+                          action: 'memory',
+                          object: _edited(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.psychology_alt_outlined),
+                      label: const Text('Memória Loci'),
+                    ),
                     const SizedBox(height: 4),
                   ],
                 ),

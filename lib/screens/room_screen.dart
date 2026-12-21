@@ -9,10 +9,12 @@ import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/room_objects.dart';
 import 'package:ske/models/cutout.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/object_memory_edit_sheet.dart';
 import 'package:ske/screens/room_cutout_drawer.dart';
 import 'package:ske/screens/room_cutout_name.dart';
 import 'package:ske/screens/room_object_edit_sheet.dart';
@@ -28,6 +30,7 @@ class RoomScreen extends StatefulWidget {
     this.sceneId,
     this.pickDressedImage,
     this.pickCutoutImage,
+    this.pickMemoryImage,
   });
 
   final int? sceneId;
@@ -37,6 +40,9 @@ class RoomScreen extends StatefulWidget {
 
   /// Optional test hook. Returns an already persisted image path.
   final Future<String?> Function()? pickCutoutImage;
+
+  /// Optional test hook. Returns an already persisted image path.
+  final Future<String?> Function()? pickMemoryImage;
 
   static void resetSession() => _RoomScreenState.reset();
 
@@ -283,12 +289,15 @@ class _RoomScreenState extends State<RoomScreen> {
   List<Cutout> _cutouts = const [];
   List<RoomObject> _roomObjects = const [];
   Map<int, ui.Image> _roomObjectImages = {};
+  Map<int, ObjectMemory> _objectMemories = {};
+  Map<int, ui.Image> _memoryImages = {};
   int? _selectedObjectId;
   int? _draggingObjectId;
   bool _snapEnabled = true;
   bool _drawerCollapsed = true;
   String _cutoutTab = 'prop';
   RoomObject? _lastRemovedObject;
+  ObjectMemory? _lastRemovedMemory;
 
   @override
   void initState() {
@@ -302,6 +311,9 @@ class _RoomScreenState extends State<RoomScreen> {
       image.dispose();
     }
     for (final image in _roomObjectImages.values) {
+      image.dispose();
+    }
+    for (final image in _memoryImages.values) {
       image.dispose();
     }
     super.dispose();
@@ -324,6 +336,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final parts = await helper.getScenePartsForScene(sid);
     final cutouts = await helper.getAllCutouts();
     final roomObjects = await helper.getRoomObjectsForEnvironment(sid);
+    final objectMemories = await helper.getObjectMemoriesForEnvironment(sid);
     if (!mounted) return;
 
     final columns = <_Column>[];
@@ -374,11 +387,27 @@ class _RoomScreenState extends State<RoomScreen> {
         roomObjectImages[id] = image;
       }
     }
+    final memoriesByObject = <int, ObjectMemory>{
+      for (final memory in objectMemories) memory.roomObjectId: memory,
+    };
+    final memoryImages = <int, ui.Image>{};
+    for (final memory in objectMemories) {
+      final id = memory.id;
+      final path = memory.imagePath;
+      if (id == null || path == null || path.trim().isEmpty) continue;
+      final image = await _decodeImage(path);
+      if (image != null) {
+        memoryImages[id] = image;
+      }
+    }
     if (!mounted) {
       for (final image in pieceImages.values) {
         image.dispose();
       }
       for (final image in roomObjectImages.values) {
+        image.dispose();
+      }
+      for (final image in memoryImages.values) {
         image.dispose();
       }
       return;
@@ -388,6 +417,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final sceneName = scene.name.trim();
     final oldImages = _pieceImages.values.toList();
     final oldObjectImages = _roomObjectImages.values.toList();
+    final oldMemoryImages = _memoryImages.values.toList();
     setState(() {
       _sceneId = sid;
       _sceneName = sceneName.isEmpty ? 'Molde' : sceneName;
@@ -401,6 +431,8 @@ class _RoomScreenState extends State<RoomScreen> {
       _cutouts = cutouts;
       _roomObjects = roomObjects;
       _roomObjectImages = roomObjectImages;
+      _objectMemories = memoriesByObject;
+      _memoryImages = memoryImages;
       _cam = _freeStart(dims);
       _loading = false;
     });
@@ -408,6 +440,9 @@ class _RoomScreenState extends State<RoomScreen> {
       image.dispose();
     }
     for (final image in oldObjectImages) {
+      image.dispose();
+    }
+    for (final image in oldMemoryImages) {
       image.dispose();
     }
   }
@@ -449,6 +484,14 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Future<String?> _pickCutoutPath() async {
     final override = widget.pickCutoutImage;
+    if (override != null) return override();
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    return FileService().saveImagePermanently(picked.path);
+  }
+
+  Future<String?> _pickMemoryPath() async {
+    final override = widget.pickMemoryImage;
     if (override != null) return override();
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null) return null;
@@ -582,6 +625,29 @@ class _RoomScreenState extends State<RoomScreen> {
     return null;
   }
 
+  Future<RoomObject> _saveObjectEdit(RoomObject object) async {
+    final clamped = clampRoomPosition(
+      x: object.x,
+      z: object.z,
+      width: _objectWidth(object),
+      rotationYDeg: object.rotationYDeg,
+      roomWidth: _dims.width,
+      roomDepth: _dims.length,
+    );
+    final updated = object.copyWith(x: clamped.x, z: clamped.z);
+    await DatabaseHelper.instance.updateRoomObject(updated);
+    if (mounted) {
+      setState(() {
+        _roomObjects = [
+          for (final item in _roomObjects)
+            item.id == updated.id ? updated : item,
+        ];
+        _hint = 'Recorte atualizado.';
+      });
+    }
+    return updated;
+  }
+
   Future<void> _editSelectedObject() async {
     final object = _selectedObject();
     if (object == null) return;
@@ -595,24 +661,115 @@ class _RoomScreenState extends State<RoomScreen> {
       await _duplicateObject(result.object);
       return;
     }
-    final clamped = clampRoomPosition(
-      x: result.object.x,
-      z: result.object.z,
-      width: _objectWidth(result.object),
-      rotationYDeg: result.object.rotationYDeg,
-      roomWidth: _dims.width,
-      roomDepth: _dims.length,
-    );
-    final updated = result.object.copyWith(x: clamped.x, z: clamped.z);
-    await DatabaseHelper.instance.updateRoomObject(updated);
+    if (result.action == 'memory') {
+      final updated = await _saveObjectEdit(result.object);
+      if (!mounted) return;
+      await _openMemoryEditor(updated);
+      return;
+    }
+    await _saveObjectEdit(result.object);
+  }
+
+  Future<void> _openMemoryEditor(RoomObject object) async {
+    final objectId = object.id;
+    final sid = _sceneId;
+    if (objectId == null || sid == null) return;
+    final memory = _objectMemories[objectId];
+    final locusNumber =
+        memory?.locusNumber ??
+        await DatabaseHelper.instance.nextLocusNumber(sid);
     if (!mounted) return;
+    final result = await showObjectMemoryEditor(
+      context,
+      object: object,
+      memory: memory,
+      locusNumber: locusNumber,
+      pickImage: _pickMemoryPath,
+    );
+    if (!mounted || result == null) return;
+    if (result.action == 'delete') {
+      await _deleteMemory(memory);
+      return;
+    }
+    final now = DateTime.now();
+    final imagePath = result.removeImage ? null : result.imagePath;
+    final draft = memory == null
+        ? ObjectMemory(
+            roomObjectId: objectId,
+            title: result.title,
+            body: result.body,
+            tags: result.tags,
+            imagePath: imagePath,
+            locusNumber: locusNumber,
+            createdAt: now,
+            updatedAt: now,
+          )
+        : memory.copyWith(
+            title: result.title,
+            body: result.body,
+            tags: result.tags,
+            imagePath: imagePath,
+            clearImage: result.removeImage,
+            updatedAt: now,
+          );
+    final saved = memory == null
+        ? draft.copyWith(
+            id: await DatabaseHelper.instance.insertObjectMemory(draft),
+          )
+        : await _persistMemoryUpdate(draft);
+    if (!mounted) return;
+    final savedId = saved.id;
+    final oldImage = memory?.id == null ? null : _memoryImages[memory!.id];
+    final sameImage =
+        memory != null &&
+        (memory.imagePath ?? '') == (imagePath ?? '');
+    ui.Image? memoryImage;
+    if (imagePath != null && imagePath.trim().isNotEmpty) {
+      memoryImage = sameImage ? oldImage : await _decodeImage(imagePath);
+    }
+    if (!mounted) {
+      if (memoryImage != null && !identical(memoryImage, oldImage)) {
+        memoryImage.dispose();
+      }
+      return;
+    }
+    if (oldImage != null && !identical(oldImage, memoryImage)) {
+      oldImage.dispose();
+    }
     setState(() {
-      _roomObjects = [
-        for (final item in _roomObjects)
-          item.id == updated.id ? updated : item,
-      ];
-      _hint = 'Recorte atualizado.';
+      _objectMemories = {..._objectMemories, objectId: saved};
+      if (savedId != null) {
+        if (memoryImage != null) {
+          _memoryImages = {..._memoryImages, savedId: memoryImage};
+        } else {
+          final next = {..._memoryImages}..remove(savedId);
+          _memoryImages = next;
+        }
+      }
+      _hint = 'Memória Loci #${saved.locusNumber} salva.';
     });
+  }
+
+  Future<ObjectMemory> _persistMemoryUpdate(ObjectMemory memory) async {
+    await DatabaseHelper.instance.updateObjectMemory(memory);
+    return memory;
+  }
+
+  Future<void> _deleteMemory(ObjectMemory? memory) async {
+    final id = memory?.id;
+    if (id == null) return;
+    await DatabaseHelper.instance.deleteObjectMemory(id);
+    if (!mounted) return;
+    final image = _memoryImages[id];
+    setState(() {
+      final next = {..._objectMemories}
+        ..removeWhere((_, value) => value.id == id);
+      _objectMemories = next;
+      final nextImages = {..._memoryImages}..remove(id);
+      _memoryImages = nextImages;
+      _hint = 'Memória removida.';
+    });
+    image?.dispose();
   }
 
   Future<void> _duplicateObject(RoomObject source) async {
@@ -638,6 +795,7 @@ class _RoomScreenState extends State<RoomScreen> {
       rotationYDeg: source.rotationYDeg,
       layer: source.layer,
       label: source.label,
+      billboard: source.billboard,
       createdAt: DateTime.now(),
     );
     final newId = await DatabaseHelper.instance.insertRoomObject(copy);
@@ -658,23 +816,44 @@ class _RoomScreenState extends State<RoomScreen> {
   Future<void> _removeObject(RoomObject object) async {
     final id = object.id;
     if (id == null) return;
+    final memory = _objectMemories[id];
     await DatabaseHelper.instance.deleteRoomObject(id);
     if (!mounted) return;
+    final oldMemoryImage = _memoryImages[memory?.id];
     setState(() {
       _roomObjects = _roomObjects.where((item) => item.id != id).toList();
+      final nextMemories = {..._objectMemories}..remove(id);
+      _objectMemories = nextMemories;
+      if (memory?.id != null) {
+        final nextImages = {..._memoryImages}..remove(memory!.id);
+        _memoryImages = nextImages;
+      }
       _selectedObjectId = null;
       _lastRemovedObject = object;
+      _lastRemovedMemory = memory;
       _hint = 'Recorte removido. Toque em Desfazer para voltar.';
     });
+    oldMemoryImage?.dispose();
   }
 
   Future<void> _undoRemoveObject() async {
     final object = _lastRemovedObject;
     if (object == null) return;
+    final memory = _lastRemovedMemory;
     await DatabaseHelper.instance.insertRoomObject(object);
-    final image = _roomObjectImages[object.id] ?? await _decodeImage(object.imagePath);
+    if (memory != null) {
+      await DatabaseHelper.instance.insertObjectMemory(memory);
+    }
+    final image =
+        _roomObjectImages[object.id] ?? await _decodeImage(object.imagePath);
+    final memoryPath = memory?.imagePath;
+    final memoryImage =
+        memoryPath != null && memoryPath.trim().isNotEmpty
+        ? await _decodeImage(memoryPath)
+        : null;
     if (!mounted) {
       image?.dispose();
+      memoryImage?.dispose();
       return;
     }
     setState(() {
@@ -684,8 +863,15 @@ class _RoomScreenState extends State<RoomScreen> {
       if (image != null && object.id != null) {
         _roomObjectImages[object.id!] = image;
       }
+      if (memory != null && object.id != null) {
+        _objectMemories = {..._objectMemories, object.id!: memory};
+        if (memoryImage != null && memory.id != null) {
+          _memoryImages = {..._memoryImages, memory.id!: memoryImage};
+        }
+      }
       _selectedObjectId = object.id;
       _lastRemovedObject = null;
+      _lastRemovedMemory = null;
       _hint = 'Recorte restaurado.';
     });
   }
@@ -1777,6 +1963,50 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
+  Widget _buildLocusMarker(
+    RoomObject object,
+    ObjectMemory memory,
+    Size size,
+  ) {
+    final scale = _planScale(size);
+    final point =
+        size.center(Offset.zero) + Offset(object.x, object.z) * scale;
+    final left = (point.dx - 12)
+        .clamp(0.0, math.max(0.0, size.width - 24))
+        .toDouble();
+    final top = (point.dy - 38)
+        .clamp(0.0, math.max(0.0, size.height - 24))
+        .toDouble();
+    return Positioned(
+      left: left,
+      top: top,
+      child: IgnorePointer(
+        child: Semantics(
+          label: 'Loci ${memory.locusNumber}',
+          child: Container(
+            key: Key('room_object_locus_marker_${object.id}'),
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: IsekaiColors.background,
+              shape: BoxShape.circle,
+              border: Border.all(color: IsekaiColors.cyan, width: 1.5),
+            ),
+            child: Text(
+              '${memory.locusNumber}',
+              style: const TextStyle(
+                color: IsekaiColors.cyan,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -1859,18 +2089,30 @@ class _RoomScreenState extends State<RoomScreen> {
                       onPanUpdate: (d) =>
                           _planDragUpdate(d.localPosition, size),
                       onPanEnd: (_) => _planDragEnd(),
-                      child: CustomPaint(
-                        size: size,
-                        painter: _PlanPainter(
-                          _dims,
-                          _columns,
-                          _cam,
-                          _selectedLocalId,
-                          _roomObjects,
-                          aspects,
-                          _selectedObjectId,
-                          _roomObjectImages,
-                        ),
+                      child: Stack(
+                        children: [
+                          CustomPaint(
+                            size: size,
+                            painter: _PlanPainter(
+                              _dims,
+                              _columns,
+                              _cam,
+                              _selectedLocalId,
+                              _roomObjects,
+                              aspects,
+                              _selectedObjectId,
+                              _roomObjectImages,
+                            ),
+                          ),
+                          for (final object in _roomObjects)
+                            if (object.id != null &&
+                                _objectMemories[object.id] != null)
+                              _buildLocusMarker(
+                                object,
+                                _objectMemories[object.id]!,
+                                size,
+                              ),
+                        ],
                       ),
                     );
                   }
