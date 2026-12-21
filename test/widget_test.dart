@@ -488,6 +488,8 @@ void main() {
 
     expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
     expect(find.text('[Lugar excluído]'), findsOneWidget);
+    await _settleDb(tester, ms: 500);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('SceneViewer renders custom hotspot icon image', (
