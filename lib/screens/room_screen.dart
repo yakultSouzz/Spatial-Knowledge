@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/face_texture.dart';
+import 'package:ske/geometry/locus_pins.dart';
 import 'package:ske/geometry/room_objects.dart';
 import 'package:ske/models/cutout.dart';
 import 'package:ske/models/memory.dart';
@@ -14,6 +15,7 @@ import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/screens/memory_viewer.dart';
+import 'package:ske/screens/object_memory_card.dart';
 import 'package:ske/screens/object_memory_edit_sheet.dart';
 import 'package:ske/screens/room_cutout_drawer.dart';
 import 'package:ske/screens/room_cutout_name.dart';
@@ -60,6 +62,8 @@ const String _idle = 'Arraste para andar. Chegue perto e toque em uma peça.';
 const String _dressIdle = 'Toque em uma face para vesti-la.';
 const String _planIdle =
     'Toque na grade para criar uma coluna • toque num recorte da gaveta para colocá-lo';
+const String _exploreIdle =
+    'Ande pela sala e toque num pino Loci para abrir a memória.';
 const int _dressSubdivisions = 12;
 const Map<String, double> _dressShade = {
   'piece_wall_front': 0.08,
@@ -284,6 +288,7 @@ class _RoomScreenState extends State<RoomScreen> {
   String _hint = _idle;
   bool _plan = false;
   bool _dress = false;
+  bool _explore = false;
   int? _selectedLocalId;
   int? _draggingLocalId;
   List<Cutout> _cutouts = const [];
@@ -1230,6 +1235,128 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
+  void _setExplore(bool value) {
+    setState(() {
+      _explore = value;
+      _selectedLocalId = null;
+      _selectedObjectId = null;
+      _draggingLocalId = null;
+      _draggingObjectId = null;
+      _hint = value
+          ? _exploreIdle
+          : _dress
+          ? _dressIdle
+          : _plan
+          ? _planIdle
+          : _idle;
+    });
+  }
+
+  Future<ObjectMemory?> _reviewMemory(int objectId, bool remembered) async {
+    final current = _objectMemories[objectId];
+    if (current == null) return null;
+    final now = DateTime.now();
+    final updated = current.copyWith(
+      recallOk: current.recallOk + (remembered ? 1 : 0),
+      recallMiss: current.recallMiss + (remembered ? 0 : 1),
+      lastReviewedAt: now,
+      updatedAt: now,
+    );
+    await DatabaseHelper.instance.updateObjectMemory(updated);
+    if (!mounted) return updated;
+    setState(() {
+      _objectMemories = {..._objectMemories, objectId: updated};
+      _hint = remembered ? 'Revisão: lembrou.' : 'Revisão: esqueceu.';
+    });
+    return updated;
+  }
+
+  Future<void> _openMemoryCard(RoomObject object) async {
+    final id = object.id;
+    if (id == null) return;
+    final memory = _objectMemories[id];
+    if (memory == null) return;
+    final action = await showObjectMemoryCard(
+      context,
+      object: object,
+      memory: memory,
+      onReview: (remembered) => _reviewMemory(id, remembered),
+    );
+    if (!mounted || action != 'edit') return;
+    final current = _roomObjects.firstWhere(
+      (item) => item.id == id,
+      orElse: () => object,
+    );
+    await _openMemoryEditor(current);
+  }
+
+  List<Widget> _explorePins(Size size) {
+    final camera = RoomViewCamera(
+      x: _cam.x,
+      z: _cam.z,
+      yaw: _cam.yaw,
+    );
+    final focal = _focal(size);
+    final pins = <Widget>[];
+    for (final object in _roomObjects) {
+      final id = object.id;
+      if (id == null) continue;
+      final memory = _objectMemories[id];
+      if (memory == null) continue;
+      final point = projectLocusPin(
+        object: object,
+        aspect: _aspectFor(object),
+        camera: camera,
+        size: size,
+        focal: focal,
+      );
+      if (point == null) continue;
+      final left = (point.dx - 22)
+          .clamp(0.0, math.max(0.0, size.width - 44))
+          .toDouble();
+      final top = (point.dy - 44)
+          .clamp(0.0, math.max(0.0, size.height - 48))
+          .toDouble();
+      pins.add(
+        Positioned(
+          left: left,
+          top: top,
+          child: GestureDetector(
+            key: Key('locus_pin_$id'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openMemoryCard(object),
+            child: SizedBox(
+              width: 44,
+              height: 48,
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  const Icon(
+                    Icons.location_on,
+                    color: IsekaiColors.gold,
+                    size: 38,
+                  ),
+                  Positioned(
+                    top: 7,
+                    child: Text(
+                      '${memory.locusNumber}',
+                      style: const TextStyle(
+                        color: IsekaiColors.background,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return pins;
+  }
+
   Future<void> _tap(Offset p, Size size) async {
     final f = _focal(size);
     if (!_dress) {
@@ -2016,23 +2143,25 @@ class _RoomScreenState extends State<RoomScreen> {
       appBar: AppBar(
         title: Text(_sceneName),
         actions: [
-          IconButton(
-            key: const Key('dress_mode_button'),
-            tooltip: 'Vestir',
-            onPressed: _toggleDress,
-            style: IconButton.styleFrom(
-              backgroundColor: _dress ? IsekaiColors.gold : null,
-              foregroundColor: _dress
-                  ? IsekaiColors.background
-                  : IsekaiColors.goldSoft,
+          if (!_explore) ...[
+            IconButton(
+              key: const Key('dress_mode_button'),
+              tooltip: 'Vestir',
+              onPressed: _toggleDress,
+              style: IconButton.styleFrom(
+                backgroundColor: _dress ? IsekaiColors.gold : null,
+                foregroundColor: _dress
+                    ? IsekaiColors.background
+                    : IsekaiColors.goldSoft,
+              ),
+              icon: Icon(_dress ? Icons.check : Icons.wallpaper),
             ),
-            icon: Icon(_dress ? Icons.check : Icons.wallpaper),
-          ),
-          TextButton.icon(
-            onPressed: _togglePlan,
-            icon: Icon(_plan ? Icons.directions_walk : Icons.map),
-            label: Text(_plan ? 'Andar' : 'Planta'),
-          ),
+            TextButton.icon(
+              onPressed: _togglePlan,
+              icon: Icon(_plan ? Icons.directions_walk : Icons.map),
+              label: Text(_plan ? 'Andar' : 'Planta'),
+            ),
+          ],
         ],
       ),
       body: SafeArea(
@@ -2053,13 +2182,16 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ),
             Expanded(
-              child: LayoutBuilder(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: LayoutBuilder(
                 builder: (context, constraints) {
                   final size = Size(
                     constraints.maxWidth,
                     constraints.maxHeight,
                   );
-                  if (_plan) {
+                  if (_plan && !_explore) {
                     final aspects = <int, double>{
                       for (final object in _roomObjects)
                         if (object.id != null)
@@ -2119,7 +2251,9 @@ class _RoomScreenState extends State<RoomScreen> {
                   return GestureDetector(
                     key: const Key('room_view'),
                     behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) => _tap(d.localPosition, size),
+                    onTapUp: _explore
+                        ? null
+                        : (d) => _tap(d.localPosition, size),
                     onPanUpdate: (d) =>
                         _move(-d.delta.dy * 0.007, 0, d.delta.dx * 0.006),
                     child: ClipRect(
@@ -2176,16 +2310,30 @@ class _RoomScreenState extends State<RoomScreen> {
                                 ),
                               ),
                             ),
+                          if (_explore) ..._explorePins(size),
                         ],
                       ),
                     ),
                   );
                 },
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: _RoomModeSwitch(
+                      explore: _explore,
+                      onChanged: _setExplore,
+                    ),
+                  ),
+                ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Wrap(
+            if (!_explore)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Wrap(
                 alignment: WrapAlignment.spaceEvenly,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 4,
@@ -2230,21 +2378,126 @@ class _RoomScreenState extends State<RoomScreen> {
                 ],
               ),
             ),
-            RoomCutoutDrawer(
-              collapsed: _drawerCollapsed,
-              activeTab: _cutoutTab,
-              cutouts: _cutouts,
-              onToggle: () =>
-                  setState(() => _drawerCollapsed = !_drawerCollapsed),
-              onTabChanged: (tab) => setState(() {
-                _cutoutTab = tab;
-                _drawerCollapsed = false;
-              }),
-              onImport: _importCutout,
-              onPlace: _placeCutout,
-              onDeleteCutout: _deleteCutout,
-            ),
+            if (!_explore)
+              RoomCutoutDrawer(
+                collapsed: _drawerCollapsed,
+                activeTab: _cutoutTab,
+                cutouts: _cutouts,
+                onToggle: () =>
+                    setState(() => _drawerCollapsed = !_drawerCollapsed),
+                onTabChanged: (tab) => setState(() {
+                  _cutoutTab = tab;
+                  _drawerCollapsed = false;
+                }),
+                onImport: _importCutout,
+                onPlace: _placeCutout,
+                onDeleteCutout: _deleteCutout,
+              ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoomModeSwitch extends StatelessWidget {
+  const _RoomModeSwitch({required this.explore, required this.onChanged});
+
+  final bool explore;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('room_mode_switch'),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: IsekaiColors.gold.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _RoomModeSegment(
+              keyValue: const Key('room_build_toggle'),
+              label: 'Construir',
+              icon: Icons.construction,
+              selected: !explore,
+              selectedColor: IsekaiColors.cyan,
+              onTap: () => onChanged(false),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _RoomModeSegment(
+              keyValue: const Key('room_explore_toggle'),
+              label: 'Explorar',
+              icon: Icons.explore_outlined,
+              selected: explore,
+              selectedColor: IsekaiColors.gold,
+              onTap: () => onChanged(true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoomModeSegment extends StatelessWidget {
+  const _RoomModeSegment({
+    required this.keyValue,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.selectedColor,
+    required this.onTap,
+  });
+
+  final Key keyValue;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color selectedColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: Material(
+        color: selected ? selectedColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: keyValue,
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected
+                    ? IsekaiColors.background
+                    : IsekaiColors.goldSoft,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: isekaiSerif,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected
+                      ? IsekaiColors.background
+                      : IsekaiColors.goldSoft,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -785,6 +785,158 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('modo Explorar: pinos Loci, cartao, revisao e editar', (
+    tester,
+  ) async {
+    final image = _writePng();
+    final memoryImage = _writePng('memoria.png');
+    final sceneId = await _db(tester, () => insertEnvironment('Sala explorar'));
+    final cutoutId = await importCutout(
+      tester,
+      sceneId: sceneId,
+      image: image,
+      memoryImage: memoryImage,
+    );
+    await placeFirstCutout(tester, cutoutId: cutoutId);
+    final object = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getRoomObjectsForEnvironment(sceneId),
+    )).single;
+
+    await tester.tap(find.byKey(const Key('room_edit_object_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('room_object_memory_button')),
+    );
+    await tester.tap(find.byKey(const Key('room_object_memory_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('memory_title_field')),
+      'Vaso da avó',
+    );
+    await tester.enterText(
+      find.byKey(const Key('memory_body_field')),
+      'Presente de família',
+    );
+    await tester.enterText(
+      find.byKey(const Key('memory_tags_field')),
+      'sala, familia',
+    );
+    await tester.tap(find.byKey(const Key('memory_image_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('memory_save_button')));
+    await tester.tap(find.byKey(const Key('memory_save_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    expect(find.byKey(const Key('plan_view')), findsOneWidget);
+    expect(find.byKey(const Key('room_mode_switch')), findsOneWidget);
+    expect(find.byKey(Key('locus_pin_${object.id}')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('room_explore_toggle')));
+    await tester.pumpAndSettle();
+    final pin = find.byKey(Key('locus_pin_${object.id}'));
+    expect(pin, findsOneWidget);
+    final pinSize = tester.getSize(pin);
+    expect(pinSize.width, greaterThanOrEqualTo(44));
+    expect(pinSize.height, greaterThanOrEqualTo(44));
+    expect(find.byKey(const Key('room_cutout_drawer')), findsNothing);
+    expect(find.byKey(const Key('room_snap_toggle')), findsNothing);
+    expect(find.byKey(const Key('dress_mode_button')), findsNothing);
+    expect(find.byKey(const Key('room_edit_object_button')), findsNothing);
+    expect(find.byKey(const Key('room_view')), findsOneWidget);
+
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_card')), findsOneWidget);
+    expect(find.byKey(const Key('room_object_sheet')), findsNothing);
+    expect(find.byKey(const Key('room_object_edit_sheet')), findsNothing);
+    expect(find.byKey(const Key('memory_card_title')), findsOneWidget);
+    expect(find.text('Vaso da avó'), findsOneWidget);
+    expect(find.text('Presente de família'), findsOneWidget);
+    expect(find.text('sala'), findsOneWidget);
+    expect(find.text('familia'), findsOneWidget);
+    expect(find.byKey(const Key('memory_card_image')), findsOneWidget);
+    expect(find.text('Loci #1'), findsOneWidget);
+    expect(find.text('Lembrou 0 • Esqueceu 0'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('memory_card_review_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_review_dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('memory_review_remember_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    expect(find.text('Lembrou 1 • Esqueceu 0'), findsOneWidget);
+    var saved = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    )).single;
+    expect(saved.recallOk, 1);
+    expect(saved.recallMiss, 0);
+    expect(saved.lastReviewedAt, isNotNull);
+
+    await tester.tap(find.byKey(const Key('memory_card_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_review_forget_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    expect(find.text('Lembrou 1 • Esqueceu 1'), findsOneWidget);
+    saved = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    )).single;
+    expect(saved.recallOk, 1);
+    expect(saved.recallMiss, 1);
+
+    await tester.tap(find.byKey(const Key('memory_card_edit_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_editor_sheet')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('memory_title_field')),
+      'Vaso restaurado',
+    );
+    await tester.ensureVisible(find.byKey(const Key('memory_save_button')));
+    await tester.tap(find.byKey(const Key('memory_save_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    saved = (await _db(
+      tester,
+      () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+    )).single;
+    expect(saved.title, 'Vaso restaurado');
+    expect(saved.recallOk, 1);
+    expect(saved.recallMiss, 1);
+    expect(find.byKey(Key('locus_pin_${object.id}')), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('locus_pin_${object.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('memory_card_edit_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('memory_delete_button')));
+    await tester.tap(find.byKey(const Key('memory_delete_button')));
+    await tester.pumpAndSettle();
+    await _settleIo(tester);
+    await tester.pump();
+    expect(
+      await _db(
+        tester,
+        () => DatabaseHelper.instance.getObjectMemoriesForEnvironment(sceneId),
+      ),
+      isEmpty,
+    );
+    expect(find.byKey(Key('locus_pin_${object.id}')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('room_build_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_cutout_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('dress_mode_button')), findsOneWidget);
+    expect(find.byKey(Key('locus_pin_${object.id}')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('aba sem recortes avisa sem parecer biblioteca vazia', (
     tester,
   ) async {
