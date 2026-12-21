@@ -29,6 +29,7 @@ Ordem por dependência técnica:
 
 ## Fase 3: Expansão Cognitiva (Futuro)
 - Zoom fractal, contexto aninhado, warping, presets de céu e água.
+- Ideia não agendada: mundo que cresce + livro pop-up + início como mapa de memória — ver `docs/IDEIAS.md` (não altera S9.3 → S9.4 → prefabs → Passo B → Passo C).
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**

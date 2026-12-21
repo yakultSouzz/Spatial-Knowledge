@@ -217,3 +217,10 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **Revisão:** `Lembrei` incrementa `recall_ok`, `Esqueci` incrementa `recall_miss`; ambos atualizam `last_reviewed_at` e `updated_at`. A memória é editável (título, corpo, tags, imagem própria, excluir).
 - **Aviso de aba vazia:** a gaveta distingue biblioteca inteira vazia (`[Importe um recorte para começar]`) de aba sem itens (`Nenhum recorte nesta aba`, `room_cutout_empty_tab`).
 - **Fora do escopo:** S9.3 (mundo contínuo), S9.4 (gavetas inferiores/carrossel), revisão espaçada automática e remoção de fundo.
+
+## Ideia — Mundo que cresce + livro pop-up + início como mapa de memória (não agendada)
+
+- O mundo contínuo do S9.3 pode se aproximar de jogos de construir e expandir, em que a cidade ou o mundo cresce conforme o usuário constrói.
+- Hoje a tela inicial é uma lista. A ideia é transformá-la num panorama espacial, como um livro pop-up: estruturas e ambientes aparecem como volumes que se levantam da página e se ligam às memórias.
+- Cada lugar teria uma coordenada no mundo, e a memória ficaria presa a essa coordenada; assim o usuário enxergaria o mundo inteiro como um mapa de loci.
+- **Status:** ideia, sem implementação, a analisar quando surgir oportunidade (provavelmente junto do S9.3 ou do Passo B/C). Não altera o cronograma S9.3 → S9.4 → prefabs → Passo B → Passo C.
