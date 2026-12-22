@@ -266,12 +266,7 @@ void main() {
       'Conteúdo do novo hotspot',
     );
     await tester.tap(find.byKey(const Key('save_hotspot_button')));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 800));
-    });
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await _settleDb(tester, ms: 500);
 
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byKey(const Key('add_hotspot_button')), findsOneWidget);
@@ -484,6 +479,7 @@ void main() {
     await tester.tap(
       find.byKey(const Key('confirm_delete_environment_button')),
     );
+    await _settleDb(tester, ms: 500);
     await _settleDb(tester, ms: 500);
 
     expect(find.byKey(Key('scene_tile_$sceneId')), findsNothing);
