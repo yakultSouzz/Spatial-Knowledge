@@ -223,4 +223,4 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - O mundo contínuo do S9.3 pode se aproximar de jogos de construir e expandir, em que a cidade ou o mundo cresce conforme o usuário constrói.
 - Hoje a tela inicial é uma lista. A ideia é transformá-la num panorama espacial, como um livro pop-up: estruturas e ambientes aparecem como volumes que se levantam da página e se ligam às memórias.
 - Cada lugar teria uma coordenada no mundo, e a memória ficaria presa a essa coordenada; assim o usuário enxergaria o mundo inteiro como um mapa de loci.
-- **Status:** ideia, sem implementação, a analisar quando surgir oportunidade (provavelmente junto do S9.3 ou do Passo B/C). Não altera o cronograma S9.3 → S9.4 → prefabs → Passo B → Passo C.
+- **Status:** ideia, sem implementação, a analisar quando surgir oportunidade (provavelmente junto do S9.3 ou do Passo B/C). Não altera o cronograma S9.3 → S9.4 → prefabs → Passo B → Passo C. O S9.3.1 entregou apenas chão plano, câmera de andar e controles externos; pop-up, coordenadas de memória no mundo e mundo que cresce continuam fora do escopo.

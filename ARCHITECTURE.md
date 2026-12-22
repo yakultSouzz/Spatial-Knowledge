@@ -154,7 +154,16 @@ Backup: versão 9. `scene_parts.image_path`, `structure_blocks.image_path`, `cut
 - `RoomScreen`: pílula `room_mode_switch` (`room_build_toggle`/`room_explore_toggle`) sobreposta no topo do `Expanded` (não consome altura nem quebra o touch slop dos testes de arraste). Em Explorar esconde ações da AppBar (`dress_mode_button`, Planta/Andar), controles inferiores e a gaveta; pan continua movendo a câmera; toque em pino `locus_pin_<id>` (alvo 44×48) abre `ObjectMemoryCard`; a Planta mostra marcador `room_object_locus_marker_<id>`.
 - `lib/screens/object_memory_card.dart` + `lib/screens/object_memory_edit_sheet.dart`: cartão (título, corpo, tags, imagem, Loci, contadores, última revisão) com editar/revisar (`Lembrei`/`Esqueci` atualizam `recall_ok`/`recall_miss`/`last_reviewed_at`/`updated_at`) e editor com imagem própria, tags e exclusão. Controles de edição do objeto continuam só em Construir.
 - `RoomScreen` ganhou `pickMemoryImage` para testes; `test/locus_pins_test.dart` e testes de banco/migração/importação/backup/cartão cobrem projeção, numeração, cascata, billboard, v13/v9, importação v8 sem memórias e revisão.
-- Limites: posição dos pinos depende da câmera sem pitch (topo pode sair da tela em recortes muito altos próximos); `object_memories` não é `memories` de cena; sem S9.3; validação visual em aparelho real permanece pendente.
+- Limites: posição dos pinos depende da câmera sem pitch (topo pode sair da tela em recortes muito altos próximos); `object_memories` não é `memories` de cena; S9.3.2/S9.3.3 ainda não iniciados; validação visual em aparelho real permanece pendente.
+
+## S9.3.1 — Terreno e andar por fora
+
+- Sem schema (permanece **v13**), sem backup novo (permanece **v9**) e sem dependências: o mundo é geometria pura em `lib/geometry/walk_world.dart`.
+- **Câmera:** `ViewCamera` abstrai `position`, `near`, `viewPoint`, `viewDirection` e `project`; `OrbitCamera` e `WalkCamera` implementam. `Structure3DView.camera` público continua `OrbitCamera` e a órbita usa o mesmo pipeline/gestos; `_activeCamera` seleciona a câmera ativa. `draw_order.dart` e `block_snap.dart` passam a aceitar `ViewCamera`.
+- **Andar:** `ObserverPose` (x, z, yaw, pitch) com olhos a 1,6 m; pitch limitado a −20°…+35°; passo de 1 m com subpassos de 0,05 m; colisão círculo (r 0,3 m) contra a pegada dos blocos, empurrão com folga `1e-6` (nunca tangente/dentro), deslizamento em paredes; blocos com `posY >= 2,0 m` deixam passar por baixo. Pose inicial fica a `max(10 m, 1,5 × raio dos limites)` da borda, olhando para o centro.
+- **Chão e horizonte:** `buildGroundGrid` gera grade global alinhada em 1 m com linhas fortes a cada 10 m (raio 60 m, teto 600 linhas, passo adaptado); o painter recorta no plano próximo e aplica culling de blocos a 300 m da pegada mais próxima. Céu em degradê (`IsekaiColors.background` → `0xFF2B2350`), horizonte guiado pelo pitch e chão escuro são desenhados só em Andar; na órbita o chão/grade antigos permanecem.
+- **Interface:** alternador segmentado Órbita | Andar na barra de comandos (padrão Órbita). Em Andar, adicionar/enquadrar/gaveta somem, Construir volta à órbita, arraste controla yaw/pitch, toque em bloco abre a mesma folha com “Entrar”; barra `structure_walk_bar` tem Passo ◀/▶ com repetição a cada 180 ms ao segurar e `structure_walk_reset` (Reposicionar), com pose exposta em Semantics.
+- Limites: só chão plano (sem relevo, escadas ou elevador); S9.3.2 (entrada contínua por porta) e S9.3.3 (pose salva/culling/desempenho) não foram iniciados; validação em aparelho real e custo com muitos blocos não foram medidos aqui.
 
 ## Stack
 
@@ -172,18 +181,19 @@ Backup: versão 9. `scene_parts.image_path`, `structure_blocks.image_path`, `cut
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/geometry/face_texture.dart`: matemática pura da texturização de faces (subdivisão N×N, recorte no plano próximo preservando UV e recorte `cover`).
-- `lib/geometry/orbit_camera.dart`: câmera orbital pura (yaw/pitch/distância/alvo, projeção, fit e teste de face voltada).
+- `lib/geometry/orbit_camera.dart`: `ViewCamera` (interface comum de projeção/câmera), `OrbitCamera` (yaw/pitch/distância/alvo, projeção, fit e teste de face voltada) e `Vec3.cross`.
+- `lib/geometry/walk_world.dart`: mundo plano/infinito do S9.3.1 — `ObserverPose`, `WalkCamera` em primeira pessoa (pitch −20°…+35°, altura dos olhos 1,6 m), colisão círculo-OBB com deslizamento (raio 0,3 m; só base < 2,0 m bloqueia), pose inicial, culling por distância (300 m) e grade global alinhada (1 m/10 m, teto de 600 linhas).
 - `lib/geometry/outer_faces.dart`: faces externas das caixas, rotação Y, UV, ordenação por profundidade e hit-test.
-- `lib/geometry/draw_order.dart`: ordem de desenho combinada de faces de caixas e triângulos de formas (profundidade média no espaço da câmera + desempate estável para blocos apoiados).
+- `lib/geometry/draw_order.dart`: ordem de desenho combinada de faces de caixas e triângulos de formas (profundidade média no espaço da câmera via `ViewCamera` + desempate estável para blocos apoiados).
 - `lib/geometry/room_objects.dart`: snap/limites/quad/ordem/hit-test dos recortes soltos na sala (S9.1).
 - `lib/models/cutout.dart`, `lib/models/room_object.dart` e `lib/models/object_memory.dart`: biblioteca, instâncias e memória do recorte (S9.1/S9.2).
 - `lib/geometry/locus_pins.dart`, `lib/screens/object_memory_card.dart` e `lib/screens/object_memory_edit_sheet.dart`: projeção do pino Loci, cartão de memória e editor (S9.2).
 - `lib/screens/room_cutout_drawer.dart` e `lib/screens/room_object_edit_sheet.dart`: gaveta de recortes e folha de edição do objeto (S9.1).
-- `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco.
+- `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco; em S9.3.1 aceita `walkMode`/`walkPose`, usa `WalkCamera` ativa e desenha céu em degradê, chão e grade ciano só no modo Andar.
 - `lib/screens/memory_viewer.dart`: visualização/edição de memória com Quill.
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e estruturas e tem o botão **Enquadrar lugares** (`map_fit_button`); estruturas aparecem como nós somente leitura.
 - `lib/screens/room_screen.dart`: sala em primeira pessoa, planta, biblioteca de recortes/objetos soltos (S9.1) e modo Explorar com pinos/cartão/edição de memória por recorte (S9.2).
-- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções.
+- `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções; em S9.3.1 alterna **Órbita | Andar** (`structure_camera_orbit`/`structure_camera_walk`), com barra Passo/Reposicionar, repetição ao segurar e culling em Andar.
 - `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos/memórias de objeto, seed, exportação JSON v9, `replaceAllData`, `getAllSceneParts()` para texturas da vista externa e `getRoomObjectsWithMemoriesForEnvironment` em consulta única.
 - `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).

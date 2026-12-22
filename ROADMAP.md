@@ -62,6 +62,9 @@ Ordem por dependência técnica:
 - [x] **S9.1.1 — Refinos dos recortes na sala** (só interface: nome padrão, dicas, marcador com miniatura, abas em 360 dp, rodapé fixo da folha e ajuda de camada)
 - [x] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci** (memória por recorte em `object_memories`, billboard, numeração Loci estável, revisão e schema v13/backup v9)
 - [ ] **S9.3 — Mundo contínuo interior/exterior**
+  - [x] **S9.3.1 — Terreno e andar por fora** (chão plano/infinito, câmera de andar em primeira pessoa, colisão com blocos de base < 2,0 m, grade alinhada de 1 m/10 m, culling a 300 m e barra Passo/Reposicionar; sem schema ou backup novos)
+  - [ ] **S9.3.2 — Entrada contínua por porta marcada**
+  - [ ] **S9.3.3 — Posição do observador salva e culling/desempenho**
 - [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
 - [ ] **Prefabs e estrutura dentro de estrutura/planeta/portal**
 - [ ] **Passo B — Mundos e pastas**
