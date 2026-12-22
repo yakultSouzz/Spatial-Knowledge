@@ -20,6 +20,12 @@ class Vec3 {
 
   double dot(Vec3 other) => x * other.x + y * other.y + z * other.z;
 
+  Vec3 cross(Vec3 other) => Vec3(
+    y * other.z - z * other.y,
+    z * other.x - x * other.z,
+    x * other.y - y * other.x,
+  );
+
   double get length => math.sqrt(dot(this));
 
   Vec3 normalized() => length < 1e-9 ? Vec3.zero : this * (1 / length);
@@ -47,9 +53,18 @@ class OrbitBounds {
   double get radius => center.distanceTo(max);
 }
 
+/// Superfície mínima usada pelo pintor e pelo hit-test da estrutura.
+abstract interface class ViewCamera {
+  Vec3 get position;
+  double get near;
+  Vec3 viewPoint(Vec3 point);
+  Vec3 viewDirection(Vec3 value);
+  Offset? project(Vec3 point, Size viewport, double focal);
+}
+
 /// Câmera orbital: yaw livre em graus, pitch limitado e distância limitada
 /// pelo tamanho da caixa envolvente. O alvo projeta-se no centro do viewport.
-class OrbitCamera {
+class OrbitCamera implements ViewCamera {
   OrbitCamera({
     this.yaw = 30,
     double pitch = 20,
@@ -78,12 +93,14 @@ class OrbitCamera {
   final double distance;
   final Vec3 target;
   final OrbitBounds bounds;
+  @override
   final double near;
 
   double get minDistance => _minDistance(bounds);
 
   double get maxDistance => _maxDistance(bounds);
 
+  @override
   Vec3 get position {
     final yawRad = yaw * math.pi / 180;
     final pitchRad = pitch * math.pi / 180;
@@ -138,12 +155,15 @@ class OrbitCamera {
     return copyWith(target: fitted.center, bounds: fitted, distance: needed);
   }
 
+  @override
   Vec3 viewPoint(Vec3 point) => viewDirection(point - position);
 
+  @override
   Vec3 viewDirection(Vec3 value) =>
       Vec3(value.dot(right), value.dot(up), value.dot(forward));
 
   /// Nulo quando o ponto está atrás do plano próximo da câmera.
+  @override
   Offset? project(Vec3 point, Size viewport, double focal) {
     final view = viewPoint(point);
     if (view.z < near) return null;
@@ -157,11 +177,3 @@ class OrbitCamera {
 /// Face voltada para a câmera quando a normal aponta para ela.
 bool isFaceFrontFacing(Vec3 normal, Vec3 faceCenter, Vec3 cameraPos) =>
     normal.dot(cameraPos - faceCenter) > 1e-6;
-
-extension _Vec3Cross on Vec3 {
-  Vec3 cross(Vec3 other) => Vec3(
-    y * other.z - z * other.y,
-    z * other.x - x * other.z,
-    x * other.y - y * other.x,
-  );
-}

@@ -1,0 +1,322 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:ske/geometry/block_snap.dart';
+import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/geometry/outer_faces.dart';
+import 'package:ske/models/structure_block.dart';
+
+const double walkEyeHeight = 1.6;
+const double walkObserverRadius = 0.3;
+const double walkBlockBaseHeight = 2.0;
+const double walkDefaultStep = 1.0;
+const double walkMinPitch = -20.0;
+const double walkMaxPitch = 35.0;
+const double walkDefaultFov = 70.0;
+const double walkDefaultNear = 0.05;
+const double walkDefaultDrawDistance = 300.0;
+const double walkDefaultGridRadius = 60.0;
+const double walkDefaultGridSpacing = 1.0;
+const int walkDefaultGridMajorEvery = 10;
+const int walkDefaultGridMaxLines = 600;
+
+/// Pose imutável do observador. A altura dos olhos fica fora da pose porque é
+/// fixa em [walkEyeHeight] e não deve ser persistida como estado de navegação.
+class ObserverPose {
+  const ObserverPose({
+    this.x = 0,
+    this.z = 0,
+    this.yaw = 0,
+    this.pitch = 0,
+  });
+
+  final double x;
+  final double z;
+  final double yaw;
+  final double pitch;
+
+  ObserverPose copyWith({double? x, double? z, double? yaw, double? pitch}) {
+    return ObserverPose(
+      x: x ?? this.x,
+      z: z ?? this.z,
+      yaw: yaw ?? this.yaw,
+      pitch: pitch ?? this.pitch,
+    );
+  }
+
+  String get debugLabel =>
+      'x=${x.toStringAsFixed(2)};z=${z.toStringAsFixed(2)};'
+      'yaw=${yaw.toStringAsFixed(1)};pitch=${pitch.toStringAsFixed(1)}';
+
+  @override
+  String toString() => 'ObserverPose($debugLabel)';
+}
+
+/// Câmera em primeira pessoa com a mesma superfície de projeção da órbita.
+class WalkCamera implements ViewCamera {
+  WalkCamera({
+    required ObserverPose pose,
+    this.fov = walkDefaultFov,
+    this.near = walkDefaultNear,
+  }) : pose = pose.copyWith(
+         pitch: pose.pitch.clamp(walkMinPitch, walkMaxPitch).toDouble(),
+       );
+
+  final ObserverPose pose;
+  final double fov;
+  @override
+  final double near;
+
+  double get yawRad => pose.yaw * math.pi / 180;
+  double get pitchRad => pose.pitch * math.pi / 180;
+
+  @override
+  Vec3 get position => Vec3(pose.x, walkEyeHeight, pose.z);
+
+  Vec3 get forward => Vec3(
+    math.sin(yawRad) * math.cos(pitchRad),
+    math.sin(pitchRad),
+    math.cos(yawRad) * math.cos(pitchRad),
+  ).normalized();
+
+  Vec3 get right => Vec3(math.cos(yawRad), 0, -math.sin(yawRad)).normalized();
+
+  Vec3 get up => forward.cross(right).normalized();
+
+  WalkCamera copyWith({
+    ObserverPose? pose,
+    double? fov,
+    double? near,
+  }) {
+    return WalkCamera(
+      pose: pose ?? this.pose,
+      fov: fov ?? this.fov,
+      near: near ?? this.near,
+    );
+  }
+
+  @override
+  Vec3 viewPoint(Vec3 point) => viewDirection(point - position);
+
+  @override
+  Vec3 viewDirection(Vec3 value) =>
+      Vec3(value.dot(right), value.dot(up), value.dot(forward));
+
+  @override
+  Offset? project(Vec3 point, Size viewport, double focal) {
+    final view = viewPoint(point);
+    if (view.z < near) return null;
+    return Offset(
+      viewport.width / 2 + view.x / view.z * focal,
+      viewport.height / 2 - view.y / view.z * focal,
+    );
+  }
+}
+
+class _Push {
+  const _Push(this.dx, this.dz);
+  final double dx;
+  final double dz;
+}
+
+/// Mundo físico mínimo do modo Andar: colisão circular contra a pegada dos
+/// blocos e movimento com deslizamento.
+class WalkWorld {
+  WalkWorld(
+    Iterable<StructureBlock> blocks, {
+    this.observerRadius = walkObserverRadius,
+    this.obstacleBaseHeight = walkBlockBaseHeight,
+  }) : blocks = List<StructureBlock>.unmodifiable(blocks);
+
+  final List<StructureBlock> blocks;
+  final double observerRadius;
+  final double obstacleBaseHeight;
+
+  bool blocksAt(double x, double z) {
+    for (final block in blocks) {
+      if (block.posY >= obstacleBaseHeight - 1e-9) continue;
+      if (_pushOut(x, z, block) != null) return true;
+    }
+    return false;
+  }
+
+  bool blocksPose(ObserverPose pose) => blocksAt(pose.x, pose.z);
+
+  ObserverPose stepForward(
+    ObserverPose pose, [
+    double distance = walkDefaultStep,
+  ]) => _move(pose, distance);
+
+  ObserverPose stepBack(
+    ObserverPose pose, [
+    double distance = walkDefaultStep,
+  ]) => _move(pose, -distance);
+
+  ObserverPose _move(ObserverPose pose, double forward) {
+    final distance = forward.abs();
+    if (distance < 1e-9) return pose;
+    final yawRad = pose.yaw * math.pi / 180;
+    final totalX = math.sin(yawRad) * forward;
+    final totalZ = math.cos(yawRad) * forward;
+    final steps = math.max(1, (distance / 0.05).ceil());
+    final stepX = totalX / steps;
+    final stepZ = totalZ / steps;
+    var x = pose.x;
+    var z = pose.z;
+    for (var i = 0; i < steps; i++) {
+      x += stepX;
+      z += stepZ;
+      for (var pass = 0; pass < 4; pass++) {
+        var pushed = false;
+        for (final block in blocks) {
+          if (block.posY >= obstacleBaseHeight - 1e-9) continue;
+          final push = _pushOut(x, z, block);
+          if (push == null) continue;
+          x += push.dx;
+          z += push.dz;
+          pushed = true;
+        }
+        if (!pushed) break;
+      }
+    }
+    return pose.copyWith(x: x, z: z);
+  }
+
+  _Push? _pushOut(double x, double z, StructureBlock block) {
+    final bounds = BlockBounds.fromBlock(block);
+    final halfW = bounds.sizeW / 2;
+    final halfD = bounds.sizeD / 2;
+    final local = rotateY(
+      Vec3(x - bounds.posX, 0, z - bounds.posZ),
+      -bounds.rotY,
+    );
+    final closestX = local.x.clamp(-halfW, halfW).toDouble();
+    final closestZ = local.z.clamp(-halfD, halfD).toDouble();
+    var dx = local.x - closestX;
+    var dz = local.z - closestZ;
+    final distanceSquared = dx * dx + dz * dz;
+    final radiusSquared = observerRadius * observerRadius;
+    if (distanceSquared >= radiusSquared) return null;
+    if (distanceSquared > 1e-12) {
+      final distance = math.sqrt(distanceSquared);
+      final push = observerRadius - distance;
+      dx = dx / distance * push;
+      dz = dz / distance * push;
+    } else {
+      final toLeft = local.x + halfW;
+      final toRight = halfW - local.x;
+      final toFront = local.z + halfD;
+      final toBack = halfD - local.z;
+      final smallest = math.min(
+        math.min(toLeft, toRight),
+        math.min(toFront, toBack),
+      );
+      if (smallest == toLeft) {
+        dx = -(toLeft + observerRadius);
+        dz = 0;
+      } else if (smallest == toRight) {
+        dx = toRight + observerRadius;
+        dz = 0;
+      } else if (smallest == toFront) {
+        dx = 0;
+        dz = -(toFront + observerRadius);
+      } else {
+        dx = 0;
+        dz = toBack + observerRadius;
+      }
+    }
+    final world = rotateY(Vec3(dx, 0, dz), bounds.rotY);
+    return _Push(world.x, world.z);
+  }
+}
+
+/// Ponto inicial: fora da borda do conjunto, olhando para o centro.
+ObserverPose initialObserverPose(Iterable<StructureBlock> blocks) {
+  final bounds = boundsForBlocks(blocks);
+  if (bounds.isEmpty) {
+    return const ObserverPose(x: 0, z: 10, yaw: 180, pitch: 0);
+  }
+  final gap = math.max(10.0, bounds.radius * 1.5);
+  final x = bounds.center.x;
+  final z = bounds.max.z + gap;
+  final yaw = math.atan2(bounds.center.x - x, bounds.center.z - z) *
+      180 /
+      math.pi;
+  return ObserverPose(x: x, z: z, yaw: yaw, pitch: 0);
+}
+
+/// Culling horizontal por distância até a pegada do bloco.
+List<StructureBlock> cullBlocksByDistance(
+  Iterable<StructureBlock> blocks,
+  ObserverPose pose, {
+  double maxDistance = walkDefaultDrawDistance,
+}) {
+  final result = <StructureBlock>[];
+  for (final block in blocks) {
+    final bounds = boundsForBlocks([block]);
+    final dx = pose.x < bounds.min.x
+        ? bounds.min.x - pose.x
+        : pose.x > bounds.max.x
+        ? pose.x - bounds.max.x
+        : 0.0;
+    final dz = pose.z < bounds.min.z
+        ? bounds.min.z - pose.z
+        : pose.z > bounds.max.z
+        ? pose.z - bounds.max.z
+        : 0.0;
+    if (math.sqrt(dx * dx + dz * dz) <= maxDistance) result.add(block);
+  }
+  return result;
+}
+
+class GroundGridLine {
+  const GroundGridLine(this.a, this.b, {required this.major});
+
+  final Vec3 a;
+  final Vec3 b;
+  final bool major;
+}
+
+/// Linhas de uma grade global alinhada aos múltiplos de [spacing]. Como as
+/// coordenadas são mundiais, a grade não nada quando o observador anda.
+List<GroundGridLine> buildGroundGrid(
+  ObserverPose pose, {
+  double radius = walkDefaultGridRadius,
+  double spacing = walkDefaultGridSpacing,
+  int majorEvery = walkDefaultGridMajorEvery,
+  int maxLines = walkDefaultGridMaxLines,
+}) {
+  if (spacing <= 0 || radius <= 0 || maxLines <= 0) {
+    return const <GroundGridLine>[];
+  }
+  final minX = ((pose.x - radius) / spacing).floor() * spacing;
+  final maxX = ((pose.x + radius) / spacing).ceil() * spacing;
+  final minZ = ((pose.z - radius) / spacing).floor() * spacing;
+  final maxZ = ((pose.z + radius) / spacing).ceil() * spacing;
+  final countX = ((maxX - minX) / spacing).round() + 1;
+  final countZ = ((maxZ - minZ) / spacing).round() + 1;
+  final total = countX + countZ;
+  final stride = total <= maxLines ? 1 : (total / maxLines).ceil();
+  final lines = <GroundGridLine>[];
+  for (var i = 0; i < countX && lines.length < maxLines; i += stride) {
+    final x = minX + i * spacing;
+    lines.add(
+      GroundGridLine(
+        Vec3(x, 0, minZ),
+        Vec3(x, 0, maxZ),
+        major: (x / spacing).round() % majorEvery == 0,
+      ),
+    );
+  }
+  for (var i = 0; i < countZ && lines.length < maxLines; i += stride) {
+    final z = minZ + i * spacing;
+    lines.add(
+      GroundGridLine(
+        Vec3(minX, 0, z),
+        Vec3(maxX, 0, z),
+        major: (z / spacing).round() % majorEvery == 0,
+      ),
+    );
+  }
+  return lines;
+}

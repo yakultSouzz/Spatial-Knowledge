@@ -25,7 +25,7 @@ class StructureDrawPrimitive {
   final ShapeMeshTriangle? triangle;
 }
 
-double _averageViewDepth(OrbitCamera camera, Iterable<Vec3> points) {
+double _averageViewDepth(ViewCamera camera, Iterable<Vec3> points) {
   var sum = 0.0;
   var count = 0;
   for (final point in points) {
@@ -51,7 +51,7 @@ bool _restsOn(StructureBlock top, StructureBlock bottom) {
 
 List<StructureDrawPrimitive> orderStructurePrimitives({
   required Iterable<StructureBlock> blocks,
-  required OrbitCamera camera,
+  required ViewCamera camera,
   required Offset? Function(Vec3 point) project,
 }) {
   final items = <StructureDrawPrimitive>[];
