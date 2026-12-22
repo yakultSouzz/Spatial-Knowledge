@@ -1,209 +1,253 @@
+import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
-import 'package:ske/models/hotspot.dart';
+import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/geometry/walk_world.dart';
 import 'package:ske/models/scene.dart';
-import 'package:ske/screens/scene_viewer.dart';
+import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
+import 'package:ske/screens/structure_screen.dart';
+import 'package:ske/widgets/structure_3d_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-Future<void> _settle(WidgetTester tester) async {
-  await tester.runAsync(() async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-  });
-  await tester.pump();
-  await tester.pumpAndSettle();
-}
-
-Future<({Scene scene, int perto, int longe, int flutuante})>
-_buildScene() async {
-  final sceneId = await DatabaseHelper.instance.insertScene(
-    Scene(
-      name: 'Andar',
-      imagePath: '/nao-existe.png',
-      createdAt: DateTime.utc(2026, 1, 1),
-      type: 'image',
-    ),
-  );
-  await DatabaseHelper.instance.updateSceneGuides(
-    sceneId,
-    mode: 1,
-    vp1X: 0.5,
-    vp1Y: 0.5,
-    horizonY: 0.5,
-    floorY: 0.5,
-  );
-  final ids = <String, int>{};
-  for (final hotspot in [
-    Hotspot(
-      sceneId: sceneId,
-      xCoord: 0.2,
-      yCoord: 0.9,
-      type: 'memory',
-      label: 'Perto',
-      onGround: true,
-    ),
-    Hotspot(
-      sceneId: sceneId,
-      xCoord: 0.8,
-      yCoord: 0.75,
-      type: 'memory',
-      label: 'Longe',
-      onGround: true,
-    ),
-    Hotspot(
-      sceneId: sceneId,
-      xCoord: 0.35,
-      yCoord: 0.7,
-      type: 'memory',
-      label: 'Flutuante',
-      onGround: false,
-    ),
-  ]) {
-    ids[hotspot.label] = await DatabaseHelper.instance.insertHotspot(hotspot);
+Future<void> _settle(WidgetTester tester, {int ms = 300}) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration(milliseconds: ms ~/ 3));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
   }
-  final scene = (await DatabaseHelper.instance.getSceneById(sceneId))!;
-  return (
-    scene: scene,
-    perto: ids['Perto']!,
-    longe: ids['Longe']!,
-    flutuante: ids['Flutuante']!,
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<(int, int, int)> _fixture({
+  double y = 0,
+  double sizeW = 4,
+  double sizeD = 4,
+  double sizeH = 3,
+  bool withScene = true,
+}) async {
+  final now = DateTime.now();
+  final structureId = await DatabaseHelper.instance.insertStructure(
+    Structure(name: 'Casa', createdAt: now, updatedAt: now),
   );
+  var sceneId = 0;
+  if (withScene) {
+    sceneId = await DatabaseHelper.instance.insertScene(
+      Scene(
+        name: 'Sala externa',
+        imagePath: '',
+        createdAt: now,
+        type: 'environment',
+        width: sizeW,
+        depth: sizeD,
+        height: sizeH,
+      ),
+    );
+  }
+  final blockId = await DatabaseHelper.instance.insertStructureBlock(
+    StructureBlock(
+      structureId: structureId,
+      sceneId: withScene ? sceneId : null,
+      label: 'Base',
+      posX: 0,
+      posY: y,
+      posZ: 0,
+      sizeW: sizeW,
+      sizeD: sizeD,
+      sizeH: sizeH,
+      sortOrder: 0,
+    ),
+  );
+  return (sceneId, structureId, blockId);
 }
 
-double _scale(WidgetTester tester, int id) {
-  return tester
-      .widget<Transform>(find.byKey(Key('hotspot_visual_scale_$id')))
-      .transform
-      .storage[0];
-}
+Structure3DView _view(WidgetTester tester) =>
+    tester.widget<Structure3DView>(find.byType(Structure3DView));
 
-Offset _topLeft(WidgetTester tester, int id) {
-  return tester.getTopLeft(find.byKey(Key('hotspot_$id')));
+Future<void> _pumpScreen(WidgetTester tester, int structureId) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      key: UniqueKey(),
+      localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+      home: StructureScreen(structureId: structureId),
+    ),
+  );
+  await _settle(tester, ms: 500);
 }
 
 void main() {
-  testWidgets('andar aproxima o chão, move para o ponto de fuga e reinicia', (
-    tester,
-  ) async {
-    late Scene scene;
-    late int perto;
-    late int flutuante;
-
-    await tester.runAsync(() async {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfiNoIsolate;
-      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
-      final data = await _buildScene();
-      scene = data.scene;
-      perto = data.perto;
-      flutuante = data.flutuante;
-    });
-
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: scene)));
-    await _settle(tester);
-
-    final basePertoScale = _scale(tester, perto);
-    final baseFlutuanteScale = _scale(tester, flutuante);
-    final basePerto = _topLeft(tester, perto);
-    final labelSize = tester.getSize(find.text('Perto'));
-
-    expect(find.byKey(const Key('walk_toggle_button')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('walk_toggle_button')));
-    await _settle(tester);
-
-    expect(find.byKey(const Key('walk_bar')), findsOneWidget);
-    expect(find.byKey(const Key('add_hotspot_button')), findsNothing);
-    expect(_scale(tester, perto), closeTo(basePertoScale, 1e-9));
-    expect(_topLeft(tester, perto), basePerto);
-
-    await tester.tap(find.byKey(const Key('walk_forward_button')));
-    await _settle(tester);
-
-    expect(_scale(tester, perto), greaterThan(basePertoScale));
-    expect(_scale(tester, flutuante), greaterThan(baseFlutuanteScale));
-    final groundGain = _scale(tester, perto) / basePertoScale;
-    final floatingGain = _scale(tester, flutuante) / baseFlutuanteScale;
-    expect(groundGain, greaterThan(floatingGain));
-    expect(tester.getSize(find.text('Perto')), labelSize);
-    final movedPerto = _topLeft(tester, perto);
-    expect(movedPerto.dx, lessThan(basePerto.dx));
-    expect(movedPerto.dy, greaterThan(basePerto.dy));
-    expect(find.textContaining('Distância'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('walk_toggle_button')));
-    await _settle(tester);
-
-    expect(find.byKey(const Key('walk_bar')), findsNothing);
-    expect(find.byKey(const Key('add_hotspot_button')), findsOneWidget);
-    expect(_scale(tester, perto), closeTo(basePertoScale, 1e-9));
-    expect(_topLeft(tester, perto), basePerto);
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
   });
 
-  testWidgets('arrastar avança e objeto passado fica oculto até recuar', (
+  setUp(() async {
+    for (final structure in await DatabaseHelper.instance.getAllStructures()) {
+      await DatabaseHelper.instance.deleteStructure(structure.id!);
+    }
+    for (final scene in await DatabaseHelper.instance.getAllScenes()) {
+      if (scene.type == 'environment') {
+        await DatabaseHelper.instance.deleteScene(scene.id!);
+      }
+    }
+  });
+
+  testWidgets('alterna Órbita/Andar, anda e reposiciona', (tester) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+
+    expect(find.byKey(const Key('structure_camera_orbit')), findsOneWidget);
+    expect(find.byKey(const Key('structure_camera_walk')), findsOneWidget);
+    expect(_view(tester).walkMode, isFalse);
+    expect(find.byKey(const Key('structure_walk_bar')), findsNothing);
+
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    expect(_view(tester).walkMode, isTrue);
+    expect(find.byKey(const Key('structure_walk_bar')), findsOneWidget);
+    expect(find.byKey(const Key('structure_add_button')), findsNothing);
+    expect(find.byKey(const Key('build_mode_drawer')), findsNothing);
+
+    final start = _view(tester).walkPose!;
+    expect(find.byKey(const Key('structure_walk_pose')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    await _settle(tester);
+    final stepped = _view(tester).walkPose!;
+    expect(stepped.z, lessThan(start.z - 0.5));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_reset')));
+    await _settle(tester);
+    final reset = _view(tester).walkPose!;
+    expect(reset.x, closeTo(start.x, 1e-6));
+    expect(reset.z, closeTo(start.z, 1e-6));
+    expect(reset.yaw, closeTo(start.yaw, 1e-6));
+
+    await _tap(tester, find.byKey(const Key('structure_camera_orbit')));
+    await _settle(tester);
+    expect(_view(tester).walkMode, isFalse);
+    expect(find.byKey(const Key('structure_walk_bar')), findsNothing);
+    expect(find.byKey(const Key('structure_add_button')), findsOneWidget);
+  });
+
+  testWidgets('arrastar olha em volta no modo Andar', (tester) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    final before = _view(tester).walkPose!;
+    await tester.drag(
+      find.byKey(const Key('structure_3d_view')),
+      const Offset(60, -20),
+    );
+    await _settle(tester);
+    final after = _view(tester).walkPose!;
+    expect(after.yaw, greaterThan(before.yaw));
+    expect(after.pitch, greaterThan(before.pitch));
+    expect(after.pitch, lessThanOrEqualTo(walkMaxPitch));
+  });
+
+  testWidgets('colisão barra bloco no chão e deixa passar sob flutuante', (
     tester,
   ) async {
-    late Scene scene;
-    late int perto;
-
+    late int groundedId;
+    late int floatingId;
     await tester.runAsync(() async {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfiNoIsolate;
-      await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
-      final data = await _buildScene();
-      scene = data.scene;
-      perto = data.perto;
+      groundedId = (await _fixture()).$2;
+      floatingId = (await _fixture(y: 2.0, sizeH: 1.0)).$2;
     });
 
-    await tester.pumpWidget(MaterialApp(home: SceneViewer(scene: scene)));
+    await _pumpScreen(tester, groundedId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('walk_toggle_button')));
-    await _settle(tester);
-
-    final gesture = find.byKey(const Key('walk_gesture_area'));
-    await tester.drag(gesture, const Offset(0, -120));
-    await _settle(tester);
-    expect(find.textContaining('Distância'), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('walk_distance_label'))).data,
-      isNot('Distância 0%'),
-    );
-
-    for (var i = 0; i < 12; i++) {
-      final button = find.byKey(const Key('walk_forward_button'));
-      if (tester.widget<TextButton>(button).onPressed == null) {
-        break;
-      }
-      await tester.tap(button);
-      await tester.pump();
+    for (var i = 0; i < 15; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
     }
     await _settle(tester);
+    final blocked = _view(tester).walkPose!;
+    expect(blocked.z, greaterThanOrEqualTo(2.29));
+    final world = WalkWorld([
+      StructureBlock(
+        structureId: groundedId,
+        posY: 0,
+        sizeW: 4,
+        sizeD: 4,
+        sizeH: 3,
+      ),
+    ]);
+    expect(world.blocksPose(blocked), isFalse);
+    for (var i = 0; i < 4; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    }
+    await _settle(tester);
+    expect(_view(tester).walkPose!.z, closeTo(blocked.z, 0.02));
 
-    final opacity = tester
-        .widget<AnimatedOpacity>(find.byKey(Key('hotspot_walk_opacity_$perto')))
-        .opacity;
-    final ignoring = tester
-        .widget<IgnorePointer>(find.byKey(Key('hotspot_walk_ignore_$perto')))
-        .ignoring;
-    expect(opacity, 0);
-    expect(ignoring, isTrue);
+    await _pumpScreen(tester, floatingId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    for (var i = 0; i < 15; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    }
+    await _settle(tester);
+    expect(_view(tester).walkPose!.z, lessThan(0));
+  });
 
-    await tester.tap(find.byKey(const Key('walk_back_button')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+  testWidgets('tocar num bloco no modo Andar abre a folha com Entrar', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture(withScene: true)).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
 
-    expect(
-      tester
-          .widget<AnimatedOpacity>(
-            find.byKey(Key('hotspot_walk_opacity_$perto')),
-          )
-          .opacity,
-      1,
+    final view = _view(tester);
+    final camera = WalkCamera(pose: view.walkPose!);
+    final size = tester.getSize(find.byKey(const Key('structure_3d_view')));
+    final local = camera.project(
+      const Vec3(0, 1.5, 2),
+      size,
+      structureFocalFor(size),
+    )!;
+    await tester.tapAt(
+      tester.getTopLeft(find.byKey(const Key('structure_3d_view'))) + local,
     );
-    expect(
-      tester
-          .widget<IgnorePointer>(find.byKey(Key('hotspot_walk_ignore_$perto')))
-          .ignoring,
-      isFalse,
-    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('structure_enter_button')), findsOneWidget);
+  });
+
+  testWidgets('modo Andar cabe em 360x640 sem overflow', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    await _settle(tester);
+    expect(find.byKey(const Key('structure_walk_bar')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -199,7 +199,7 @@ class WalkWorld {
     if (distanceSquared >= radiusSquared) return null;
     if (distanceSquared > 1e-12) {
       final distance = math.sqrt(distanceSquared);
-      final push = observerRadius - distance;
+      final push = observerRadius - distance + 1e-6;
       dx = dx / distance * push;
       dz = dz / distance * push;
     } else {
@@ -212,17 +212,17 @@ class WalkWorld {
         math.min(toFront, toBack),
       );
       if (smallest == toLeft) {
-        dx = -(toLeft + observerRadius);
+        dx = -(toLeft + observerRadius + 1e-6);
         dz = 0;
       } else if (smallest == toRight) {
-        dx = toRight + observerRadius;
+        dx = toRight + observerRadius + 1e-6;
         dz = 0;
       } else if (smallest == toFront) {
         dx = 0;
-        dz = -(toFront + observerRadius);
+        dz = -(toFront + observerRadius + 1e-6);
       } else {
         dx = 0;
-        dz = toBack + observerRadius;
+        dz = toBack + observerRadius + 1e-6;
       }
     }
     final world = rotateY(Vec3(dx, 0, dz), bounds.rotY);

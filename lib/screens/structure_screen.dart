@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
@@ -5,6 +7,7 @@ import 'package:ske/geometry/block_placement.dart';
 import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
+import 'package:ske/geometry/walk_world.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
@@ -47,6 +50,8 @@ const List<int> _shapeColors = [
 
 String _shapeName(String shape) => _shapeNames[shape] ?? 'Forma';
 
+enum _StructureCameraMode { orbit, walk }
+
 class StructureScreen extends StatefulWidget {
   const StructureScreen({
     super.key,
@@ -71,7 +76,10 @@ class _UndoEntry {
 class _StructureScreenState extends State<StructureScreen> {
   late Future<_StructureData> _future;
   StructureViewMode? _viewMode;
+  _StructureCameraMode _cameraMode = _StructureCameraMode.orbit;
   OrbitCamera? _camera;
+  ObserverPose? _walkPose;
+  WalkWorld? _walkWorld;
   int? _selectedBlockId;
   Size _viewportSize = const Size(800, 600);
   bool _cameraMovedManually = false;
@@ -109,6 +117,8 @@ class _StructureScreenState extends State<StructureScreen> {
       viewport: _viewportSize,
       focal: structureFocalFor(_viewportSize),
     );
+    _walkWorld = WalkWorld(data.blocks);
+    _walkPose ??= initialObserverPose(data.blocks);
     setState(() {
       if (_camera == null) {
         _camera = camera;
@@ -209,7 +219,44 @@ class _StructureScreenState extends State<StructureScreen> {
       _highlightedFacePartType = null;
       if (enabled) {
         _viewMode = StructureViewMode.outside;
+        _cameraMode = _StructureCameraMode.orbit;
       }
+    });
+  }
+
+  void _setCameraMode(_StructureCameraMode mode, _StructureData data) {
+    setState(() {
+      _cameraMode = mode;
+      _selectedBlockId = null;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+      if (mode == _StructureCameraMode.walk) {
+        _buildMode = false;
+        _walkWorld = WalkWorld(data.blocks);
+        _walkPose ??= initialObserverPose(data.blocks);
+      }
+    });
+  }
+
+  void _resetWalk(_StructureData data) {
+    setState(() {
+      _walkWorld = WalkWorld(data.blocks);
+      _walkPose = initialObserverPose(data.blocks);
+      _selectedBlockId = null;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+  }
+
+  void _stepWalk(_StructureData data, bool forward) {
+    final world = _walkWorld ?? WalkWorld(data.blocks);
+    final pose = _walkPose ?? initialObserverPose(data.blocks);
+    setState(() {
+      _walkWorld = world;
+      _walkPose = forward ? world.stepForward(pose) : world.stepBack(pose);
+      _selectedBlockId = null;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
     });
   }
 
@@ -229,7 +276,11 @@ class _StructureScreenState extends State<StructureScreen> {
 
   void _refitForViewport(Size size, _StructureData data) {
     final camera = _camera;
-    if (camera == null || _cameraMovedManually) return;
+    if (camera == null ||
+        _cameraMovedManually ||
+        _cameraMode != _StructureCameraMode.orbit) {
+      return;
+    }
     _camera = camera.fitTo(
       boundsForBlocks(data.blocks),
       viewport: size,
@@ -1195,6 +1246,13 @@ class _StructureScreenState extends State<StructureScreen> {
         final structure = data.structure!;
         final ascending = data.blocks;
         final displayBlocks = ascending.reversed.toList();
+        final walkMode =
+            _cameraMode == _StructureCameraMode.walk &&
+            _viewMode == StructureViewMode.outside &&
+            _walkPose != null;
+        final walkBlocks = walkMode
+            ? cullBlocksByDistance(data.blocks, _walkPose!)
+            : data.blocks;
         final totalHeight = ascending.fold<double>(
           0,
           (sum, block) => sum + block.sizeH,
@@ -1215,9 +1273,14 @@ class _StructureScreenState extends State<StructureScreen> {
               ),
               _StructureCommandBar(
                 outside: _viewMode == StructureViewMode.outside,
+                walkMode: walkMode,
                 cameraReady: _camera != null,
+                cameraMode: _cameraMode,
                 onAdd: () => _showAddSheet(data),
                 onResetCamera: () => _resetCamera(data),
+                onOrbit: () =>
+                    _setCameraMode(_StructureCameraMode.orbit, data),
+                onWalk: () => _setCameraMode(_StructureCameraMode.walk, data),
                 viewMenu: _viewMenu(data),
               ),
               Expanded(
@@ -1229,12 +1292,22 @@ class _StructureScreenState extends State<StructureScreen> {
                               children: [
                                 Positioned.fill(
                                   child: Structure3DView(
-                                    blocks: data.blocks,
+                                    blocks: walkBlocks,
                                     scenes: data.scenes,
                                     parts: data.parts,
                                     camera: _camera!,
                                     selectedBlockId: _selectedBlockId,
                                     buildMode: _buildMode,
+                                    walkMode: walkMode,
+                                    walkPose: _walkPose,
+                                    onWalkPoseChanged: (pose) {
+                                      setState(() {
+                                        _walkPose = pose;
+                                        _selectedBlockId = null;
+                                        _highlightedBlockId = null;
+                                        _highlightedFacePartType = null;
+                                      });
+                                    },
                                     highlightedBlockId: _highlightedBlockId,
                                     highlightedFacePartType:
                                         _highlightedFacePartType,
@@ -1389,6 +1462,13 @@ class _StructureScreenState extends State<StructureScreen> {
                         ],
                       ),
               ),
+              if (walkMode)
+                _StructureWalkBar(
+                  pose: _walkPose!,
+                  onBack: () => _stepWalk(data, false),
+                  onForward: () => _stepWalk(data, true),
+                  onReset: () => _resetWalk(data),
+                ),
             ],
           ),
         );
@@ -1510,16 +1590,24 @@ class _ModeSegment extends StatelessWidget {
 class _StructureCommandBar extends StatelessWidget {
   const _StructureCommandBar({
     required this.outside,
+    required this.walkMode,
     required this.cameraReady,
+    required this.cameraMode,
     required this.onAdd,
     required this.onResetCamera,
+    required this.onOrbit,
+    required this.onWalk,
     required this.viewMenu,
   });
 
   final bool outside;
+  final bool walkMode;
   final bool cameraReady;
+  final _StructureCameraMode cameraMode;
   final VoidCallback onAdd;
   final VoidCallback onResetCamera;
+  final VoidCallback onOrbit;
+  final VoidCallback onWalk;
   final PopupMenuButton<String> viewMenu;
 
   @override
@@ -1534,21 +1622,32 @@ class _StructureCommandBar extends StatelessWidget {
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                _CommandButton(
-                  buttonKey: const Key('structure_add_button'),
-                  icon: Icons.add,
-                  label: 'Adicionar',
-                  onPressed: onAdd,
-                ),
-                const SizedBox(width: 6),
-                if (outside && cameraReady)
+                if (!walkMode) ...[
+                  _CommandButton(
+                    buttonKey: const Key('structure_add_button'),
+                    icon: Icons.add,
+                    label: 'Adicionar',
+                    onPressed: onAdd,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (outside) ...[
+                  _StructureCameraToggle(
+                    mode: cameraMode,
+                    onOrbit: onOrbit,
+                    onWalk: onWalk,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (outside && cameraReady && !walkMode) ...[
                   _CommandButton(
                     buttonKey: const Key('structure_reset_camera'),
                     icon: Icons.filter_center_focus,
                     label: 'Enquadrar',
                     onPressed: onResetCamera,
                   ),
-                if (outside && cameraReady) const SizedBox(width: 6),
+                  const SizedBox(width: 6),
+                ],
                 SizedBox(
                   height: 44,
                   child: viewMenu,
@@ -1557,6 +1656,112 @@ class _StructureCommandBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StructureCameraToggle extends StatelessWidget {
+  const _StructureCameraToggle({
+    required this.mode,
+    required this.onOrbit,
+    required this.onWalk,
+  });
+
+  final _StructureCameraMode mode;
+  final VoidCallback onOrbit;
+  final VoidCallback onWalk;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('structure_camera_toggle'),
+      height: 44,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: IsekaiColors.cyanDim),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CameraSegment(
+            segmentKey: const Key('structure_camera_orbit'),
+            label: 'Órbita',
+            icon: Icons.threed_rotation,
+            selected: mode == _StructureCameraMode.orbit,
+            onTap: onOrbit,
+          ),
+          const SizedBox(width: 2),
+          _CameraSegment(
+            segmentKey: const Key('structure_camera_walk'),
+            label: 'Andar',
+            icon: Icons.directions_walk,
+            selected: mode == _StructureCameraMode.walk,
+            onTap: onWalk,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CameraSegment extends StatelessWidget {
+  const _CameraSegment({
+    required this.segmentKey,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key segmentKey;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 66,
+      height: 36,
+      child: Material(
+        color: selected ? IsekaiColors.cyan : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+        child: InkWell(
+          key: segmentKey,
+          borderRadius: BorderRadius.circular(7),
+          onTap: onTap,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected
+                      ? IsekaiColors.background
+                      : IsekaiColors.cyan,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? IsekaiColors.background
+                        : IsekaiColors.cyan,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1587,6 +1792,142 @@ class _CommandButton extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: IsekaiColors.goldSoft,
           side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.45)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StructureWalkBar extends StatelessWidget {
+  const _StructureWalkBar({
+    required this.pose,
+    required this.onBack,
+    required this.onForward,
+    required this.onReset,
+  });
+
+  final ObserverPose pose;
+  final VoidCallback onBack;
+  final VoidCallback onForward;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('structure_walk_bar'),
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surface,
+        border: Border(
+          top: BorderSide(color: IsekaiColors.cyanDim.withValues(alpha: 0.5)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _HoldRepeatButton(
+              buttonKey: const Key('structure_walk_step_back'),
+              label: '◀ Passo',
+              onPressed: onBack,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _HoldRepeatButton(
+              buttonKey: const Key('structure_walk_step_forward'),
+              label: 'Passo ▶',
+              onPressed: onForward,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Semantics(
+            key: const Key('structure_walk_pose'),
+            label: pose.debugLabel,
+            child: const SizedBox(width: 1, height: 1),
+          ),
+          const SizedBox(width: 2),
+          TextButton(
+            key: const Key('structure_walk_reset'),
+            onPressed: onReset,
+            style: TextButton.styleFrom(
+              foregroundColor: IsekaiColors.goldSoft,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const Text('Reposicionar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HoldRepeatButton extends StatefulWidget {
+  const _HoldRepeatButton({
+    required this.buttonKey,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  State<_HoldRepeatButton> createState() => _HoldRepeatButtonState();
+}
+
+class _HoldRepeatButtonState extends State<_HoldRepeatButton> {
+  Timer? _timer;
+
+  void _startRepeat() {
+    _timer?.cancel();
+    widget.onPressed();
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 180),
+      (_) => widget.onPressed(),
+    );
+  }
+
+  void _stopRepeat() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  void dispose() {
+    _stopRepeat();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: widget.buttonKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onPressed,
+      onLongPressStart: (_) => _startRepeat(),
+      onLongPressEnd: (_) => _stopRepeat(),
+      onLongPressCancel: _stopRepeat,
+      child: Container(
+        height: 44,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: IsekaiColors.surfaceHigh,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: IsekaiColors.cyan.withValues(alpha: 0.55)),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            widget.label,
+            style: const TextStyle(
+              fontFamily: isekaiSerif,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: IsekaiColors.cyan,
+            ),
+          ),
         ),
       ),
     );

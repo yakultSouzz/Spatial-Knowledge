@@ -9,6 +9,7 @@ import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/geometry/shape_meshes.dart';
+import 'package:ske/geometry/walk_world.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure_block.dart';
@@ -103,6 +104,9 @@ class Structure3DView extends StatefulWidget {
     required this.onSelectBlock,
     required this.onViewportChanged,
     this.buildMode = false,
+    this.walkMode = false,
+    this.walkPose,
+    this.onWalkPoseChanged,
     this.highlightedBlockId,
     this.highlightedFacePartType,
     this.onFaceTap,
@@ -117,6 +121,9 @@ class Structure3DView extends StatefulWidget {
   final ValueChanged<StructureBlock?> onSelectBlock;
   final ValueChanged<Size> onViewportChanged;
   final bool buildMode;
+  final bool walkMode;
+  final ObserverPose? walkPose;
+  final ValueChanged<ObserverPose>? onWalkPoseChanged;
   final int? highlightedBlockId;
   final String? highlightedFacePartType;
   final ValueChanged<StructureFaceHit>? onFaceTap;
@@ -132,6 +139,8 @@ class _Structure3DViewState extends State<Structure3DView> {
   Size? _reportedSize;
   Offset? _tapPoint;
   Offset? _lastFocalPoint;
+  ObserverPose? _walkStartPose;
+  Offset? _walkStartFocalPoint;
 
   @override
   void initState() {
@@ -203,23 +212,25 @@ class _Structure3DViewState extends State<Structure3DView> {
     }
   }
 
+  WalkCamera? get _walkCamera => widget.walkMode && widget.walkPose != null
+      ? WalkCamera(pose: widget.walkPose!)
+      : null;
+
+  ViewCamera get _activeCamera => _walkCamera ?? widget.camera;
+
   List<OuterFace> _faces(Size size) {
-    Offset? project(Vec3 p) =>
-        widget.camera.project(p, size, structureFocalFor(size));
+    final camera = _activeCamera;
+    Offset? project(Vec3 p) => camera.project(p, size, structureFocalFor(size));
     return sortFacesByDepth(
       widget.blocks
           .expand(boxOuterFaces)
           .where(
             (face) =>
                 face.partType != 'piece_floor' &&
-                isFaceFrontFacing(
-                  face.normal,
-                  face.center,
-                  widget.camera.position,
-                ) &&
+                isFaceFrontFacing(face.normal, face.center, camera.position) &&
                 project(face.center) != null,
           ),
-      widget.camera.position,
+      camera.position,
     );
   }
 
@@ -227,6 +238,7 @@ class _Structure3DViewState extends State<Structure3DView> {
 
   void _handleTap(Offset point, Size size) {
     final focal = structureFocalFor(size);
+    final camera = _activeCamera;
     if (widget.buildMode && widget.selectedBlockId != null) {
       final selected = widget.blocks
           .where((b) => b.id == widget.selectedBlockId)
@@ -235,7 +247,7 @@ class _Structure3DViewState extends State<Structure3DView> {
         final face = faceHitTest(
           selected.first,
           point,
-          widget.camera,
+          camera,
           size,
           focal,
         );
@@ -247,7 +259,7 @@ class _Structure3DViewState extends State<Structure3DView> {
         }
       }
     }
-    Offset? project(Vec3 p) => widget.camera.project(p, size, focal);
+    Offset? project(Vec3 p) => camera.project(p, size, focal);
     final faces = _faces(size);
     for (final face in faces.reversed) {
       if (faceContainsScreenPoint(face, point, project)) {
@@ -257,12 +269,12 @@ class _Structure3DViewState extends State<Structure3DView> {
     }
     final shapes = sortShapeBlocksByDepth(
       widget.blocks.where((block) => block.shape != 'box'),
-      widget.camera.position,
+      camera.position,
     );
     for (final block in shapes.reversed) {
       final mesh = shapeMeshFor(block);
       for (final triangle in mesh.triangles) {
-        if (!shapeTriangleFrontFacing(triangle, widget.camera.position)) {
+        if (!shapeTriangleFrontFacing(triangle, camera.position)) {
           continue;
         }
         if (shapeTriangleContainsScreenPoint(triangle, point, project)) {
@@ -275,11 +287,12 @@ class _Structure3DViewState extends State<Structure3DView> {
   }
 
   ({StructureBlock block, Offset point})? _selectedLabel(Size size) {
+    if (widget.walkMode) return null;
     final id = widget.selectedBlockId;
     if (id == null) return null;
     for (final block in widget.blocks) {
       if (block.id != id) continue;
-      final point = widget.camera.project(
+      final point = _activeCamera.project(
         Vec3(block.posX, block.posY + block.sizeH, block.posZ),
         size,
         structureFocalFor(size),
@@ -320,10 +333,30 @@ class _Structure3DViewState extends State<Structure3DView> {
             if (point != null) _handleTap(point, size);
           },
           onScaleStart: (details) {
-            _scaleStartDistance = widget.camera.distance;
+            if (widget.walkMode && widget.walkPose != null) {
+              _walkStartPose = widget.walkPose;
+              _walkStartFocalPoint = details.focalPoint;
+              return;
+            }
+            final camera = widget.camera;
+            _scaleStartDistance = camera.distance;
             _lastFocalPoint = details.focalPoint;
           },
           onScaleUpdate: (details) {
+            if (widget.walkMode && widget.walkPose != null) {
+              final start = _walkStartPose ?? widget.walkPose!;
+              final focalStart = _walkStartFocalPoint ?? details.focalPoint;
+              final delta = details.focalPoint - focalStart;
+              widget.onWalkPoseChanged?.call(
+                start.copyWith(
+                  yaw: start.yaw + delta.dx * 0.35,
+                  pitch: (start.pitch - delta.dy * 0.25)
+                      .clamp(walkMinPitch, walkMaxPitch)
+                      .toDouble(),
+                ),
+              );
+              return;
+            }
             final camera = widget.camera;
             final previous = _lastFocalPoint ?? details.focalPoint;
             final delta = details.focalPoint - previous;
@@ -343,7 +376,8 @@ class _Structure3DViewState extends State<Structure3DView> {
               blocks: widget.blocks,
               scenes: widget.scenes,
               parts: widget.parts,
-              camera: widget.camera,
+              camera: _activeCamera,
+              walkCamera: _walkCamera,
               focal: structureFocalFor(size),
               images: _images,
               selectedBlockId: widget.selectedBlockId,
@@ -415,6 +449,7 @@ class _StructurePainter extends CustomPainter {
     required this.scenes,
     required this.parts,
     required this.camera,
+    required this.walkCamera,
     required this.focal,
     required this.images,
     required this.selectedBlockId,
@@ -425,7 +460,8 @@ class _StructurePainter extends CustomPainter {
   final List<StructureBlock> blocks;
   final Map<int, Scene> scenes;
   final Map<int, List<ScenePart>> parts;
-  final OrbitCamera camera;
+  final ViewCamera camera;
+  final WalkCamera? walkCamera;
   final double focal;
   final Map<String, ui.Image> images;
   final int? selectedBlockId;
@@ -437,11 +473,15 @@ class _StructurePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = IsekaiColors.background,
-    );
-    _ground(canvas, size);
+    if (walkCamera != null) {
+      _walkBackground(canvas, size, walkCamera!);
+    } else {
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = IsekaiColors.background,
+      );
+      _ground(canvas, size);
+    }
     _blockShadows(canvas, size);
     final items = orderStructurePrimitives(
       blocks: blocks,
@@ -466,6 +506,91 @@ class _StructurePainter extends CustomPainter {
       }
       _shape(canvas, size, block, ShapeMesh(triangles));
     }
+  }
+
+  void _walkBackground(Canvas canvas, Size size, WalkCamera camera) {
+    final horizon = (size.height / 2 + math.tan(camera.pitchRad) * focal)
+        .clamp(-size.height * 4, size.height * 5)
+        .toDouble();
+    final skyBottom = horizon.clamp(0.0, size.height).toDouble();
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [IsekaiColors.background, Color(0xFF2B2350)],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+    );
+    final groundTop = horizon.clamp(0.0, size.height).toDouble();
+    if (groundTop < size.height) {
+      canvas.drawRect(
+        Rect.fromLTRB(0, groundTop, size.width, size.height),
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF101322), Color(0xFF07090F)],
+          ).createShader(
+            Rect.fromLTRB(0, groundTop, size.width, size.height),
+          ),
+      );
+    }
+    final lines = buildGroundGrid(camera.pose);
+    for (final line in lines) {
+      final segment = _clipProjectLine(line.a, line.b, size, camera);
+      if (segment == null) continue;
+      final midX = (line.a.x + line.b.x) / 2;
+      final midZ = (line.a.z + line.b.z) / 2;
+      final distance = math.sqrt(
+        math.pow(midX - camera.pose.x, 2) +
+            math.pow(midZ - camera.pose.z, 2),
+      );
+      final fade = (1 - distance / walkDefaultGridRadius)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      if (fade <= 0) continue;
+      final base = line.major ? 0.34 : 0.16;
+      canvas.drawLine(
+        segment.a,
+        segment.b,
+        Paint()
+          ..color = IsekaiColors.cyan.withValues(alpha: base * fade)
+          ..strokeWidth = line.major ? 1.4 : 1.0,
+      );
+    }
+    if (skyBottom > 0) {
+      canvas.drawLine(
+        Offset(0, skyBottom),
+        Offset(size.width, skyBottom),
+        Paint()
+          ..color = IsekaiColors.cyanDim.withValues(alpha: 0.22)
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  ({Offset a, Offset b})? _clipProjectLine(
+    Vec3 a,
+    Vec3 b,
+    Size size,
+    WalkCamera camera,
+  ) {
+    var va = camera.viewPoint(a);
+    var vb = camera.viewPoint(b);
+    if (va.z < camera.near && vb.z < camera.near) return null;
+    if (va.z < camera.near) {
+      final t = (camera.near - va.z) / (vb.z - va.z);
+      va = va + (vb - va) * t;
+    } else if (vb.z < camera.near) {
+      final t = (camera.near - vb.z) / (va.z - vb.z);
+      vb = vb + (va - vb) * t;
+    }
+    Offset project(Vec3 view) => Offset(
+      size.width / 2 + view.x / view.z * focal,
+      size.height / 2 - view.y / view.z * focal,
+    );
+    return (a: project(va), b: project(vb));
   }
 
   void _blockShadows(Canvas canvas, Size size) {
@@ -835,6 +960,7 @@ class _StructurePainter extends CustomPainter {
       old.scenes != scenes ||
       old.parts != parts ||
       old.camera != camera ||
+      old.walkCamera != walkCamera ||
       old.focal != focal ||
       old.images != images ||
       old.selectedBlockId != selectedBlockId ||

@@ -336,7 +336,7 @@ StructureBlock candidateBlock({
 OuterFace? faceHitTestBox(
   StructureBlock block,
   Offset point,
-  OrbitCamera camera,
+  ViewCamera camera,
   Size size,
   double focal,
 ) {
@@ -367,7 +367,7 @@ OuterFace? faceHitTestBox(
 OuterFace? faceHitTest(
   StructureBlock block,
   Offset point,
-  OrbitCamera camera,
+  ViewCamera camera,
   Size size,
   double focal,
 ) {
