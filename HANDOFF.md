@@ -1,7 +1,7 @@
 # HANDOFF - Spatial Knowledge
 
-**Data:** 2026-12-22
-**Ciclo:** 02 (em andamento — S8.1 a S9.3.1 entregues; CI do S9.3.1 a confirmar)
+**Data:** 2026-12-23
+**Ciclo:** 02 (em andamento — S8.1 a S9.3.2 entregues; CI do S9.3.1/S9.3.2 a confirmar)
 
 ## Visão Geral do Projeto
 
@@ -10,12 +10,12 @@
 
 ## Status Atual
 
-- **Fase:** 9 em andamento (Ciclo 02); S9.3.1 concluído; próximo marco é S9.3.2 (entrada contínua por porta marcada).
-- **Schema:** SQLite v13 (`object_memories` + `room_objects.billboard`); **sem mudança no S9.3.1**.
-- **Backup:** `.zip` v9 com imagens de objetos e memórias; importação compatível com v1–v9 (v10+ rejeitada); **sem mudança no S9.3.1**.
-- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1 (run `#88` verde em `7cb2fcb`); S9.2/S9.2.1 verdes em `origin/main`; CI do push do S9.3.1 a confirmar (`gh` sem login — não conferido).
+- **Fase:** 9 em andamento (Ciclo 02); S9.3.2 concluído; próximo marco é S9.3.3 (posição do observador salva e culling/desempenho).
+- **Schema:** SQLite v14 (`structure_blocks.door_face`, além de `object_memories` + `room_objects.billboard`).
+- **Backup:** `.zip` v10 com imagens de objetos/memórias e `structureBlocks.door_face`; importação compatível com v1–v10 (v11+ rejeitada).
+- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1 (run `#88` verde em `7cb2fcb`); S9.2/S9.2.1 verdes em `origin/main`; CI dos pushes do S9.3.1/S9.3.2 a confirmar (`gh` sem login — não conferido).
 - **Análise:** `flutter analyze --no-pub` limpo; `git diff --check` limpo.
-- **Pendência crítica:** validação visual real no aparelho da S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1 (cores, gaveta recolhível, chip, campo "Prof.", ordem de desenho, pad, mapa, hit-test de face, marcador Loci na Planta, pinos 44×48, cartão/revisão, billboard ao andar, céu/chão/grade do modo Andar, colisão e repetição do passo).
+- **Pendência crítica:** validação visual real no aparelho da S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2 (cores, gaveta recolhível, chip, campo "Prof.", ordem de desenho, pad, mapa, hit-test de face, marcador Loci na Planta, pinos 44×48, cartão/revisão, billboard ao andar, céu/chão/grade do modo Andar, colisão e repetição do passo, marcador de porta, fade e alinhamento da entrada/saída).
 - **Aviso não-bloqueante:** KGP/`share_plus` (`WARNING`); não impede build nem testes.
 
 ## Mudança de Direção (histórico)
@@ -27,11 +27,11 @@
 
 - **Gerenciamento de estado:** Riverpod.
 - **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste, rotação e ordem de desenho por face/triângulo (`draw_order.dart`) sobre a interface `ViewCamera`; `OrbitCamera` (órbita) e `WalkCamera` (primeira pessoa, S9.3.1) compartilham projeção, hit-test e ordenação.
-- **Persistência:** SQLite (`sqflite`) com migrações — schema v13.
-- **Backup:** `.zip` v9 com imagens, importação v1–v9.
-- **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only; **S9.3.1** acrescenta modo Andar por fora com chão plano/infinito em grade alinhada, `WalkWorld` (colisão círculo-OBB com deslizamento; só base < 2,0 m bloqueia; blocos acima passam por baixo), culling a 300 m e alternador Órbita | Andar.
+- **Persistência:** SQLite (`sqflite`) com migrações — schema v14.
+- **Backup:** `.zip` v10 com imagens, importação v1–v10.
+- **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only; **S9.3.1** acrescenta modo Andar por fora com chão plano/infinito em grade alinhada, `WalkWorld` (colisão círculo-OBB com deslizamento; só base < 2,0 m bloqueia; blocos acima passam por baixo), culling a 300 m e alternador Órbita | Andar; **S9.3.2** marca porta em uma face do bloco, desenha contorno dourado na vista externa, mostra `Entrar` perto da porta, faz fade até `RoomScreen` na entrada correspondente e retorna por `Sair` à pose externa.
 - **Sala:** recortes PNG da galeria e objetos soltos (S9.1/S9.1.1, schema v12/backup v8); **S9.2** acrescenta memória por recorte (`object_memories`, `image_path` própria, tags, revisão), número Loci estável por ambiente, billboard e modo Explorar com pinos/cartão/editor (schema v13/backup v9).
-- **Interface:** Modo Construir/Gaveta recolhível por arrasto, chip de dica único, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer. A câmera reenquadra sozinha ao mudar a área visível só enquanto o usuário não a moveu manualmente. Em S9.3.1, Andar usa barra Passo ◀/▶ (repetição ao segurar), Reposicionar, arraste yaw/pitch e a mesma folha de bloco com “Entrar”.
+- **Interface:** Modo Construir/Gaveta recolhível por arrasto, chip de dica único, cards de formas, acento ciano `#00BCD4`, pad de movimento e ações de duplicar/mover/desfazer. A câmera reenquadra sozinha ao mudar a área visível só enquanto o usuário não a moveu manualmente. Em S9.3.1, Andar usa barra Passo ◀/▶ (repetição ao segurar), Reposicionar, arraste yaw/pitch e a mesma folha de bloco com “Entrar”. Em S9.3.2, o seletor de porta fica no formulário de andar, `Entrar` aparece ao se aproximar e `Sair` existe só na sala aberta por porta.
 - **Portais:** `targetSceneId` em portais e peças de cena.
 
 ## Base de Conhecimento (carregada anteriormente)
@@ -82,22 +82,21 @@
 
 ## Próximos Passos
 
-1. Validar a S8.5/S8.5.1, a S9.1, a S9.1.1, a S9.2 e a S9.3.1 no aparelho real: alternância Modo/Gaveta, cores ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho, cards de formas, pad, mapa, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard e, no modo Andar, céu/chão/grade, colisão, deslizamento e repetição do passo.
-2. S9.3.2: entrada contínua por porta marcada (sem trocar de tela).
-3. S9.3.3: posição do observador salva e culling/desempenho.
-4. S9.4: gavetas inferiores e carrossel de salas.
-5. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
+1. Validar a S9.3.2 e as entregas anteriores no aparelho real: além de alternância Modo/Gaveta, cores, gaveta, chip, campo "Prof.", ordem de desenho, cards, pad, mapa, hit-test, Loci, pinos/cartão/revisão, billboard, Andar e repetição do passo, conferir marcador de porta, fade e entrada/saída.
+2. S9.3.3: posição do observador salva e culling/desempenho.
+3. S9.4: gavetas inferiores e carrossel de salas.
+4. Depois: prefabs; estrutura dentro de estrutura/planeta/portal; Passo B (mundos e pastas); Passo C (notas, busca, grafo, rota numerada).
 6. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md` e relatórios após cada marco.
 
 ## Instruções para Próximo CTO/PM
 
 - Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–43.
-- Confirmar o estado com `git log --oneline -5`, `git status -sb` limpo e relatório mais recente; não iniciar S9.3.2 antes de validar o S9.3.1.
-- Validar S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1 no aparelho antes de declarar a Fase 9 totalmente fechada; CIs e testes widget não substituem essa verificação.
+- Confirmar o estado com `git log --oneline -5`, `git status -sb` limpo e relatório mais recente; não iniciar S9.3.3 antes de validar o S9.3.2.
+- Validar S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2 no aparelho antes de declarar a Fase 9 totalmente fechada; CIs e testes widget não substituem essa verificação.
 - Não reverter as correções de S8.5/CI; usar `git revert` se alguma mudança precisar ser desfeita.
 - Não expor segredos/keystore e não executar `pkill` ou mover o projeto para dentro do proot-distro.
 
 ## Histórico Detalhado do Ciclo 01/02
 
 - Consulte `docs/reports/ciclo-01/` e `docs/reports/ciclo-02/` para decisões e evidências anteriores.
-- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`, `39-s9-1-recortes-na-sala.md`, `40-s9-1-1-refinos-recortes.md`, `41-s9-2-explorar-memoria.md`.
+- Reports atuais: `32-s8-3-formas.md`, `33-s8-4-modo-construir.md`, `34-s8-5-interface-construcao.md`, `35-ci-cmake-3-22-1.md`, `36-doc-estado-s8-5-ci.md`, `37-refino-ui-s8-5.md`, `38-s8-5-1-ordem-de-desenho-e-gaveta.md`, `39-s9-1-recortes-na-sala.md`, `40-s9-1-1-refinos-recortes.md`, `41-s9-2-explorar-memoria.md`, `42-s9-2-1-revisar-e-ideia.md`, `43-s9-3-1-terreno-e-andar-por-fora.md`, `44-s9-3-2-entrada-porta.md`.

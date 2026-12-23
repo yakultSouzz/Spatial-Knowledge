@@ -63,7 +63,7 @@ Ordem por dependência técnica:
 - [x] **S9.2 — Modo Explorar com cartão de memória e âncoras Loci** (memória por recorte em `object_memories`, billboard, numeração Loci estável, revisão e schema v13/backup v9)
 - [ ] **S9.3 — Mundo contínuo interior/exterior**
   - [x] **S9.3.1 — Terreno e andar por fora** (chão plano/infinito, câmera de andar em primeira pessoa, colisão com blocos de base < 2,0 m, grade alinhada de 1 m/10 m, culling a 300 m e barra Passo/Reposicionar; sem schema ou backup novos)
-  - [ ] **S9.3.2 — Entrada contínua por porta marcada**
+  - [x] **S9.3.2 — Entrada contínua por porta marcada** (schema v14 com `structure_blocks.door_face`/backup v10; geometria pura de portal, marcador dourado na face, seletor no formulário de andar, botão `Entrar` em Andar, fade até `RoomScreen` na entrada correspondente e `Sair` de volta à pose externa; sem mudar o hub)
   - [ ] **S9.3.3 — Posição do observador salva e culling/desempenho**
 - [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
 - [ ] **Prefabs e estrutura dentro de estrutura/planeta/portal**

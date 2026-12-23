@@ -1,13 +1,13 @@
 # Project Status - Spatial Knowledge
 
-**Última atualização:** 2026-12-22
+**Última atualização:** 2026-12-23
 
 ## Status Geral
 
-- **Fase Atual:** 9 (Ciclo 02 — S8.1 a S9.3.1 entregues; próximo S9.3.2)
+- **Fase Atual:** 9 (Ciclo 02 — S8.1 a S9.3.2 entregues; próximo S9.3.3)
 - **Ciclo:** 02 (em andamento)
 - **Ambiente:** Validado (Termux/PRoot aarch64 para análise e testes; build release validado no CI)
-- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S9.2/S9.2.1 verdes; CI do push do S9.3.1 a confirmar (`gh` sem login — não conferido)
+- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S9.2/S9.2.1 verdes; CI do push do S9.3.1/S9.3.2 a confirmar (`gh` sem login — não conferido)
 
 ## Funcionalidades Entregues
 
@@ -21,14 +21,15 @@
 - Interface de construção finalizada com alternância Modo/Gaveta, cards de formas, mapa de estruturas read-only, pad de movimento e acento ciano (S8.5); S8.5.1 traz ordem de desenho por face/triângulo, gaveta recolhível por arrasto, câmera reenquadrando pela área visível acima da gaveta, chip de dica único e campo "Prof.".
 - Biblioteca de recortes e objetos soltos na sala (S9.1) com refinos de interface (S9.1.1); **S9.2** adiciona memória por recorte (`object_memories`: título, corpo, tags, imagem própria, Loci estável, revisão), billboard e modo Explorar com pinos/cartão/editor.
 - **S9.3.1** adiciona terreno plano/infinito em grade alinhada e modo Andar por fora em primeira pessoa: `WalkCamera`/`WalkWorld` (colisão círculo-OBB com deslizamento; só blocos com base < 2,0 m bloqueiam; blocos acima passam por baixo), culling a 300 m, barra Passo/Reposicionar e mesmo toque em bloco com “Entrar”; órbita preservada e sem schema/backup novos.
-- Exportação e importação de backup `.zip` v9 com imagens; importação compatível com v1–v9.
+- **S9.3.2** adiciona porta marcada por face (`structure_blocks.door_face`), geometria pura de entrada/saída, marcador dourado na vista externa, botão `Entrar` em Andar, fade curto até `RoomScreen` na entrada correspondente e retorno por `Sair` à pose externa; seletor de porta fica só em blocos de andar, decoração continua sem porta.
+- Exportação e importação de backup `.zip` v10 com imagens (`door_face` incluído); importação compatível com v1–v10 (v11+ rejeitada).
 - Portais entre ambientes com `targetSceneId` e encaixe por cena.
 
 ## Base Técnica
 
 - Flutter/Dart com Riverpod para gerenciamento de estado.
-- SQLite via `sqflite` com migrações (schema **v13**).
-- Backups `.zip` versionados (**v9**) com imagens.
+- SQLite via `sqflite` com migrações (schema **v14**).
+- Backups `.zip` versionados (**v10**) com imagens.
 - Modelo de dados com cenas, objetos/portais, peças de estrutura, formas e uns.
 - Padrão de cores ciano/ázul ciano `#00BCD4` para ações de construção/estruturas.
 - CI/CD com GitHub Actions (`build_apk.yml`) — build Android release validado no run `#88`.
@@ -49,9 +50,9 @@
 - [x] S9.1.1: refinos de interface dos recortes na sala (sem schema/backup/geometria novos).
 - [x] S9.2: memória por recorte e modo Explorar (`object_memories`, billboard, Loci, cartão, revisão e editor) — schema v13/backup v9.
 - [x] S9.3.1: terreno e andar por fora (chão plano/infinito, câmera de andar, colisão, grade alinhada, culling; sem schema/backup novos).
-- [ ] S9.3.2: entrada contínua por porta marcada.
+- [x] S9.3.2: entrada contínua por porta marcada (schema v14/backup v10, geometria de portal, marcador visual, fade e retorno).
 - [ ] S9.3.3: posição do observador salva e culling/desempenho.
-- [ ] S9.3: mundo contínuo interior/exterior (restante: S9.3.2 e S9.3.3).
+- [ ] S9.3: mundo contínuo interior/exterior (restante: S9.3.3).
 - [ ] S9.4: gavetas inferiores e carrossel de salas.
 - [ ] Depois: prefabs, estrutura dentro de estrutura/planeta/portal, Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada).
 
@@ -64,8 +65,9 @@
 - S9.1.1: `flutter analyze --no-pub` limpo; testes verdes em `room_cutouts_test.dart` (11), `room_objects_test.dart` (6) e `room_screen_test.dart` (18).
 - S9.2: `flutter analyze --no-pub` limpo; testes de projeção Loci, objetos/billboard, sala/cartão/revisão/editor, banco/migração v12→v13, importação v8/v9 e backup v9 (detalhes no relatório 41). `widget_test.dart` isolado: 40 testes verdes.
 - S9.3.1: `flutter analyze --no-pub` limpo; geometria 72 testes verdes (inclui `walk_world_test.dart` com 8), modo construir/andar 16 verdes (`walk_mode_test.dart` com 5), sala/objetos/recortes 39 verdes, `widget_test.dart` 40 verdes; suíte completa sequencial `12:40 +259: All tests passed!`; estabilizações de timing em `widget_test.dart` registradas no relatório 43.
+- S9.3.2: `flutter analyze --no-pub` limpo (`No issues found!`; 59.6s após o código da UI e 22.8s na análise final após a correção da migração); 35 arquivos executados em partes no Termux: schema/backup/importação 53, geometria de porta 8, UI/andar/sala/recortes/objetos 76, `widget_test.dart` 40, migrações v7–v14 11, demais geometria/banco 61 e restantes 35 — todos verdes. Uma execução agregada de 22 arquivos estourou o timeout de 10 min do terminal e foi reexecutada em lotes menores; a suíte completa em processo único não foi rodada (orientação de testar em partes).
 - S9.1: `flutter analyze --no-pub` limpo; testes verdes em `room_cutouts_test.dart` (6), `room_objects_test.dart` (6), `room_screen_test.dart` (18), `database_s9_test.dart`, `database_v11_migration_test.dart`, `import_service_test.dart` e `backup_service_test.dart`.
-- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard e, no modo Andar, céu/chão/grade, colisão, deslizamento e repetição do passo; desempenho com muitos blocos não medido.
+- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard, no modo Andar céu/chão/grade, colisão, deslizamento e repetição do passo, e no S9.3.2 o marcador de porta, o fade e o alinhamento da entrada/saída; desempenho com muitos blocos não medido.
 
 ## Notas Anteriores (histórico do Ciclo 01)
 
@@ -86,7 +88,8 @@
 - `docs/reports/ciclo-02/41-s9-2-explorar-memoria.md`
 - `docs/reports/ciclo-02/42-s9-2-1-revisar-e-ideia.md`
 - `docs/reports/ciclo-02/43-s9-3-1-terreno-e-andar-por-fora.md`
+- `docs/reports/ciclo-02/44-s9-3-2-entrada-porta.md`
 
 ---
 
-**Próximo passo:** validar S8.5/S8.5.1/S9.1/S9.2/S9.3.1 no aparelho; em seguida iniciar S9.3.2 (entrada contínua por porta marcada).
+**Próximo passo:** validar S8.5/S8.5.1/S9.1/S9.2/S9.3.1/S9.3.2 no aparelho; em seguida iniciar S9.3.3 (posição do observador salva e culling/desempenho).
