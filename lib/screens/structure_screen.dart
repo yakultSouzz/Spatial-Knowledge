@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/block_placement.dart';
 import 'package:ske/geometry/block_snap.dart';
+import 'package:ske/geometry/door_portal.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/geometry/walk_world.dart';
@@ -573,6 +574,74 @@ class _StructureScreenState extends State<StructureScreen> {
     showIsekaiMessage(context, origin.sceneId == null ? 'Forma adicionada' : 'Andar adicionado');
   }
 
+  StructureBlock? _nearestDoorBlock(
+    _StructureData data,
+    ObserverPose pose,
+  ) {
+    StructureBlock? nearest;
+    var best = double.infinity;
+    for (final block in data.blocks) {
+      final sceneId = block.sceneId;
+      if (sceneId == null || !data.scenes.containsKey(sceneId)) continue;
+      if (!isNearDoor(pose, block)) continue;
+      final portal = doorPortalFor(block);
+      if (portal == null) continue;
+      final dx = pose.x - portal.center.x;
+      final dz = pose.z - portal.center.z;
+      final distance = dx * dx + dz * dz;
+      if (distance < best) {
+        best = distance;
+        nearest = block;
+      }
+    }
+    return nearest;
+  }
+
+  Route<void> _fadeRoute(Widget page) {
+    return PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 180),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, animation, _, child) {
+        return FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeInOut,
+          ),
+          child: child,
+        );
+      },
+    );
+  }
+
+  Future<void> _enterDoor(
+    StructureBlock block,
+    _StructureData data,
+  ) async {
+    final sceneId = block.sceneId;
+    final face = block.doorFace;
+    final portal = doorPortalFor(block);
+    if (sceneId == null || face == null || portal == null) return;
+    setState(() {
+      _cameraMode = _StructureCameraMode.walk;
+      _walkWorld = WalkWorld(data.blocks);
+      _walkPose = portal.outsidePose;
+      _selectedBlockId = null;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    await Navigator.of(context).push<void>(
+      _fadeRoute(RoomScreen(sceneId: sceneId, entryFace: face)),
+    );
+    if (!mounted) return;
+    setState(() {
+      _cameraMode = _StructureCameraMode.walk;
+      _walkWorld = WalkWorld(data.blocks);
+      _walkPose = portal.outsidePose;
+    });
+    _reload();
+  }
+
   Future<void> _openBlockSheet(
     StructureBlock block,
     _StructureData data,
@@ -681,6 +750,10 @@ class _StructureScreenState extends State<StructureScreen> {
     );
     if (!mounted || action == null) return;
     if (action == 'enter' && scene != null && scene.id != null) {
+      if (block.doorFace != null) {
+        await _enterDoor(block, data);
+        return;
+      }
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(builder: (_) => RoomScreen(sceneId: scene.id)),
       );
@@ -1062,6 +1135,8 @@ class _StructureScreenState extends State<StructureScreen> {
       clearImage: decorative && result.clearImage,
       color: decorative ? result.color : null,
       clearColor: decorative && result.clearColor,
+      doorFace: decorative ? null : result.doorFace,
+      clearDoorFace: decorative || result.doorFace == null,
     );
     await DatabaseHelper.instance.updateStructureBlock(updated);
     _pushUndo(_UndoEntry(
@@ -1253,6 +1328,9 @@ class _StructureScreenState extends State<StructureScreen> {
         final walkBlocks = walkMode
             ? cullBlocksByDistance(data.blocks, _walkPose!)
             : data.blocks;
+        final nearDoor = walkMode
+            ? _nearestDoorBlock(data, _walkPose!)
+            : null;
         final totalHeight = ascending.fold<double>(
           0,
           (sum, block) => sum + block.sizeH,
@@ -1349,6 +1427,30 @@ class _StructureScreenState extends State<StructureScreen> {
                                         child: _StructureBuildHintChip(
                                           selected:
                                               _selectedBlock(data) != null,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (walkMode && nearDoor != null)
+                                  Positioned(
+                                    right: 12,
+                                    bottom: 12,
+                                    child: SizedBox(
+                                      height: 48,
+                                      child: FilledButton.icon(
+                                        key: const Key(
+                                          'structure_door_enter_button',
+                                        ),
+                                        onPressed: () =>
+                                            _enterDoor(nearDoor, data),
+                                        icon: const Icon(
+                                          Icons.door_front_door_outlined,
+                                        ),
+                                        label: const Text('Entrar'),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: IsekaiColors.gold,
+                                          foregroundColor:
+                                              IsekaiColors.background,
                                         ),
                                       ),
                                     ),
@@ -2472,6 +2574,7 @@ class _ShapeFormResult {
     required this.color,
     required this.clearImage,
     required this.clearColor,
+    required this.doorFace,
   });
 
   final String? label;
@@ -2486,6 +2589,7 @@ class _ShapeFormResult {
   final int? color;
   final bool clearImage;
   final bool clearColor;
+  final String? doorFace;
 }
 
 class _ShapeFormSheet extends StatefulWidget {
@@ -2518,6 +2622,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
   late final TextEditingController _rotation;
   String? _imagePath;
   int? _color;
+  String? _doorFace;
   bool _clearImage = false;
   bool _clearColor = false;
 
@@ -2535,6 +2640,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
     _rotation = TextEditingController(text: _formatMeasure(block?.rotY ?? 0));
     _imagePath = block?.imagePath;
     _color = block?.color;
+    _doorFace = block?.doorFace;
     _clearImage = false;
     _clearColor = widget.decorative && block?.color == null;
   }
@@ -2598,6 +2704,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
         color: _clearColor ? null : _color,
         clearImage: _clearImage,
         clearColor: _clearColor,
+        doorFace: widget.decorative ? null : _doorFace,
       ),
     );
   }
@@ -2640,6 +2747,39 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                   ),
                 ],
               ),
+              if (!widget.decorative)
+                _FormSection(
+                  title: 'Porta',
+                  children: [
+                    Wrap(
+                      key: const Key('block_door_face_selector'),
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          key: const Key('block_door_face_none'),
+                          label: const Text('Nenhuma'),
+                          selected: _doorFace == null,
+                          onSelected: (_) =>
+                              setState(() => _doorFace = null),
+                        ),
+                        for (final entry in const {
+                          'north': 'Norte',
+                          'east': 'Leste',
+                          'south': 'Sul',
+                          'west': 'Oeste',
+                        }.entries)
+                          ChoiceChip(
+                            key: Key('block_door_face_${entry.key}'),
+                            label: Text(entry.value),
+                            selected: _doorFace == entry.key,
+                            onSelected: (_) =>
+                                setState(() => _doorFace = entry.key),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               if (widget.includePosition)
                 _FormSection(
                   title: 'Posição (m)',

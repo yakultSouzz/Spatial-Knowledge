@@ -33,9 +33,14 @@ class RoomScreen extends StatefulWidget {
     this.pickDressedImage,
     this.pickCutoutImage,
     this.pickMemoryImage,
+    this.entryFace,
   });
 
   final int? sceneId;
+
+  /// Face da porta externa (`north`/`east`/`south`/`west`) quando aberto pelo
+  /// modo Andar; `null` preserva a abertura normal pelo hub.
+  final String? entryFace;
 
   /// Optional test hook. Returns an already persisted image path.
   final Future<String?> Function()? pickDressedImage;
@@ -439,7 +444,8 @@ class _RoomScreenState extends State<RoomScreen> {
       _roomObjectImages = roomObjectImages;
       _objectMemories = memoriesByObject;
       _memoryImages = memoryImages;
-      _cam = _freeStart(dims);
+      _cam =
+          _entryStart(dims, widget.entryFace, columns) ?? _freeStart(dims);
       _loading = false;
     });
     for (final image in oldImages) {
@@ -1022,6 +1028,22 @@ class _RoomScreenState extends State<RoomScreen> {
       _cam = _freeStart(result);
       _hint = _idle;
     });
+  }
+
+  _Camera? _entryStart(_Dims d, String? face, List<_Column> columns) {
+    if (face == null) return null;
+    final limX = d.width / 2 - _margin;
+    final limZ = d.length / 2 - _margin;
+    final start = switch (face) {
+      'north' => _Camera(0, -limZ, math.pi),
+      'south' => _Camera(0, limZ, 0),
+      'east' => _Camera(limX, 0, -math.pi / 2),
+      'west' => _Camera(-limX, 0, math.pi / 2),
+      _ => null,
+    };
+    if (start == null) return null;
+    if (columns.any((c) => c.blocks(start.x, start.z))) return null;
+    return start;
   }
 
   _Camera _freeStart(_Dims d) {
@@ -2161,6 +2183,13 @@ class _RoomScreenState extends State<RoomScreen> {
       appBar: AppBar(
         title: Text(_sceneName),
         actions: [
+          if (widget.entryFace != null)
+            TextButton.icon(
+              key: const Key('room_door_exit_button'),
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.logout, size: 18),
+              label: const Text('Sair'),
+            ),
           if (!_explore) ...[
             IconButton(
               key: const Key('dress_mode_button'),
@@ -2185,6 +2214,16 @@ class _RoomScreenState extends State<RoomScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (widget.entryFace != null)
+              Semantics(
+                key: const Key('room_door_entry_pose'),
+                label:
+                    '${widget.entryFace};'
+                    'x=${_cam.x.toStringAsFixed(2)};'
+                    'z=${_cam.z.toStringAsFixed(2)};'
+                    'yaw=${_cam.yaw.toStringAsFixed(3)}',
+                child: const SizedBox(width: 1, height: 1),
+              ),
             SizedBox(
               height: 56,
               child: Center(

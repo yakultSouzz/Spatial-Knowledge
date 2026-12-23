@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/geometry/block_snap.dart';
+import 'package:ske/geometry/door_portal.dart';
 import 'package:ske/geometry/draw_order.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/orbit_camera.dart';
@@ -505,6 +506,68 @@ class _StructurePainter extends CustomPainter {
         index++;
       }
       _shape(canvas, size, block, ShapeMesh(triangles));
+    }
+    _doorMarkers(canvas, size);
+  }
+
+  void _doorMarkers(Canvas canvas, Size size) {
+    for (final block in blocks) {
+      if (block.sceneId == null) continue;
+      final portal = doorPortalFor(block);
+      if (portal == null) continue;
+      final toCamera = camera.position - portal.center;
+      if (toCamera.dot(portal.normal) <= 0.05) continue;
+      final faceWidth = switch (portal.face) {
+        BlockFace.north || BlockFace.south => block.sizeW,
+        BlockFace.east || BlockFace.west => block.sizeD,
+        _ => 0.0,
+      };
+      if (faceWidth <= 0) continue;
+      final markerWidth = math.min(1.2, math.max(0.3, faceWidth * 0.5));
+      final markerHeight = math.min(
+        2.1,
+        math.max(0.4, block.sizeH * 0.72),
+      );
+      final tangentLocal = switch (portal.face) {
+        BlockFace.north || BlockFace.south => const Vec3(1, 0, 0),
+        BlockFace.east || BlockFace.west => const Vec3(0, 0, 1),
+        _ => const Vec3(1, 0, 0),
+      };
+      final tangent = rotateY(tangentLocal, block.rotY).normalized();
+      final base =
+          Vec3(portal.center.x, block.posY + 0.02, portal.center.z) +
+          portal.normal * 0.012;
+      final half = tangent * (markerWidth / 2);
+      final top = Vec3(base.x, block.posY + markerHeight, base.z);
+      final points = <Offset>[];
+      for (final point in [
+        base - half,
+        base + half,
+        top + half,
+        top - half,
+      ]) {
+        final projected = project(point, size);
+        if (projected == null) break;
+        points.add(projected);
+      }
+      if (points.length != 4) continue;
+      final path = Path()
+        ..moveTo(points[0].dx, points[0].dy)
+        ..lineTo(points[1].dx, points[1].dy)
+        ..lineTo(points[2].dx, points[2].dy)
+        ..lineTo(points[3].dx, points[3].dy)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()..color = IsekaiColors.gold.withValues(alpha: 0.16),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = IsekaiColors.gold.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
     }
   }
 
