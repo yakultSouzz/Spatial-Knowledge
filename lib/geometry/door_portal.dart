@@ -8,6 +8,9 @@ import 'package:ske/models/structure_block.dart';
 
 const double doorDefaultClearance = 1.4;
 const double doorDefaultNearDistance = 2.0;
+const double roomDoorWidth = 1.0;
+const double roomDoorHeight = 2.1;
+const double roomDoorNearDistance = 1.5;
 
 class DoorPortal {
   const DoorPortal({
@@ -81,5 +84,44 @@ bool isNearDoor(
   if (outward < -0.25) return false;
   final dx = offset.x;
   final dz = offset.z;
+  return math.sqrt(dx * dx + dz * dz) <= maxDistance;
+}
+
+/// Centro da porta na parede interna da sala para a face de entrada.
+Vec3? interiorDoorCenter(
+  String? face,
+  double width,
+  double depth, {
+  double height = 0,
+}) {
+  return switch (face) {
+    'north' => Vec3(0, height, -depth / 2),
+    'south' => Vec3(0, height, depth / 2),
+    'east' => Vec3(width / 2, height, 0),
+    'west' => Vec3(-width / 2, height, 0),
+    _ => null,
+  };
+}
+
+/// Proximidade do observador à porta interna, exigindo o lado de dentro da
+/// sala (dentro dos limites de [width] × [depth]).
+bool isNearInteriorDoor(
+  double x,
+  double z, {
+  required String? face,
+  required double width,
+  required double depth,
+  double maxDistance = roomDoorNearDistance,
+}) {
+  final center = interiorDoorCenter(face, width, depth);
+  if (center == null) return false;
+  if (x < -width / 2 ||
+      x > width / 2 ||
+      z < -depth / 2 ||
+      z > depth / 2) {
+    return false;
+  }
+  final dx = x - center.x;
+  final dz = z - center.z;
   return math.sqrt(dx * dx + dz * dz) <= maxDistance;
 }

@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/models/object_memory.dart';
+import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
@@ -391,6 +393,180 @@ void main() {
       ),
       findsNothing,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sala com porta mostra contorno e Sair flutuante perto da porta', (
+    tester,
+  ) async {
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture(doorFace: 'north')).$1;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(sceneId: sceneId, entryFace: 'north'),
+      ),
+    );
+    await _settleDb(tester, ms: 300);
+    expect(find.byKey(const Key('room_door_outline')), findsOneWidget);
+    final outline = tester.widget<Semantics>(
+      find.byKey(const Key('room_door_outline')),
+    );
+    expect(outline.properties.label, 'door_outline;north');
+    final nearButton = find.byKey(const Key('room_door_exit_near_button'));
+    expect(nearButton, findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const Key('room_view')),
+      const Offset(0, -260),
+    );
+    await tester.pump();
+    expect(nearButton, findsNothing);
+    expect(find.byKey(const Key('room_door_outline')), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const Key('room_view')),
+      const Offset(0, 260),
+    );
+    await tester.pump();
+    expect(nearButton, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sala sem entryFace não mostra contorno nem Sair flutuante', (
+    tester,
+  ) async {
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture()).$1;
+    });
+    await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    await _settleDb(tester, ms: 300);
+    expect(find.byKey(const Key('room_door_outline')), findsNothing);
+    expect(find.byKey(const Key('room_door_exit_near_button')), findsNothing);
+    await tester.drag(
+      find.byKey(const Key('room_view')),
+      const Offset(0, -260),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('room_door_outline')), findsNothing);
+    expect(find.byKey(const Key('room_door_exit_near_button')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Sair flutuante da porta volta ao ponto de fora em Andar', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture(doorFace: 'south')).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settleDb(tester, ms: 200);
+    for (var i = 0; i < 12; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    }
+    await _settleDb(tester, ms: 200);
+    await _tap(tester, find.byKey(const Key('structure_door_enter_button')));
+    for (var i = 0; i < 12 && find.byType(RoomScreen).evaluate().isEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      });
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(RoomScreen), findsOneWidget);
+    final nearButton = find.byKey(const Key('room_door_exit_near_button'));
+    expect(nearButton, findsOneWidget);
+    await _tap(tester, nearButton);
+    await _settleDb(tester, ms: 500);
+    await tester.pump();
+    expect(find.byType(RoomScreen), findsNothing);
+    expect(find.byType(StructureScreen), findsOneWidget);
+    final view = _view(tester);
+    expect(view.walkMode, isTrue);
+    expect(view.walkPose!.x, closeTo(0, 1e-6));
+    expect(view.walkPose!.z, closeTo(3.4, 1e-6));
+    expect(view.walkPose!.yaw, closeTo(0, 1e-6));
+  });
+
+  testWidgets('em Explorar o Sair flutuante aparece sem cobrir o cartão', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int objectId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture(doorFace: 'south')).$1;
+      final now = DateTime.now();
+      objectId = await DatabaseHelper.instance.insertRoomObject(
+        RoomObject(
+          environmentId: sceneId,
+          cutoutId: 0,
+          imagePath: '',
+          x: 0,
+          z: 0.5,
+          heightM: 1.0,
+          createdAt: now,
+        ),
+      );
+      await DatabaseHelper.instance.insertObjectMemory(
+        ObjectMemory(
+          roomObjectId: objectId,
+          title: 'Vaso',
+          locusNumber: 1,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(sceneId: sceneId, entryFace: 'south'),
+      ),
+    );
+    await _settleDb(tester, ms: 300);
+    await tester.tap(find.byKey(const Key('room_explore_toggle')));
+    await tester.pumpAndSettle();
+    final nearButton = find.byKey(const Key('room_door_exit_near_button'));
+    expect(nearButton, findsOneWidget);
+    final pin = find.byKey(Key('locus_pin_$objectId'));
+    expect(pin, findsOneWidget);
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory_card')), findsOneWidget);
+    expect(nearButton, findsOneWidget);
+    expect(nearButton.hitTestable(), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('porta por dentro cabe em 360x640 sem overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture(doorFace: 'east')).$1;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(sceneId: sceneId, entryFace: 'east'),
+      ),
+    );
+    await _settleDb(tester, ms: 300);
+    expect(find.byKey(const Key('room_door_outline')), findsOneWidget);
+    expect(
+      find.byKey(const Key('room_door_exit_near_button')),
+      findsOneWidget,
+    );
+    final rect = tester.getRect(
+      find.byKey(const Key('room_door_exit_near_button')),
+    );
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(360));
+    expect(rect.bottom, lessThanOrEqualTo(640));
     expect(tester.takeException(), isNull);
   });
 }

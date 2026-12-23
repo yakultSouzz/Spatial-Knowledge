@@ -105,4 +105,49 @@ void main() {
       );
     });
   });
+
+  group('isNearInteriorDoor', () {
+    bool near(double x, double z, String? face, {double maxDistance = 1.5}) =>
+        isNearInteriorDoor(
+          x,
+          z,
+          face: face,
+          width: 4,
+          depth: 6,
+          maxDistance: maxDistance,
+        );
+
+    test('norte: lado de dentro perto e lado de fora ignorado', () {
+      expect(interiorDoorCenter('north', 4, 6)!.z, -3);
+      expect(near(0.5, -2, 'north'), isTrue);
+      expect(near(0, -4, 'north'), isFalse);
+      expect(near(0, 0, 'north'), isFalse);
+    });
+
+    test('sul: lado de dentro perto e lado de fora ignorado', () {
+      expect(interiorDoorCenter('south', 4, 6)!.z, 3);
+      expect(near(-0.6, 2, 'south'), isTrue);
+      expect(near(0, 4, 'south'), isFalse);
+      expect(near(0, 0, 'south'), isFalse);
+    });
+
+    test('leste: lado de dentro perto e lado de fora ignorado', () {
+      expect(interiorDoorCenter('east', 4, 6)!.x, 2);
+      expect(near(0.6, 0, 'east'), isTrue);
+      expect(near(2.6, 0, 'east'), isFalse);
+      expect(near(0, 0, 'east'), isFalse);
+    });
+
+    test('oeste: lado de dentro perto e lado de fora ignorado', () {
+      expect(interiorDoorCenter('west', 4, 6)!.x, -2);
+      expect(near(-0.6, 0, 'west'), isTrue);
+      expect(near(-2.6, 0, 'west'), isFalse);
+      expect(near(0, 0, 'west'), isFalse);
+    });
+
+    test('face ausente ou inválida nunca fica perto', () {
+      expect(near(0, 2, null), isFalse);
+      expect(near(0, 2, 'up'), isFalse);
+    });
+  });
 }

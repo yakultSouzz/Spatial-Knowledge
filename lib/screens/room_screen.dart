@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/door_portal.dart';
 import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/locus_pins.dart';
 import 'package:ske/geometry/room_objects.dart';
@@ -251,6 +252,14 @@ String? _pieceNameFromSlug(String slug) {
       return null;
   }
 }
+
+String? _doorWallSlugForFace(String? face) => switch (face) {
+  'north' => 'piece_wall_front',
+  'south' => 'piece_wall_back',
+  'east' => 'piece_wall_right',
+  'west' => 'piece_wall_left',
+  _ => null,
+};
 
 class _Column {
   const _Column({
@@ -2289,6 +2298,15 @@ class _RoomScreenState extends State<RoomScreen> {
         ),
       );
     }
+    final nearDoor =
+        widget.entryFace != null &&
+        isNearInteriorDoor(
+          _cam.x,
+          _cam.z,
+          face: widget.entryFace,
+          width: _dims.width,
+          depth: _dims.length,
+        );
     return Scaffold(
       appBar: AppBar(
         title: FittedBox(
@@ -2452,6 +2470,7 @@ class _RoomScreenState extends State<RoomScreen> {
                                   if (object.id != null)
                                     object.id!: _aspectFor(object),
                               },
+                              widget.entryFace,
                             ),
                           ),
                           if (_pieceTargets.isNotEmpty)
@@ -2487,6 +2506,19 @@ class _RoomScreenState extends State<RoomScreen> {
                               ),
                             ),
                           if (_explore) ..._explorePins(size),
+                          if (_doorWallSlugForFace(widget.entryFace) != null)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: IgnorePointer(
+                                child: Semantics(
+                                  key: const Key('room_door_outline'),
+                                  label:
+                                      'door_outline;${widget.entryFace}',
+                                  child: const SizedBox(width: 1, height: 1),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2503,6 +2535,24 @@ class _RoomScreenState extends State<RoomScreen> {
                       onChanged: _setExplore,
                     ),
                   ),
+                  if (nearDoor)
+                    Positioned(
+                      right: 12,
+                      bottom: 12,
+                      child: SizedBox(
+                        height: 48,
+                        child: FilledButton.icon(
+                          key: const Key('room_door_exit_near_button'),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.logout),
+                          label: const Text('Sair'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: IsekaiColors.gold,
+                            foregroundColor: IsekaiColors.background,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -2911,6 +2961,7 @@ class _RoomPainter extends CustomPainter {
     this.objects,
     this.objectImages,
     this.objectAspects,
+    this.doorFace,
   );
   final List<_Piece> pieces;
   final List<_Column> columns;
@@ -2921,6 +2972,7 @@ class _RoomPainter extends CustomPainter {
   final List<RoomObject> objects;
   final Map<int, ui.Image> objectImages;
   final Map<int, double> objectAspects;
+  final String? doorFace;
 
   _V _view(_V p) {
     final dx = p.x - cam.x;
@@ -3293,12 +3345,42 @@ class _RoomPainter extends CustomPainter {
     ];
   }
 
+  void _doorOutline(Canvas canvas, Size size, double f, _Piece wall) {
+    final doorWidth = math.min(roomDoorWidth, wall.w);
+    final doorHeight = math.min(roomDoorHeight, wall.h);
+    if (doorWidth <= 0 || doorHeight <= 0) return;
+    final u0 = (wall.w - doorWidth) / 2;
+    final bl = wall.at(u0, 0);
+    final br = wall.at(u0 + doorWidth, 0);
+    final tr = wall.at(u0 + doorWidth, doorHeight);
+    final tl = wall.at(u0, doorHeight);
+    _fill(
+      canvas,
+      size,
+      f,
+      [bl, br, tr, tl],
+      Paint()..color = IsekaiColors.gold.withValues(alpha: 0.16),
+    );
+    final stroke = Paint()
+      ..color = IsekaiColors.gold.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    _line(canvas, size, f, bl, br, stroke);
+    _line(canvas, size, f, br, tr, stroke);
+    _line(canvas, size, f, tr, tl, stroke);
+    _line(canvas, size, f, tl, bl, stroke);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final f = _focal(size);
+    final doorWallSlug = _doorWallSlugForFace(doorFace);
     for (final p in pieces) {
       _piece(canvas, size, f, p);
+      if (doorWallSlug != null && _slugForPiece(p.name) == doorWallSlug) {
+        _doorOutline(canvas, size, f, p);
+      }
     }
     final orderedObjects = orderRoomObjects(
       objects,
@@ -3330,7 +3412,8 @@ class _RoomPainter extends CustomPainter {
       oldDelegate.portals != portals ||
       oldDelegate.objects != objects ||
       oldDelegate.objectImages != objectImages ||
-      oldDelegate.objectAspects != objectAspects;
+      oldDelegate.objectAspects != objectAspects ||
+      oldDelegate.doorFace != doorFace;
 }
 
 class _PlanPainter extends CustomPainter {
