@@ -86,6 +86,7 @@ class _StructureScreenState extends State<StructureScreen> {
   bool _cameraMovedManually = false;
   bool _drawerCollapsed = false;
   bool _buildMode = false;
+  bool _doorPreloading = false;
   int? _highlightedBlockId;
   String? _highlightedFacePartType;
   final List<_UndoEntry> _undoStack = [];
@@ -622,7 +623,9 @@ class _StructureScreenState extends State<StructureScreen> {
     final face = block.doorFace;
     final portal = doorPortalFor(block);
     if (sceneId == null || face == null || portal == null) return;
+    if (_doorPreloading) return;
     setState(() {
+      _doorPreloading = true;
       _cameraMode = _StructureCameraMode.walk;
       _walkWorld = WalkWorld(data.blocks);
       _walkPose = portal.outsidePose;
@@ -630,11 +633,22 @@ class _StructureScreenState extends State<StructureScreen> {
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
     });
+    try {
+      await Future.wait<void>([
+        RoomScreen.preload(sceneId),
+        Future<void>.delayed(const Duration(milliseconds: 140)),
+      ]).timeout(
+        const Duration(milliseconds: 1500),
+        onTimeout: () => const <void>[],
+      );
+    } catch (_) {}
+    if (!mounted) return;
     await Navigator.of(context).push<void>(
       _fadeRoute(RoomScreen(sceneId: sceneId, entryFace: face)),
     );
     if (!mounted) return;
     setState(() {
+      _doorPreloading = false;
       _cameraMode = _StructureCameraMode.walk;
       _walkWorld = WalkWorld(data.blocks);
       _walkPose = portal.outsidePose;
@@ -1455,6 +1469,24 @@ class _StructureScreenState extends State<StructureScreen> {
                                       ),
                                     ),
                                   ),
+                                Positioned.fill(
+                                  child: AbsorbPointer(
+                                    absorbing: _doorPreloading,
+                                    child: IgnorePointer(
+                                      child: AnimatedOpacity(
+                                        key: const Key('structure_door_scrim'),
+                                        opacity: _doorPreloading ? 1 : 0,
+                                        duration: const Duration(
+                                          milliseconds: 140,
+                                        ),
+                                        child: ColoredBox(
+                                          color: IsekaiColors.background
+                                              .withValues(alpha: 0.62),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),

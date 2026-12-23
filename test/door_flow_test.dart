@@ -216,6 +216,7 @@ void main() {
 
     await _tap(tester, find.byKey(const Key('structure_door_enter_button')));
     await _settleDb(tester, ms: 500);
+    await tester.pump();
     expect(find.byType(RoomScreen), findsOneWidget);
     final pose = tester.widget<Semantics>(
       find.byKey(const Key('room_door_entry_pose')),
@@ -242,9 +243,89 @@ void main() {
       sceneId = (await _fixture()).$1;
     });
     await tester.pumpWidget(MaterialApp(home: RoomScreen(sceneId: sceneId)));
+    expect(find.byKey(const Key('room_loading_indicator')), findsOneWidget);
     await _settleDb(tester, ms: 300);
+    expect(find.byKey(const Key('room_loading_indicator')), findsNothing);
     expect(find.byType(RoomScreen), findsOneWidget);
     expect(find.byKey(const Key('room_door_exit_button')), findsNothing);
+  });
+
+  testWidgets('sala pré-carregada abre pronta no primeiro quadro', (
+    tester,
+  ) async {
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture(doorFace: 'south')).$1;
+      await RoomScreen.preload(sceneId);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(sceneId: sceneId, entryFace: 'south'),
+      ),
+    );
+    expect(find.byType(RoomScreen), findsOneWidget);
+    expect(find.byKey(const Key('room_loading_indicator')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('room_door_entry_pose')), findsOneWidget);
+  });
+
+  testWidgets('entrar pela porta não exibe indicador de carregamento', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture(doorFace: 'south')).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settleDb(tester, ms: 200);
+    for (var i = 0; i < 12; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    }
+    await _settleDb(tester, ms: 200);
+    await _tap(tester, find.byKey(const Key('structure_door_enter_button')));
+    for (var i = 0; i < 12 && find.byType(RoomScreen).evaluate().isEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      });
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(RoomScreen), findsOneWidget);
+    expect(find.byKey(const Key('room_loading_indicator')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('falha de pré-carregamento não impede entrar pela porta', (
+    tester,
+  ) async {
+    late int sceneId;
+    late int structureId;
+    await tester.runAsync(() async {
+      final fixture = await _fixture(doorFace: 'south');
+      sceneId = fixture.$1;
+      structureId = fixture.$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settleDb(tester, ms: 200);
+    for (var i = 0; i < 12; i++) {
+      await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    }
+    await _settleDb(tester, ms: 200);
+    await tester.runAsync(() async {
+      await DatabaseHelper.instance.deleteScene(sceneId);
+      await RoomScreen.preload(-1);
+      await RoomScreen.preload(sceneId, timeout: Duration.zero);
+    });
+    await _tap(tester, find.byKey(const Key('structure_door_enter_button')));
+    for (var i = 0; i < 12 && find.byType(RoomScreen).evaluate().isEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      });
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(RoomScreen), findsOneWidget);
+    expect(find.byKey(const Key('room_loading_indicator')), findsNothing);
   });
 
   testWidgets('RoomScreen inicia na entrada correspondente a cada face', (

@@ -53,6 +53,30 @@ class RoomScreen extends StatefulWidget {
 
   static void resetSession() => _RoomScreenState.reset();
 
+  /// Carrega dados e imagens da sala antes de abrir a rota.
+  ///
+  /// Respeita o teto de [timeout] e nunca lança: em falha ou estouro a sala
+  /// abre e faz o carregamento normal.
+  static Future<void> preload(
+    int sceneId, {
+    Duration timeout = const Duration(milliseconds: 1500),
+  }) async {
+    final load = _readRoomData(sceneId);
+    try {
+      final data = await load.timeout(timeout);
+      if (data == null) return;
+      _preloadedRooms.remove(sceneId)?.disposeImages();
+      _preloadedRooms[sceneId] = data;
+    } catch (_) {
+      load.then((data) {
+        if (data == null) return;
+        if (!identical(_preloadedRooms[sceneId], data)) {
+          data.disposeImages();
+        }
+      }).catchError((_) {});
+    }
+  }
+
   @override
   State<RoomScreen> createState() => _RoomScreenState();
 }
@@ -276,6 +300,168 @@ double _focal(Size s) =>
     s.height /
     2;
 
+class _RoomLoadData {
+  const _RoomLoadData({
+    required this.sceneId,
+    required this.dims,
+    required this.sceneName,
+    required this.columns,
+    required this.pieceMemories,
+    required this.pieceImagePaths,
+    required this.pieceTargets,
+    required this.pieceImages,
+    required this.cutouts,
+    required this.roomObjects,
+    required this.roomObjectImages,
+    required this.objectMemories,
+    required this.memoryImages,
+  });
+
+  final int sceneId;
+  final _Dims dims;
+  final String sceneName;
+  final List<_Column> columns;
+  final Map<String, int> pieceMemories;
+  final Map<String, String> pieceImagePaths;
+  final Map<String, int> pieceTargets;
+  final Map<String, ui.Image> pieceImages;
+  final List<Cutout> cutouts;
+  final List<RoomObject> roomObjects;
+  final Map<int, ui.Image> roomObjectImages;
+  final Map<int, ObjectMemory> objectMemories;
+  final Map<int, ui.Image> memoryImages;
+
+  void disposeImages() {
+    for (final image in pieceImages.values) {
+      image.dispose();
+    }
+    for (final image in roomObjectImages.values) {
+      image.dispose();
+    }
+    for (final image in memoryImages.values) {
+      image.dispose();
+    }
+  }
+}
+
+final Map<int, _RoomLoadData> _preloadedRooms = {};
+
+Future<ui.Image?> _decodeImage(String path) async {
+  try {
+    final file = File(path);
+    if (!file.existsSync()) return null;
+    final bytes = file.readAsBytesSync();
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<_RoomLoadData?> _readRoomData(int sid) async {
+  final helper = DatabaseHelper.instance;
+  final scene = await helper.getSceneById(sid);
+  if (scene == null) return null;
+  final parts = await helper.getScenePartsForScene(sid);
+  final cutouts = await helper.getAllCutouts();
+  final roomData = await helper.getRoomObjectsWithMemoriesForEnvironment(sid);
+  final roomObjects = roomData.objects;
+  final objectMemories = roomData.memories;
+
+  final columns = <_Column>[];
+  final pieceMemories = <String, int>{};
+  final pieceImagePaths = <String, String>{};
+  final pieceTargets = <String, int>{};
+  var nextLocalId = 1;
+  for (final p in parts) {
+    if (p.partType == 'column') {
+      columns.add(
+        _Column(
+          scenePartId: p.id,
+          localId: nextLocalId++,
+          x: p.x,
+          z: p.z,
+          memoryId: p.memoryId,
+        ),
+      );
+    } else if (p.partType.startsWith('piece_')) {
+      final name = _pieceNameFromSlug(p.partType);
+      if (name == null) continue;
+      if (p.memoryId != null) {
+        pieceMemories[name] = p.memoryId!;
+      }
+      final path = p.imagePath?.trim();
+      if (path != null && path.isNotEmpty) {
+        pieceImagePaths[p.partType] = path;
+      }
+      if (p.targetSceneId != null) {
+        pieceTargets[p.partType] = p.targetSceneId!;
+      }
+    }
+  }
+
+  final pieceImages = <String, ui.Image>{};
+  final roomObjectImages = <int, ui.Image>{};
+  final memoryImages = <int, ui.Image>{};
+  try {
+    for (final entry in pieceImagePaths.entries) {
+      final image = await _decodeImage(entry.value);
+      if (image != null) {
+        pieceImages[entry.key] = image;
+      }
+    }
+    for (final object in roomObjects) {
+      final id = object.id;
+      if (id == null) continue;
+      final image = await _decodeImage(object.imagePath);
+      if (image != null) {
+        roomObjectImages[id] = image;
+      }
+    }
+    for (final memory in objectMemories) {
+      final id = memory.id;
+      final path = memory.imagePath;
+      if (id == null || path == null || path.trim().isEmpty) continue;
+      final image = await _decodeImage(path);
+      if (image != null) {
+        memoryImages[id] = image;
+      }
+    }
+  } catch (_) {
+    for (final image in pieceImages.values) {
+      image.dispose();
+    }
+    for (final image in roomObjectImages.values) {
+      image.dispose();
+    }
+    for (final image in memoryImages.values) {
+      image.dispose();
+    }
+    rethrow;
+  }
+
+  final dims = _Dims(scene.width ?? 3, scene.depth ?? 3, scene.height ?? 2.7);
+  final sceneName = scene.name.trim();
+  return _RoomLoadData(
+    sceneId: sid,
+    dims: dims,
+    sceneName: sceneName.isEmpty ? 'Molde' : sceneName,
+    columns: columns,
+    pieceMemories: pieceMemories,
+    pieceImagePaths: pieceImagePaths,
+    pieceTargets: pieceTargets,
+    pieceImages: pieceImages,
+    cutouts: cutouts,
+    roomObjects: roomObjects,
+    roomObjectImages: roomObjectImages,
+    objectMemories: {
+      for (final memory in objectMemories) memory.roomObjectId: memory,
+    },
+    memoryImages: memoryImages,
+  );
+}
+
 class _RoomScreenState extends State<RoomScreen> {
   static void reset() {}
 
@@ -330,6 +516,17 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _load() async {
+    final requested = widget.sceneId;
+    if (requested != null) {
+      final preloaded = _preloadedRooms.remove(requested);
+      if (preloaded != null) {
+        final old = _applyLoaded(preloaded);
+        for (final image in old) {
+          image.dispose();
+        }
+        return;
+      }
+    }
     final helper = DatabaseHelper.instance;
     int sid;
     if (widget.sceneId != null) {
@@ -337,139 +534,46 @@ class _RoomScreenState extends State<RoomScreen> {
     } else {
       sid = await helper.getOrCreateSingletonEnvironment();
     }
-    final scene = await helper.getSceneById(sid);
-    if (!mounted) return;
-    if (scene == null) {
+    final data = await _readRoomData(sid);
+    if (!mounted) {
+      data?.disposeImages();
+      return;
+    }
+    if (data == null) {
       setState(() => _loading = false);
       return;
     }
-    final parts = await helper.getScenePartsForScene(sid);
-    final cutouts = await helper.getAllCutouts();
-    final roomData = await helper.getRoomObjectsWithMemoriesForEnvironment(sid);
-    final roomObjects = roomData.objects;
-    final objectMemories = roomData.memories;
-    if (!mounted) return;
-
-    final columns = <_Column>[];
-    final pieceMemories = <String, int>{};
-    final pieceImagePaths = <String, String>{};
-    final pieceTargets = <String, int>{};
-    var nextLocalId = 1;
-    for (final p in parts) {
-      if (p.partType == 'column') {
-        columns.add(
-          _Column(
-            scenePartId: p.id,
-            localId: nextLocalId++,
-            x: p.x,
-            z: p.z,
-            memoryId: p.memoryId,
-          ),
-        );
-      } else if (p.partType.startsWith('piece_')) {
-        final name = _pieceNameFromSlug(p.partType);
-        if (name == null) continue;
-        if (p.memoryId != null) {
-          pieceMemories[name] = p.memoryId!;
-        }
-        final path = p.imagePath?.trim();
-        if (path != null && path.isNotEmpty) {
-          pieceImagePaths[p.partType] = path;
-        }
-        if (p.targetSceneId != null) {
-          pieceTargets[p.partType] = p.targetSceneId!;
-        }
-      }
-    }
-
-    final pieceImages = <String, ui.Image>{};
-    for (final entry in pieceImagePaths.entries) {
-      final image = await _decodeImage(entry.value);
-      if (image != null) {
-        pieceImages[entry.key] = image;
-      }
-    }
-    final roomObjectImages = <int, ui.Image>{};
-    for (final object in roomObjects) {
-      final id = object.id;
-      if (id == null) continue;
-      final image = await _decodeImage(object.imagePath);
-      if (image != null) {
-        roomObjectImages[id] = image;
-      }
-    }
-    final memoriesByObject = <int, ObjectMemory>{
-      for (final memory in objectMemories) memory.roomObjectId: memory,
-    };
-    final memoryImages = <int, ui.Image>{};
-    for (final memory in objectMemories) {
-      final id = memory.id;
-      final path = memory.imagePath;
-      if (id == null || path == null || path.trim().isEmpty) continue;
-      final image = await _decodeImage(path);
-      if (image != null) {
-        memoryImages[id] = image;
-      }
-    }
-    if (!mounted) {
-      for (final image in pieceImages.values) {
-        image.dispose();
-      }
-      for (final image in roomObjectImages.values) {
-        image.dispose();
-      }
-      for (final image in memoryImages.values) {
-        image.dispose();
-      }
-      return;
-    }
-
-    final dims = _Dims(scene.width ?? 3, scene.depth ?? 3, scene.height ?? 2.7);
-    final sceneName = scene.name.trim();
-    final oldImages = _pieceImages.values.toList();
-    final oldObjectImages = _roomObjectImages.values.toList();
-    final oldMemoryImages = _memoryImages.values.toList();
-    setState(() {
-      _sceneId = sid;
-      _sceneName = sceneName.isEmpty ? 'Molde' : sceneName;
-      _dims = dims;
-      _pieces = _buildPieces(dims);
-      _columns = columns;
-      _pieceMemories = pieceMemories;
-      _pieceImagePaths = pieceImagePaths;
-      _pieceTargets = pieceTargets;
-      _pieceImages = pieceImages;
-      _cutouts = cutouts;
-      _roomObjects = roomObjects;
-      _roomObjectImages = roomObjectImages;
-      _objectMemories = memoriesByObject;
-      _memoryImages = memoryImages;
-      _cam =
-          _entryStart(dims, widget.entryFace, columns) ?? _freeStart(dims);
-      _loading = false;
-    });
-    for (final image in oldImages) {
-      image.dispose();
-    }
-    for (final image in oldObjectImages) {
-      image.dispose();
-    }
-    for (final image in oldMemoryImages) {
+    final old = _applyLoaded(data);
+    setState(() {});
+    for (final image in old) {
       image.dispose();
     }
   }
 
-  Future<ui.Image?> _decodeImage(String path) async {
-    try {
-      final file = File(path);
-      if (!file.existsSync()) return null;
-      final bytes = file.readAsBytesSync();
-      final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      return frame.image;
-    } catch (_) {
-      return null;
-    }
+  List<ui.Image> _applyLoaded(_RoomLoadData data) {
+    final old = <ui.Image>[
+      ..._pieceImages.values,
+      ..._roomObjectImages.values,
+      ..._memoryImages.values,
+    ];
+    _sceneId = data.sceneId;
+    _sceneName = data.sceneName;
+    _dims = data.dims;
+    _pieces = _buildPieces(data.dims);
+    _columns = data.columns;
+    _pieceMemories = data.pieceMemories;
+    _pieceImagePaths = data.pieceImagePaths;
+    _pieceTargets = data.pieceTargets;
+    _pieceImages = data.pieceImages;
+    _cutouts = data.cutouts;
+    _roomObjects = data.roomObjects;
+    _roomObjectImages = data.roomObjectImages;
+    _objectMemories = data.objectMemories;
+    _memoryImages = data.memoryImages;
+    _cam = _entryStart(data.dims, widget.entryFace, data.columns) ??
+        _freeStart(data.dims);
+    _loading = false;
+    return old;
   }
 
   Future<String?> _pickImagePath() async {
@@ -2177,7 +2281,13 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(
+            key: Key('room_loading_indicator'),
+          ),
+        ),
+      );
     }
     return Scaffold(
       appBar: AppBar(
