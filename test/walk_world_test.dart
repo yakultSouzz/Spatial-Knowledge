@@ -114,6 +114,26 @@ void main() {
       maxLines: 20,
     );
     expect(capped.length, lessThanOrEqualTo(20));
+    expect(
+      buildGroundGrid(const ObserverPose(), spacing: 0),
+      isEmpty,
+    );
+    expect(
+      buildGroundGrid(const ObserverPose(), radius: 0),
+      isEmpty,
+    );
+    final single = buildGroundGrid(
+      const ObserverPose(x: 2.4, z: -1.2),
+      spacing: 2,
+      majorEvery: 3,
+      maxLines: 1,
+    );
+    expect(single.length, 1);
+    final line = single.single;
+    expect((line.a.x / 2).roundToDouble() * 2, closeTo(line.a.x, 1e-9));
+    expect((line.a.z / 2).roundToDouble() * 2, closeTo(line.a.z, 1e-9));
+    expect((line.b.z / 2).roundToDouble() * 2, closeTo(line.b.z, 1e-9));
+    expect(line.a.x, closeTo(line.b.x, 1e-9));
   });
 
   test('culling descarta blocos além do raio de desenho', () {
@@ -121,6 +141,54 @@ void main() {
     final visible = cullBlocksByDistance(blocks, const ObserverPose());
     expect(visible.length, 1);
     expect(visible.single.posZ, 0);
+  });
+
+  test('culling considera pegada rotacionada, ordem e distância negativa', () {
+    final flat = _block(x: 0, z: 0, w: 10, d: 0.5, rotY: 0);
+    final turned = _block(x: 0, z: 0, w: 10, d: 0.5, rotY: 90);
+    const pose = ObserverPose(x: 3);
+    expect(
+      cullBlocksByDistance([flat, turned], pose, maxDistance: 2),
+      [flat],
+    );
+    expect(
+      cullBlocksByDistance([turned, flat], pose, maxDistance: 2),
+      [flat],
+    );
+    expect(cullBlocksByDistance([flat], pose, maxDistance: -1), isEmpty);
+  });
+
+  test('culling preserva a ordem e aceita bloco no limite do raio', () {
+    final blocks = [
+      _block(x: 0, z: 0, w: 1, d: 1),
+      _block(x: 50, z: 0, w: 1, d: 1),
+      _block(x: 0, z: 0, w: 1, d: 1),
+    ];
+    final visible = cullBlocksByDistance(
+      blocks,
+      const ObserverPose(),
+      maxDistance: 49.5,
+    );
+    expect(visible.length, 3);
+    expect(visible[0], same(blocks[0]));
+    expect(visible[1], same(blocks[1]));
+    expect(visible[2], same(blocks[2]));
+  });
+
+  test('sessão guarda pose por estrutura e criação sem vazar', () {
+    WalkPoseSession.clear();
+    final createdAt = DateTime(2026, 12, 23, 10, 30);
+    const pose = ObserverPose(x: 1.5, z: -2, yaw: 45, pitch: 12);
+    WalkPoseSession.save(7, createdAt, pose);
+    final saved = WalkPoseSession.read(7, createdAt)!;
+    expect(saved.x, 1.5);
+    expect(saved.z, -2);
+    expect(saved.yaw, 45);
+    expect(saved.pitch, 12);
+    expect(WalkPoseSession.read(8, createdAt), isNull);
+    expect(WalkPoseSession.read(7, createdAt.add(const Duration(seconds: 1))), isNull);
+    WalkPoseSession.clear();
+    expect(WalkPoseSession.read(7, createdAt), isNull);
   });
 
   test('pose inicial fica fora da borda olhando para o centro', () {

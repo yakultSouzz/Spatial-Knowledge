@@ -230,6 +230,28 @@ class WalkWorld {
   }
 }
 
+/// Pose de Andar guardada apenas em memória durante a sessão do app.
+///
+/// A chave inclui a criação da estrutura para não reaproveitar posição de uma
+/// estrutura recriada com o mesmo id; não há persistência em SQLite/backup.
+class WalkPoseSession {
+  WalkPoseSession._();
+
+  static final Map<String, ObserverPose> _poses = {};
+
+  static String _key(int structureId, DateTime createdAt) =>
+      '$structureId:${createdAt.microsecondsSinceEpoch}';
+
+  static ObserverPose? read(int structureId, DateTime createdAt) =>
+      _poses[_key(structureId, createdAt)];
+
+  static void save(int structureId, DateTime createdAt, ObserverPose pose) {
+    _poses[_key(structureId, createdAt)] = pose;
+  }
+
+  static void clear() => _poses.clear();
+}
+
 /// Ponto inicial: fora da borda do conjunto, olhando para o centro.
 ObserverPose initialObserverPose(Iterable<StructureBlock> blocks) {
   final bounds = boundsForBlocks(blocks);
@@ -252,19 +274,39 @@ List<StructureBlock> cullBlocksByDistance(
   double maxDistance = walkDefaultDrawDistance,
 }) {
   final result = <StructureBlock>[];
+  if (maxDistance.isNaN || maxDistance < 0) return result;
+  final maxDistanceSquared = maxDistance * maxDistance;
   for (final block in blocks) {
-    final bounds = boundsForBlocks([block]);
-    final dx = pose.x < bounds.min.x
-        ? bounds.min.x - pose.x
-        : pose.x > bounds.max.x
-        ? pose.x - bounds.max.x
+    final halfW = block.sizeW / 2;
+    final halfD = block.sizeD / 2;
+    final rad = block.rotY * math.pi / 180;
+    final c = math.cos(rad);
+    final s = math.sin(rad);
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minZ = double.infinity;
+    var maxZ = double.negativeInfinity;
+    for (var i = 0; i < 4; i++) {
+      final lx = (i ~/ 2) == 0 ? -halfW : halfW;
+      final lz = (i % 2) == 0 ? -halfD : halfD;
+      final x = lx * c + lz * s + block.posX;
+      final z = -lx * s + lz * c + block.posZ;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    final dx = pose.x < minX
+        ? minX - pose.x
+        : pose.x > maxX
+        ? pose.x - maxX
         : 0.0;
-    final dz = pose.z < bounds.min.z
-        ? bounds.min.z - pose.z
-        : pose.z > bounds.max.z
-        ? pose.z - bounds.max.z
+    final dz = pose.z < minZ
+        ? minZ - pose.z
+        : pose.z > maxZ
+        ? pose.z - maxZ
         : 0.0;
-    if (math.sqrt(dx * dx + dz * dz) <= maxDistance) result.add(block);
+    if (dx * dx + dz * dz <= maxDistanceSquared) result.add(block);
   }
   return result;
 }
@@ -297,24 +339,31 @@ List<GroundGridLine> buildGroundGrid(
   final countZ = ((maxZ - minZ) / spacing).round() + 1;
   final total = countX + countZ;
   final stride = total <= maxLines ? 1 : (total / maxLines).ceil();
+  final verticalCandidates = countX <= 0 ? 0 : (countX - 1) ~/ stride + 1;
+  final verticalCount = math.min(verticalCandidates, maxLines);
+  final remaining = maxLines - verticalCount;
+  final horizontalCandidates = countZ <= 0 ? 0 : (countZ - 1) ~/ stride + 1;
+  final horizontalCount = math.min(horizontalCandidates, remaining);
+  final baseX = (minX / spacing).round();
+  final baseZ = (minZ / spacing).round();
   final lines = <GroundGridLine>[];
-  for (var i = 0; i < countX && lines.length < maxLines; i += stride) {
+  for (var n = 0, i = 0; n < verticalCount; n++, i += stride) {
     final x = minX + i * spacing;
     lines.add(
       GroundGridLine(
         Vec3(x, 0, minZ),
         Vec3(x, 0, maxZ),
-        major: (x / spacing).round() % majorEvery == 0,
+        major: (baseX + i) % majorEvery == 0,
       ),
     );
   }
-  for (var i = 0; i < countZ && lines.length < maxLines; i += stride) {
+  for (var n = 0, i = 0; n < horizontalCount; n++, i += stride) {
     final z = minZ + i * spacing;
     lines.add(
       GroundGridLine(
         Vec3(minX, 0, z),
         Vec3(maxX, 0, z),
-        major: (z / spacing).round() % majorEvery == 0,
+        major: (baseZ + i) % majorEvery == 0,
       ),
     );
   }

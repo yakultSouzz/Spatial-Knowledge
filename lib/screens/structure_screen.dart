@@ -81,6 +81,7 @@ class _StructureScreenState extends State<StructureScreen> {
   OrbitCamera? _camera;
   ObserverPose? _walkPose;
   WalkWorld? _walkWorld;
+  DateTime? _structureCreatedAt;
   int? _selectedBlockId;
   Size _viewportSize = const Size(800, 600);
   bool _cameraMovedManually = false;
@@ -119,8 +120,12 @@ class _StructureScreenState extends State<StructureScreen> {
       viewport: _viewportSize,
       focal: structureFocalFor(_viewportSize),
     );
+    _structureCreatedAt ??= data.structure?.createdAt;
     _walkWorld = WalkWorld(data.blocks);
-    _walkPose ??= initialObserverPose(data.blocks);
+    if (_walkPose == null) {
+      _walkPose = _savedWalkPose() ?? initialObserverPose(data.blocks);
+      _saveWalkPose(_walkPose!);
+    }
     setState(() {
       if (_camera == null) {
         _camera = camera;
@@ -142,6 +147,18 @@ class _StructureScreenState extends State<StructureScreen> {
     });
     return data;
   });
+
+  ObserverPose? _savedWalkPose() {
+    final createdAt = _structureCreatedAt;
+    if (createdAt == null) return null;
+    return WalkPoseSession.read(widget.structureId, createdAt);
+  }
+
+  void _saveWalkPose(ObserverPose pose) {
+    final createdAt = _structureCreatedAt;
+    if (createdAt == null) return;
+    WalkPoseSession.save(widget.structureId, createdAt, pose);
+  }
 
   Future<_StructureData> _load() async {
     final results = await Future.wait<Object?>([
@@ -235,31 +252,36 @@ class _StructureScreenState extends State<StructureScreen> {
       if (mode == _StructureCameraMode.walk) {
         _buildMode = false;
         _walkWorld = WalkWorld(data.blocks);
-        _walkPose ??= initialObserverPose(data.blocks);
+        _walkPose ??= _savedWalkPose() ?? initialObserverPose(data.blocks);
+        _saveWalkPose(_walkPose!);
       }
     });
   }
 
   void _resetWalk(_StructureData data) {
+    final pose = initialObserverPose(data.blocks);
     setState(() {
       _walkWorld = WalkWorld(data.blocks);
-      _walkPose = initialObserverPose(data.blocks);
+      _walkPose = pose;
       _selectedBlockId = null;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
     });
+    _saveWalkPose(pose);
   }
 
   void _stepWalk(_StructureData data, bool forward) {
     final world = _walkWorld ?? WalkWorld(data.blocks);
     final pose = _walkPose ?? initialObserverPose(data.blocks);
+    final next = forward ? world.stepForward(pose) : world.stepBack(pose);
     setState(() {
       _walkWorld = world;
-      _walkPose = forward ? world.stepForward(pose) : world.stepBack(pose);
+      _walkPose = next;
       _selectedBlockId = null;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
     });
+    _saveWalkPose(next);
   }
 
   void _resetCamera(_StructureData data) {
@@ -633,6 +655,7 @@ class _StructureScreenState extends State<StructureScreen> {
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
     });
+    _saveWalkPose(portal.outsidePose);
     try {
       await Future.wait<void>([
         RoomScreen.preload(sceneId),
@@ -653,6 +676,7 @@ class _StructureScreenState extends State<StructureScreen> {
       _walkWorld = WalkWorld(data.blocks);
       _walkPose = portal.outsidePose;
     });
+    _saveWalkPose(portal.outsidePose);
     _reload();
   }
 
@@ -1399,6 +1423,7 @@ class _StructureScreenState extends State<StructureScreen> {
                                         _highlightedBlockId = null;
                                         _highlightedFacePartType = null;
                                       });
+                                      _saveWalkPose(pose);
                                     },
                                     highlightedBlockId: _highlightedBlockId,
                                     highlightedFacePartType:

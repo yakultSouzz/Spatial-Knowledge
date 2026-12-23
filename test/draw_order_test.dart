@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/geometry/draw_order.dart';
 import 'package:ske/geometry/orbit_camera.dart';
+import 'package:ske/geometry/walk_world.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/models/structure_block.dart';
 
@@ -89,5 +90,35 @@ void main() {
         }
       }
     }
+  });
+  test('ordena faces de longe para perto e descarta piso', () {
+    final near = StructureBlock(
+      structureId: 1,
+      shape: 'box',
+      posX: 0,
+      posY: 0,
+      posZ: 10,
+      sizeW: 2,
+      sizeD: 2,
+      sizeH: 3,
+    );
+    final far = near.copyWith(posZ: 0);
+    final camera = WalkCamera(pose: const ObserverPose(z: 20, yaw: 180));
+    Offset? project(Vec3 point) => camera.project(point, _size, _focal);
+    final items = orderStructurePrimitives(
+      blocks: [near, far],
+      camera: camera,
+      project: project,
+    );
+    expect(items, isNotEmpty);
+    expect(items.any((item) => item.face?.partType == 'piece_floor'), isFalse);
+    for (var i = 1; i < items.length; i++) {
+      expect(
+        items[i - 1].depth,
+        greaterThanOrEqualTo(items[i].depth - 1e-5),
+      );
+    }
+    expect(items.first.block, same(far));
+    expect(items.last.block, same(near));
   });
 }

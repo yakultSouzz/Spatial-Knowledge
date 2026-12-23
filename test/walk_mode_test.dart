@@ -92,6 +92,7 @@ void main() {
   });
 
   setUp(() async {
+    WalkPoseSession.clear();
     for (final structure in await DatabaseHelper.instance.getAllStructures()) {
       await DatabaseHelper.instance.deleteStructure(structure.id!);
     }
@@ -140,6 +141,41 @@ void main() {
     expect(_view(tester).walkMode, isFalse);
     expect(find.byKey(const Key('structure_walk_bar')), findsNothing);
     expect(find.byKey(const Key('structure_add_button')), findsOneWidget);
+  });
+
+  testWidgets('pose externa salva na sessão ao reabrir a estrutura', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    final start = _view(tester).walkPose!;
+    await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    await _settle(tester);
+    final moved = _view(tester).walkPose!;
+    expect(moved.z, lessThan(start.z - 0.5));
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump();
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    final restored = _view(tester).walkPose!;
+    expect(restored.x, closeTo(moved.x, 1e-6));
+    expect(restored.z, closeTo(moved.z, 1e-6));
+    expect(restored.yaw, closeTo(moved.yaw, 1e-6));
+    expect(restored.pitch, closeTo(moved.pitch, 1e-6));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_reset')));
+    await _settle(tester);
+    final reset = _view(tester).walkPose!;
+    expect(reset.x, closeTo(start.x, 1e-6));
+    expect(reset.z, closeTo(start.z, 1e-6));
+    expect(reset.yaw, closeTo(start.yaw, 1e-6));
   });
 
   testWidgets('arrastar olha em volta no modo Andar', (tester) async {

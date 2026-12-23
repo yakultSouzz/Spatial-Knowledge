@@ -604,27 +604,24 @@ class _StructurePainter extends CustomPainter {
       );
     }
     final lines = buildGroundGrid(camera.pose);
+    final linePaint = Paint();
     for (final line in lines) {
       final segment = _clipProjectLine(line.a, line.b, size, camera);
       if (segment == null) continue;
       final midX = (line.a.x + line.b.x) / 2;
       final midZ = (line.a.z + line.b.z) / 2;
-      final distance = math.sqrt(
-        math.pow(midX - camera.pose.x, 2) +
-            math.pow(midZ - camera.pose.z, 2),
-      );
+      final dx = midX - camera.pose.x;
+      final dz = midZ - camera.pose.z;
+      final distance = math.sqrt(dx * dx + dz * dz);
       final fade = (1 - distance / walkDefaultGridRadius)
           .clamp(0.0, 1.0)
           .toDouble();
       if (fade <= 0) continue;
       final base = line.major ? 0.34 : 0.16;
-      canvas.drawLine(
-        segment.a,
-        segment.b,
-        Paint()
-          ..color = IsekaiColors.cyan.withValues(alpha: base * fade)
-          ..strokeWidth = line.major ? 1.4 : 1.0,
-      );
+      linePaint
+        ..color = IsekaiColors.cyan.withValues(alpha: base * fade)
+        ..strokeWidth = line.major ? 1.4 : 1.0;
+      canvas.drawLine(segment.a, segment.b, linePaint);
     }
     if (skyBottom > 0) {
       canvas.drawLine(
