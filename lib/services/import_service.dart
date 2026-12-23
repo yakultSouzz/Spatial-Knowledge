@@ -184,6 +184,7 @@ class ImportService {
     'sort_order',
     'image_path',
     'color',
+    'door_face',
   };
 
   static const Set<String> _cutoutColumns = {
@@ -232,6 +233,13 @@ class ImportService {
     'prop',
   };
 
+  static const Set<String> _structureDoorFaces = {
+    'north',
+    'east',
+    'south',
+    'west',
+  };
+
   static const Set<String> _structureBlockShapes = {
     'box',
     'cylinder',
@@ -261,7 +269,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 9) {
+    if (version < 1 || version > 10) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -381,6 +389,7 @@ class ImportService {
     var missingBlockScenes = 0;
     var unknownShapes = 0;
     var missingBlockImages = 0;
+    var invalidBlockDoors = 0;
     for (final block in structureBlocks) {
       final structureId = block['structure_id'];
       if (structureId is! int || !structureIds.contains(structureId)) {
@@ -419,6 +428,16 @@ class ImportService {
             !_isAssetOrUri(imagePath) && !File(imagePath).existsSync()) {
           block['image_path'] = null;
           missingBlockImages++;
+        }
+      }
+      if (!block.containsKey('door_face')) {
+        block['door_face'] = null;
+      } else {
+        final doorFace = block['door_face'];
+        if (doorFace != null &&
+            (doorFace is! String || !_structureDoorFaces.contains(doorFace))) {
+          block['door_face'] = null;
+          invalidBlockDoors++;
         }
       }
     }
@@ -500,6 +519,11 @@ class ImportService {
     if (missingBlockImages > 0) {
       warnings.add(
         '$missingBlockImages imagem(ns) de forma ausente(s) — campo limpo.',
+      );
+    }
+    if (invalidBlockDoors > 0) {
+      warnings.add(
+        '$invalidBlockDoors bloco(s) com porta inválida — campo limpo.',
       );
     }
 

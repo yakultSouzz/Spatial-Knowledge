@@ -1,3 +1,10 @@
+const Set<String> structureDoorFaces = {
+  'north',
+  'east',
+  'south',
+  'west',
+};
+
 const Set<String> structureBlockShapes = {
   'box',
   'cylinder',
@@ -22,6 +29,7 @@ class StructureBlock {
   final int sortOrder;
   final String? imagePath;
   final int? color;
+  final String? doorFace;
 
   StructureBlock({
     this.id,
@@ -39,6 +47,7 @@ class StructureBlock {
     this.sortOrder = 0,
     this.imagePath,
     this.color,
+    this.doorFace,
   });
 
   factory StructureBlock.fromMap(Map<String, dynamic> map) {
@@ -58,6 +67,7 @@ class StructureBlock {
       sortOrder: (map['sort_order'] as int?) ?? 0,
       imagePath: map['image_path'] as String?,
       color: map['color'] as int?,
+      doorFace: map['door_face'] as String?,
     );
   }
 
@@ -78,6 +88,7 @@ class StructureBlock {
       'sort_order': sortOrder,
       'image_path': imagePath,
       'color': color,
+      'door_face': doorFace,
     };
   }
 
@@ -97,10 +108,12 @@ class StructureBlock {
     int? sortOrder,
     String? imagePath,
     int? color,
+    String? doorFace,
     bool clearScene = false,
     bool clearLabel = false,
     bool clearImage = false,
     bool clearColor = false,
+    bool clearDoorFace = false,
   }) {
     return StructureBlock(
       id: id ?? this.id,
@@ -118,6 +131,7 @@ class StructureBlock {
       sortOrder: sortOrder ?? this.sortOrder,
       imagePath: clearImage ? null : (imagePath ?? this.imagePath),
       color: clearColor ? null : (color ?? this.color),
+      doorFace: clearDoorFace ? null : (doorFace ?? this.doorFace),
     );
   }
 }

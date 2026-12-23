@@ -227,14 +227,14 @@ void main() {
     );
     final map1 = jsonDecode(await File(path1).readAsString())
         as Map<String, dynamic>;
-    expect(map1['version'], 9);
+    expect(map1['version'], 10);
     expect((map1['cutouts'] as List), hasLength(1));
     expect((map1['roomObjects'] as List), hasLength(1));
     expect((map1['roomObjects'] as List).single['billboard'], 1);
     expect((map1['objectMemories'] as List), hasLength(1));
 
     final parsed = await ImportService().parse(jsonEncode(map1));
-    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.backupVersion, 10);
     expect(parsed.preview.cutoutCount, 1);
     expect(parsed.preview.roomObjectCount, 1);
     expect(parsed.preview.objectMemoryCount, 1);

@@ -36,7 +36,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 13,
+        version: 14,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -47,7 +47,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 13,
+        version: 14,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -58,7 +58,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 13,
+      version: 14,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -175,6 +175,13 @@ class DatabaseHelper {
       }
       await _createObjectMemoryTable(db);
     }
+    if (oldVersion < 14) {
+      final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+      final names = columns.map((row) => row['name']).toSet();
+      if (!names.contains('door_face')) {
+        await db.execute('ALTER TABLE structure_blocks ADD COLUMN door_face TEXT');
+      }
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -203,7 +210,8 @@ class DatabaseHelper {
         size_h REAL NOT NULL,
         sort_order INTEGER NOT NULL DEFAULT 0,
         image_path TEXT,
-        color INTEGER
+        color INTEGER,
+        door_face TEXT
       )
     ''');
   }
@@ -1372,7 +1380,7 @@ class DatabaseHelper {
     final objectMemories = await db.query('object_memories', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 9,
+      'version': 10,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

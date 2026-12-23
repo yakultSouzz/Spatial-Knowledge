@@ -266,18 +266,31 @@ void main() {
     final structureId = await DatabaseHelper.instance.insertStructure(
       Structure(name: 'Casa', createdAt: now, updatedAt: now),
     );
-    await DatabaseHelper.instance.addFloorBlock(structureId, sceneId);
+    final blockId = await DatabaseHelper.instance.addFloorBlock(
+      structureId,
+      sceneId,
+    );
+    final originalBlock = (await DatabaseHelper.instance.getBlocksForStructure(
+      structureId,
+    )).single;
+    await DatabaseHelper.instance.updateStructureBlock(
+      originalBlock.copyWith(doorFace: 'east'),
+    );
 
     final zipPath = await BackupService().exportZip(directory: dir);
     final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 9);
+    expect(backup['version'], 10);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
       structureId,
+    );
+    expect(
+      (backup['structureBlocks'] as List).single['door_face'],
+      'east',
     );
 
     await DatabaseHelper.instance.replaceAllData(
@@ -299,6 +312,8 @@ void main() {
       structureId,
     )).single;
     expect(block.sceneId, sceneId);
+    expect(block.id, blockId);
+    expect(block.doorFace, 'east');
   });
 
   test('zip v7 preserva imagem/cor de forma no round-trip', () async {
@@ -425,7 +440,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 9);
+    expect(backup['version'], 10);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
@@ -504,7 +519,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 9);
+    expect(backup['version'], 10);
     expect(
       (backup['cutouts'] as List).single['image_path'],
       startsWith('images/'),

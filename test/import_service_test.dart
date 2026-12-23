@@ -300,7 +300,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.backupVersion, 10);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -343,10 +343,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 10);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.backupVersion, 10);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -530,7 +530,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 10);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -605,10 +605,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 10);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.backupVersion, 10);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -749,10 +749,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 9);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 10);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.preview.backupVersion, 10);
     expect(parsed.preview.structureCount, 1);
     expect(parsed.preview.structureBlockCount, 1);
     await ImportService().execute(parsed);
@@ -889,10 +889,10 @@ void main() {
     );
   });
 
-  test('T31: backup v10 é rejeitado', () async {
+  test('T31: backup v11 é rejeitado', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 10, "scenes": [], "hotspots": [], '
+        '{"version": 11, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -1135,4 +1135,92 @@ void main() {
     expect(memory.recallOk, 2);
     expect(memory.recallMiss, 1);
   });
+
+  test('T36: v9 sem door_face importa como nulo', () async {
+    final json = jsonEncode({
+      'version': 9,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': DateTime.utc(2026).toIso8601String(),
+          'updated_at': DateTime.utc(2026).toIso8601String(),
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'scene_id': null,
+          'shape': 'box',
+          'pos_x': 0,
+          'pos_y': 0,
+          'pos_z': 0,
+          'rot_y': 0,
+          'size_w': 4,
+          'size_d': 4,
+          'size_h': 3,
+          'sort_order': 0,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 9);
+    expect(parsed.structureBlocks.single['door_face'], isNull);
+    await ImportService().execute(parsed);
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(1))
+        .single;
+    expect(block.doorFace, isNull);
+  });
+
+  test('T37: v10 com door_face inválida limpa campo com aviso', () async {
+    final json = jsonEncode({
+      'version': 10,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': DateTime.utc(2026).toIso8601String(),
+          'updated_at': DateTime.utc(2026).toIso8601String(),
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'scene_id': null,
+          'shape': 'box',
+          'pos_x': 0,
+          'pos_y': 0,
+          'pos_z': 0,
+          'rot_y': 0,
+          'size_w': 4,
+          'size_d': 4,
+          'size_h': 3,
+          'sort_order': 0,
+          'door_face': 'diagonal',
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 10);
+    expect(parsed.structureBlocks.single['door_face'], isNull);
+    expect(
+      parsed.preview.warnings.any((w) => w.contains('porta inválida')),
+      isTrue,
+    );
+  });
+
 }
