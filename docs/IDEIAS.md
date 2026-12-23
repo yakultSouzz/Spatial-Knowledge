@@ -224,3 +224,13 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - Hoje a tela inicial é uma lista. A ideia é transformá-la num panorama espacial, como um livro pop-up: estruturas e ambientes aparecem como volumes que se levantam da página e se ligam às memórias.
 - Cada lugar teria uma coordenada no mundo, e a memória ficaria presa a essa coordenada; assim o usuário enxergaria o mundo inteiro como um mapa de loci.
 - **Status:** ideia, sem implementação, a analisar quando surgir oportunidade (provavelmente junto do S9.3 ou do Passo B/C). Não altera o cronograma S9.3 → S9.4 → prefabs → Passo B → Passo C. O S9.3.1 entregou apenas chão plano, câmera de andar e controles externos; pop-up, coordenadas de memória no mundo e mundo que cresce continuam fora do escopo.
+
+## IDEIAS — S9.3.2.1: porta por dentro e refinos (23/12/2026)
+
+Registradas para depois do S9.3.3, sem entrar no escopo imediato:
+
+- **Porta com largura e posição escolhidas:** hoje o contorno interno tem ~1,0 × 2,1 m fixos e fica centrado na face; no futuro o bloco pode guardar largura, altura e deslocamento lateral da porta (sem alterar a geometria do ambiente).
+- **Mais de uma porta por bloco:** uma face (ou faces diferentes) pode ter múltiplas portas, cada uma com sua pose externa e seu destino; o S9.3.2.1 mantém uma única `door_face` por bloco.
+- **Interior desenhado pela mesma câmera (opção B):** unificar a vista externa orbital e o interior em um único pipeline de câmera/desenho, em vez de alternar `StructureScreen` e `RoomScreen`; preserva a continuidade visual e simplifica transições, mas exige repensar paredes, molde e hit-test.
+
+Pendências técnicas do próximo marco (S9.3.3, ainda não iniciado): posição do observador salva e culling/desempenho continuam fora do S9.3.2.1.
