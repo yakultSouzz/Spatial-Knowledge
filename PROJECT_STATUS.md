@@ -4,10 +4,10 @@
 
 ## Status Geral
 
-- **Fase Atual:** 9 (Ciclo 02 — S8.1 a S9.3.2.1 entregues; próximo S9.3.3)
+- **Fase Atual:** 9 (Ciclo 02 — S8.1 a S9.3.3 entregues; próximo S9.4)
 - **Ciclo:** 02 (em andamento)
 - **Ambiente:** Validado (Termux/PRoot aarch64 para análise e testes; build release validado no CI)
-- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S9.2/S9.2.1 verdes; CI do push do S9.3.1/S9.3.2/S9.3.2.1 a confirmar (`gh` sem login — não conferido)
+- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S9.2/S9.2.1 verdes; CI do push do S9.3.1/S9.3.2/S9.3.2.1/S9.3.3 a confirmar (`gh` sem login — não conferido)
 
 ## Funcionalidades Entregues
 
@@ -23,6 +23,7 @@
 - **S9.3.1** adiciona terreno plano/infinito em grade alinhada e modo Andar por fora em primeira pessoa: `WalkCamera`/`WalkWorld` (colisão círculo-OBB com deslizamento; só blocos com base < 2,0 m bloqueiam; blocos acima passam por baixo), culling a 300 m, barra Passo/Reposicionar e mesmo toque em bloco com “Entrar”; órbita preservada e sem schema/backup novos.
 - **S9.3.2** adiciona porta marcada por face (`structure_blocks.door_face`), geometria pura de entrada/saída, marcador dourado na vista externa, botão `Entrar` em Andar, fade curto até `RoomScreen` na entrada correspondente e retorno por `Sair` à pose externa; seletor de porta fica só em blocos de andar, decoração continua sem porta.
 - **S9.3.2.1** refina a interface (título da sala sem truncar, `Sair` em ícone com tooltip, barra de comandos compacta/rolável, carregamento em barra fina), pré-carrega a sala com teto de 1,5 s e scrim de tema para evitar tela preta, e mostra a porta por dentro com contorno dourado e `Sair` flutuante a ≤1,5 m; sem schema/backup novos.
+- **S9.3.3** salva a pose externa em memória/sessão (`WalkPoseSession`, sem schema/backup novos) e reduz alocações/custo de `cullBlocksByDistance`, `buildGroundGrid` e `orderStructurePrimitives` sem alterar o comportamento S9.3.1–S9.3.2.1.
 - Exportação e importação de backup `.zip` v10 com imagens (`door_face` incluído); importação compatível com v1–v10 (v11+ rejeitada).
 - Portais entre ambientes com `targetSceneId` e encaixe por cena.
 
@@ -53,8 +54,8 @@
 - [x] S9.3.1: terreno e andar por fora (chão plano/infinito, câmera de andar, colisão, grade alinhada, culling; sem schema/backup novos).
 - [x] S9.3.2: entrada contínua por porta marcada (schema v14/backup v10, geometria de portal, marcador visual, fade e retorno).
 - [x] S9.3.2.1: porta por dentro, entrada sem tela preta e refinos de interface (sem schema/backup novos).
-- [ ] S9.3.3: posição do observador salva e culling/desempenho.
-- [ ] S9.3: mundo contínuo interior/exterior (restante: S9.3.3).
+- [x] S9.3.3: posição do observador salva em memória/sessão e culling/desempenho (sem schema/backup novos).
+- [x] S9.3: mundo contínuo interior/exterior.
 - [ ] S9.4: gavetas inferiores e carrossel de salas.
 - [ ] Depois: prefabs, estrutura dentro de estrutura/planeta/portal, Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada).
 
@@ -69,8 +70,9 @@
 - S9.3.1: `flutter analyze --no-pub` limpo; geometria 72 testes verdes (inclui `walk_world_test.dart` com 8), modo construir/andar 16 verdes (`walk_mode_test.dart` com 5), sala/objetos/recortes 39 verdes, `widget_test.dart` 40 verdes; suíte completa sequencial `12:40 +259: All tests passed!`; estabilizações de timing em `widget_test.dart` registradas no relatório 43.
 - S9.3.2: `flutter analyze --no-pub` limpo (`No issues found!`; 59.6s após o código da UI e 22.8s na análise final após a correção da migração); 35 arquivos executados em partes no Termux: schema/backup/importação 53, geometria de porta 8, UI/andar/sala/recortes/objetos 76, `widget_test.dart` 40, migrações v7–v14 11, demais geometria/banco 61 e restantes 35 — todos verdes. Uma execução agregada de 22 arquivos estourou o timeout de 10 min do terminal e foi reexecutada em lotes menores; a suíte completa em processo único não foi rodada (orientação de testar em partes).
 - S9.3.2.1: `flutter analyze --no-pub` limpo (`No issues found!`, 58.0s); `git diff --check` limpo; testes direcionados verdes (`door_portal_test.dart` + `door_flow_test.dart`: `+27`, título da sala: `+1`, fluxo de pré-carregamento: `+1`); **suíte completa sequencial** `12:48 +290: All tests passed!` (inclui `door_flow_test.dart` 14, `door_portal_test.dart` 13 e `walk_mode_test.dart` 6).
+- S9.3.3: `flutter analyze --no-pub` limpo (`No issues found!`); testes em partes verdes: geometria/andar puro `+30` (`walk_world_test.dart` 11, `draw_order_test.dart` 2, `outer_faces_test.dart` 4, `shape_meshes_test.dart` 8, `orbit_camera_test.dart` 5), `walk_mode_test.dart` `+7`, `door_flow_test.dart` 14 + `door_portal_test.dart` 13 (`+27`); `git diff --check` limpo.
 - S9.1: `flutter analyze --no-pub` limpo; testes verdes em `room_cutouts_test.dart` (6), `room_objects_test.dart` (6), `room_screen_test.dart` (18), `database_s9_test.dart`, `database_v11_migration_test.dart`, `import_service_test.dart` e `backup_service_test.dart`.
-- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard, no modo Andar céu/chão/grade, colisão, deslizamento e repetição do passo, no S9.3.2 o marcador de porta, o fade e o alinhamento da entrada/saída, e no S9.3.2.1 o scrim de entrada, o tempo real do pré-carregamento e a legibilidade do contorno interno da porta; desempenho com muitos blocos não medido.
+- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard, no modo Andar céu/chão/grade, colisão, deslizamento e repetição do passo, no S9.3.2 o marcador de porta, o fade e o alinhamento da entrada/saída, e no S9.3.2.1 o scrim de entrada, o tempo real do pré-carregamento e a legibilidade do contorno interno da porta, e no S9.3.3 a restauração da pose de Andar ao reabrir a estrutura e o ganho real de desempenho com muitos blocos (não medido).
 
 ## Notas Anteriores (histórico do Ciclo 01)
 
@@ -93,7 +95,8 @@
 - `docs/reports/ciclo-02/43-s9-3-1-terreno-e-andar-por-fora.md`
 - `docs/reports/ciclo-02/44-s9-3-2-entrada-porta.md`
 - `docs/reports/ciclo-02/45-s9-3-2-1-porta-por-dentro-e-refinos.md`
+- `docs/reports/ciclo-02/46-s9-3-3-pose-e-desempenho.md`
 
 ---
 
-**Próximo passo:** validar S8.5/S8.5.1/S9.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1 no aparelho; em seguida iniciar S9.3.3 (posição do observador salva e culling/desempenho).
+**Próximo passo:** validar S8.5/S8.5.1/S9.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1/S9.3.3 no aparelho; em seguida iniciar S9.4 (gavetas inferiores e carrossel de salas).

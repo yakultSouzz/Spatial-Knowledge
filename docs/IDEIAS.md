@@ -233,4 +233,4 @@ Registradas para depois do S9.3.3, sem entrar no escopo imediato:
 - **Mais de uma porta por bloco:** uma face (ou faces diferentes) pode ter múltiplas portas, cada uma com sua pose externa e seu destino; o S9.3.2.1 mantém uma única `door_face` por bloco.
 - **Interior desenhado pela mesma câmera (opção B):** unificar a vista externa orbital e o interior em um único pipeline de câmera/desenho, em vez de alternar `StructureScreen` e `RoomScreen`; preserva a continuidade visual e simplifica transições, mas exige repensar paredes, molde e hit-test.
 
-Pendências técnicas do próximo marco (S9.3.3, ainda não iniciado): posição do observador salva e culling/desempenho continuam fora do S9.3.2.1.
+Pendências técnicas do S9.3.3 (entregue depois do S9.3.2.1): posição do observador em memória/sessão e culling/desempenho; persistir a pose em banco exigiria schema v15/backup v11, fora do escopo.
