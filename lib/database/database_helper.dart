@@ -176,10 +176,18 @@ class DatabaseHelper {
       await _createObjectMemoryTable(db);
     }
     if (oldVersion < 14) {
-      final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
-      final names = columns.map((row) => row['name']).toSet();
-      if (!names.contains('door_face')) {
-        await db.execute('ALTER TABLE structure_blocks ADD COLUMN door_face TEXT');
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'structure_blocks'",
+      );
+      if (tables.isNotEmpty) {
+        final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+        final names = columns.map((row) => row['name']).toSet();
+        if (!names.contains('door_face')) {
+          await db.execute(
+            'ALTER TABLE structure_blocks ADD COLUMN door_face TEXT',
+          );
+        }
       }
     }
   }
