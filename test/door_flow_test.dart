@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,11 +30,14 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pump(const Duration(milliseconds: 100));
 }
 
-Future<(int, int, int)> _fixture({String? doorFace}) async {
+Future<(int, int, int)> _fixture({
+  String? doorFace,
+  String name = 'Sala da porta',
+}) async {
   final now = DateTime.now();
   final sceneId = await DatabaseHelper.instance.insertScene(
     Scene(
-      name: 'Sala da porta',
+      name: name,
       imagePath: '',
       createdAt: now,
       type: 'environment',
@@ -272,5 +276,40 @@ void main() {
         'z=${entry.value.$2};yaw=${entry.value.$3}',
       );
     }
+  });
+
+  testWidgets('em 360x640 com porta o título da sala aparece completo', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = (await _fixture(name: 'Ambiente 1', doorFace: 'south')).$1;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(sceneId: sceneId, entryFace: 'south'),
+      ),
+    );
+    await _settleDb(tester, ms: 300);
+    expect(find.text('Ambiente 1'), findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.text('Ambiente 1'),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    final exit = tester.widget<IconButton>(
+      find.byKey(const Key('room_door_exit_button')),
+    );
+    expect(exit.tooltip, 'Sair');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('room_door_exit_button')),
+        matching: find.text('Sair'),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

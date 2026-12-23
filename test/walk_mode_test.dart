@@ -250,4 +250,36 @@ void main() {
     expect(find.byKey(const Key('structure_walk_bar')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('barra em Órbita alcança Enquadrar em 360x640 sem overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    expect(find.byKey(const Key('structure_camera_orbit')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final reset = find.byKey(const Key('structure_reset_camera'));
+    await tester.scrollUntilVisible(
+      reset,
+      80,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('structure_command_bar')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(reset);
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(360));
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(640));
+    expect(tester.takeException(), isNull);
+  });
 }

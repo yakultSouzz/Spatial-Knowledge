@@ -397,15 +397,19 @@ class _Structure3DViewState extends State<Structure3DView> {
                     ),
                   ),
                 if (_loadingImages)
-                  const Positioned(
+                  Positioned(
                     left: 0,
                     right: 0,
-                    top: 8,
-                    child: Center(
-                      child: Text(
-                        '[Carregando imagens…]',
-                        key: Key('structure_images_loading'),
-                        style: TextStyle(color: IsekaiColors.goldSoft),
+                    top: 0,
+                    child: IgnorePointer(
+                      child: SizedBox(
+                        height: 2,
+                        child: LinearProgressIndicator(
+                          key: const Key('structure_images_loading'),
+                          minHeight: 2,
+                          backgroundColor: Colors.transparent,
+                          color: IsekaiColors.gold.withValues(alpha: 0.7),
+                        ),
                       ),
                     ),
                   ),

@@ -1717,12 +1717,13 @@ class _StructureCommandBar extends StatelessWidget {
     return Container(
       key: const Key('structure_command_bar'),
       height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         children: [
           Expanded(
             child: ListView(
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 4),
               children: [
                 if (!walkMode) ...[
                   _CommandButton(
@@ -1778,7 +1779,7 @@ class _StructureCameraToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const Key('structure_camera_toggle'),
-      height: 44,
+      height: 40,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: IsekaiColors.surfaceHigh,
@@ -1827,8 +1828,8 @@ class _CameraSegment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 66,
-      height: 36,
+      width: 54,
+      height: 34,
       child: Material(
         color: selected ? IsekaiColors.cyan : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
@@ -1843,21 +1844,21 @@ class _CameraSegment extends StatelessWidget {
               children: [
                 Icon(
                   icon,
-                  size: 14,
+                  size: 13,
                   color: selected
                       ? IsekaiColors.background
                       : IsekaiColors.cyan,
                 ),
-                const SizedBox(width: 3),
+                const SizedBox(width: 2),
                 Text(
                   label,
                   style: TextStyle(
                     fontFamily: isekaiSerif,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     color: selected
                         ? IsekaiColors.background
-                        : IsekaiColors.cyan,
+                        : IsekaiColors.text,
                   ),
                 ),
               ],
@@ -1889,11 +1890,16 @@ class _CommandButton extends StatelessWidget {
       child: OutlinedButton.icon(
         key: buttonKey,
         onPressed: onPressed,
-        icon: Icon(icon, size: 18),
+        icon: Icon(icon, size: 16),
         label: Text(label),
         style: OutlinedButton.styleFrom(
           foregroundColor: IsekaiColors.goldSoft,
           side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.45)),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(0, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),
     );

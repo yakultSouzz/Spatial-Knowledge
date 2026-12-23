@@ -2181,14 +2181,23 @@ class _RoomScreenState extends State<RoomScreen> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text(_sceneName),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _sceneName,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         actions: [
           if (widget.entryFace != null)
-            TextButton.icon(
+            IconButton(
               key: const Key('room_door_exit_button'),
+              tooltip: 'Sair',
               onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.logout, size: 18),
-              label: const Text('Sair'),
+              icon: const Icon(Icons.logout, size: 20),
             ),
           if (!_explore) ...[
             IconButton(
