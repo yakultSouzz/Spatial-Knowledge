@@ -36,7 +36,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 14,
+        version: 15,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -47,7 +47,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 14,
+        version: 15,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -58,7 +58,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 14,
+      version: 15,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -190,6 +190,27 @@ class DatabaseHelper {
         }
       }
     }
+    if (oldVersion < 15) {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'structure_blocks'",
+      );
+      if (tables.isNotEmpty) {
+        final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+        final names = columns.map((row) => row['name']).toSet();
+        if (!names.contains('link_kind')) {
+          await db.execute(
+            'ALTER TABLE structure_blocks ADD COLUMN link_kind TEXT',
+          );
+        }
+        if (!names.contains('linked_structure_id')) {
+          await db.execute(
+            'ALTER TABLE structure_blocks '
+            'ADD COLUMN linked_structure_id INTEGER',
+          );
+        }
+      }
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -219,7 +240,9 @@ class DatabaseHelper {
         sort_order INTEGER NOT NULL DEFAULT 0,
         image_path TEXT,
         color INTEGER,
-        door_face TEXT
+        door_face TEXT,
+        link_kind TEXT,
+        linked_structure_id INTEGER
       )
     ''');
   }
@@ -977,6 +1000,12 @@ class DatabaseHelper {
   Future<int> deleteStructure(int structureId) async {
     final db = await database;
     return db.transaction((txn) async {
+      await txn.update(
+        'structure_blocks',
+        {'link_kind': null, 'linked_structure_id': null},
+        where: 'linked_structure_id = ?',
+        whereArgs: [structureId],
+      );
       await txn.delete(
         'structure_blocks',
         where: 'structure_id = ?',
@@ -1400,7 +1429,7 @@ class DatabaseHelper {
     final objectMemories = await db.query('object_memories', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 10,
+      'version': 11,
       'exportedAt': DateTime.now().toIso8601String(),
       'scenes': scenes,
       'hotspots': hotspots,

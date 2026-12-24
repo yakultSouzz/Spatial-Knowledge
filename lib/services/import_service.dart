@@ -185,6 +185,8 @@ class ImportService {
     'image_path',
     'color',
     'door_face',
+    'link_kind',
+    'linked_structure_id',
   };
 
   static const Set<String> _cutoutColumns = {
@@ -248,6 +250,12 @@ class ImportService {
     'plane',
   };
 
+  static const Set<String> _structureBlockLinkKinds = {
+    'structure',
+    'planet',
+    'portal',
+  };
+
   static const Set<String> _structureKinds = {
     'building',
     'city',
@@ -269,7 +277,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 10) {
+    if (version < 1 || version > 11) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -390,6 +398,7 @@ class ImportService {
     var unknownShapes = 0;
     var missingBlockImages = 0;
     var invalidBlockDoors = 0;
+    var invalidBlockLinks = 0;
     for (final block in structureBlocks) {
       final structureId = block['structure_id'];
       if (structureId is! int || !structureIds.contains(structureId)) {
@@ -438,6 +447,24 @@ class ImportService {
             (doorFace is! String || !_structureDoorFaces.contains(doorFace))) {
           block['door_face'] = null;
           invalidBlockDoors++;
+        }
+      }
+      if (!block.containsKey('link_kind')) {
+        block['link_kind'] = null;
+      }
+      if (!block.containsKey('linked_structure_id')) {
+        block['linked_structure_id'] = null;
+      }
+      final linkKind = block['link_kind'];
+      final linkedId = block['linked_structure_id'];
+      if (linkKind != null || linkedId != null) {
+        final validKind =
+            linkKind is String && _structureBlockLinkKinds.contains(linkKind);
+        final validTarget = linkedId is int && structureIds.contains(linkedId);
+        if (!validKind || !validTarget) {
+          block['link_kind'] = null;
+          block['linked_structure_id'] = null;
+          invalidBlockLinks++;
         }
       }
     }
@@ -524,6 +551,11 @@ class ImportService {
     if (invalidBlockDoors > 0) {
       warnings.add(
         '$invalidBlockDoors bloco(s) com porta inválida — campo limpo.',
+      );
+    }
+    if (invalidBlockLinks > 0) {
+      warnings.add(
+        '$invalidBlockLinks vínculo(s) de bloco inválido(s) — vínculo limpo.',
       );
     }
 

@@ -5,6 +5,12 @@ const Set<String> structureDoorFaces = {
   'west',
 };
 
+const Set<String> structureBlockLinkKinds = {
+  'structure',
+  'planet',
+  'portal',
+};
+
 const Set<String> structureBlockShapes = {
   'box',
   'cylinder',
@@ -30,6 +36,8 @@ class StructureBlock {
   final String? imagePath;
   final int? color;
   final String? doorFace;
+  final String? linkKind;
+  final int? linkedStructureId;
 
   StructureBlock({
     this.id,
@@ -48,6 +56,8 @@ class StructureBlock {
     this.imagePath,
     this.color,
     this.doorFace,
+    this.linkKind,
+    this.linkedStructureId,
   });
 
   factory StructureBlock.fromMap(Map<String, dynamic> map) {
@@ -68,6 +78,8 @@ class StructureBlock {
       imagePath: map['image_path'] as String?,
       color: map['color'] as int?,
       doorFace: map['door_face'] as String?,
+      linkKind: map['link_kind'] as String?,
+      linkedStructureId: map['linked_structure_id'] as int?,
     );
   }
 
@@ -89,6 +101,8 @@ class StructureBlock {
       'image_path': imagePath,
       'color': color,
       'door_face': doorFace,
+      'link_kind': linkKind,
+      'linked_structure_id': linkedStructureId,
     };
   }
 
@@ -109,11 +123,14 @@ class StructureBlock {
     String? imagePath,
     int? color,
     String? doorFace,
+    String? linkKind,
+    int? linkedStructureId,
     bool clearScene = false,
     bool clearLabel = false,
     bool clearImage = false,
     bool clearColor = false,
     bool clearDoorFace = false,
+    bool clearLink = false,
   }) {
     return StructureBlock(
       id: id ?? this.id,
@@ -132,6 +149,10 @@ class StructureBlock {
       imagePath: clearImage ? null : (imagePath ?? this.imagePath),
       color: clearColor ? null : (color ?? this.color),
       doorFace: clearDoorFace ? null : (doorFace ?? this.doorFace),
+      linkKind: clearLink ? null : (linkKind ?? this.linkKind),
+      linkedStructureId: clearLink
+          ? null
+          : (linkedStructureId ?? this.linkedStructureId),
     );
   }
 }

@@ -41,7 +41,7 @@ void main() {
     final db = await DatabaseHelper.instance.database;
 
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 14);
+    expect(version.first.values.first, 15);
 
     final structures = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' "
