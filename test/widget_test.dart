@@ -133,6 +133,56 @@ void main() {
     });
   });
 
+
+  testWidgets('hub mostra ambientes em carrossel horizontal', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late List<int> ids;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      ids = [];
+      for (final name in ['Sala A', 'Sala B', 'Sala C']) {
+        ids.add(
+          await DatabaseHelper.instance.insertScene(
+            Scene(
+              name: name,
+              imagePath: '',
+              createdAt: now,
+              type: 'environment',
+              width: 4,
+              depth: 5,
+              height: 2.8,
+            ),
+          ),
+        );
+      }
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [FlutterQuillLocalizations.delegate],
+        home: SceneListScreen(),
+      ),
+    );
+    await _settleDb(tester, ms: 500);
+
+    final carousel = find.byKey(const Key('scene_carousel'));
+    expect(carousel, findsOneWidget);
+    expect(tester.widget<ListView>(carousel).scrollDirection, Axis.horizontal);
+    final first = find.byKey(Key('scene_tile_${ids.first}'));
+    expect(first, findsOneWidget);
+    expect(find.byKey(Key('scene_tile_${ids[1]}')), findsOneWidget);
+    final before = tester.getTopLeft(first).dx;
+
+    await tester.drag(carousel, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(first).dx, lessThan(before));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('SceneViewer edits and persists rich text memory', (
     WidgetTester tester,
   ) async {

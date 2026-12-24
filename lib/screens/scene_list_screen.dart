@@ -927,17 +927,30 @@ class _SceneListScreenState extends State<SceneListScreen> {
               ],
               if (data.environments.isNotEmpty) ...[
                 const _HubSectionTitle('Ambientes'),
-                for (final scene in data.environments) ...[
-                  IsekaiPlaceCard(
-                    key: Key('scene_tile_${scene.id}'),
-                    icon: Icons.meeting_room,
-                    title: scene.name,
-                    detail: _environmentMeasureLabel(scene),
-                    onTap: () => _openEnvironment(scene),
-                    onLongPress: () => _showEnvironmentActions(scene),
+                SizedBox(
+                  height: 76,
+                  child: ListView.separated(
+                    key: const Key('scene_carousel'),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: data.environments.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final scene = data.environments[index];
+                      return SizedBox(
+                        width: 264,
+                        child: IsekaiPlaceCard(
+                          key: Key('scene_tile_${scene.id}'),
+                          icon: Icons.meeting_room,
+                          title: scene.name,
+                          detail: _environmentMeasureLabel(scene),
+                          onTap: () => _openEnvironment(scene),
+                          onLongPress: () => _showEnvironmentActions(scene),
+                        ),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 10),
-                ],
+                ),
+                const SizedBox(height: 10),
               ],
             ],
           );
