@@ -1955,6 +1955,7 @@ void _outsideTests() {
     expect(find.byKey(const Key('build_mode_drawer')), findsOneWidget);
     expect(find.byKey(const Key('build_mode_hint')), findsOneWidget);
     expect(find.byKey(const Key('drawer_add_button')), findsOneWidget);
+    expect(find.byKey(const Key('drawer_prefab_button')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('structure_explore_toggle')));
     await tester.pumpAndSettle();

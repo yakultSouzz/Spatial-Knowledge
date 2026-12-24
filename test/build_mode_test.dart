@@ -843,4 +843,107 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('seleciona e insere prefab na gaveta em 360x640 sem overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    late int baseId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Prefab 360', createdAt: now, updatedAt: now),
+      );
+      baseId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester, ms: 500);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('build_mode_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('drawer_prefab_button')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('drawer_prefab_button'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('build_mode_drawer'))).height,
+      lessThanOrEqualTo(176),
+    );
+    expect(tester.takeException(), isNull);
+
+    await _tap(tester, find.byKey(const Key('drawer_prefab_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('prefab_sheet')), findsOneWidget);
+    for (final key in <String>[
+      'casa_simples',
+      'torre',
+      'portal_arco',
+      'ponte_passarela',
+      'planeta_anel',
+    ]) {
+      expect(find.byKey(Key('prefab_option_$key')), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('prefab_option_casa_simples')),
+    );
+    await _tap(tester, find.byKey(const Key('prefab_option_casa_simples')));
+    await _settle(tester, ms: 500);
+
+    expect(find.byKey(const Key('prefab_sheet')), findsNothing);
+    expect(find.byKey(const Key('drawer_prefab_button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.length, 8);
+      final base = blocks.firstWhere((b) => b.id == baseId);
+      final inserted = blocks.where((b) => b.id != baseId).toList();
+      expect(inserted, hasLength(7));
+      for (var i = 0; i < inserted.length; i++) {
+        final block = inserted[i];
+        expect(block.posX.isFinite, isTrue);
+        expect(block.posY.isFinite, isTrue);
+        expect(block.posZ.isFinite, isTrue);
+        expect(block.posY, greaterThanOrEqualTo(0));
+        expect(block.sizeW, greaterThan(0));
+        expect(block.sizeD, greaterThan(0));
+        expect(block.sizeH, greaterThan(0));
+        expect(overlapsAny(block, <StructureBlock>[base]), isFalse);
+        for (var j = i + 1; j < inserted.length; j++) {
+          expect(
+            overlapsAny(block, <StructureBlock>[inserted[j]]),
+            isFalse,
+          );
+        }
+      }
+    });
+  });
+
 }
