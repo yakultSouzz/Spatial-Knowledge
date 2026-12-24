@@ -66,7 +66,7 @@ Ordem por dependência técnica:
   - [x] **S9.3.2 — Entrada contínua por porta marcada** (schema v14 com `structure_blocks.door_face`/backup v10; geometria pura de portal, marcador dourado na face, seletor no formulário de andar, botão `Entrar` em Andar, fade até `RoomScreen` na entrada correspondente e `Sair` de volta à pose externa; sem mudar o hub)
   - [x] **S9.3.2.1 — Porta por dentro, transição sem tela preta e refinos de interface** (título da sala com prioridade de largura e Sair em ícone com tooltip, barra de comandos compacta/rolável, indicador de carregamento discreto, pré-carregamento da sala com teto de 1,5 s e scrim de tema sem tela preta, contorno dourado da porta na parede interna e `Sair` flutuante a ≤ 1,5 m; sem schema/backup novos)
   - [x] **S9.3.3 — Posição do observador salva e culling/desempenho** (pose externa em memória/sessão por estrutura/criação, restaurada ao reabrir e gravada em passo/arraste/Reposicionar/porta; culling/grade/ordem de desenho com menos alocações e mesmo comportamento S9.3.1–S9.3.2.1; sem schema v15/backup v11)
-- [ ] **S9.4 — Gavetas inferiores e carrossel de salas**
+- [x] **S9.4 — Gavetas inferiores e carrossel de salas** (gaveta de construção 176/80 dp com Adicionar e cartão na mesma linha; gaveta de recortes recolhível por arrasto 220/46 dp com controles secundários visíveis; ambientes do hub em carrossel horizontal `scene_carousel`; sem schema/backup novos)
 - [ ] **Prefabs e estrutura dentro de estrutura/planeta/portal**
 - [ ] **Passo B — Mundos e pastas**
 - [ ] **Passo C — Notas com links, busca, grafo e rota numerada**
