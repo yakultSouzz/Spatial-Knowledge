@@ -52,6 +52,13 @@ const List<int> _shapeColors = [
 
 String _shapeName(String shape) => _shapeNames[shape] ?? 'Forma';
 
+String _linkKindLabel(String? kind) => switch (kind) {
+  'structure' => 'Estrutura',
+  'planet' => 'Planeta',
+  'portal' => 'Portal',
+  _ => 'Vínculo',
+};
+
 IconData _prefabIcon(String key) => switch (key) {
   'casa_simples' => Icons.home_outlined,
   'torre' => Icons.account_balance,
@@ -100,6 +107,7 @@ class _StructureScreenState extends State<StructureScreen> {
   bool _doorPreloading = false;
   int? _highlightedBlockId;
   String? _highlightedFacePartType;
+  List<Structure> _knownStructures = const [];
   final List<_UndoEntry> _undoStack = [];
   final List<_UndoEntry> _redoStack = [];
 
@@ -118,6 +126,7 @@ class _StructureScreenState extends State<StructureScreen> {
 
   Future<_StructureData> _prepare() => _load().then((data) {
     if (!mounted) return data;
+    _knownStructures = data.structures.values.toList();
     final bounds = boundsForBlocks(data.blocks);
     final camera = OrbitCamera(
       yaw: 30,
@@ -176,9 +185,11 @@ class _StructureScreenState extends State<StructureScreen> {
       DatabaseHelper.instance.getBlocksForStructure(widget.structureId),
       DatabaseHelper.instance.getAllScenes(),
       DatabaseHelper.instance.getAllSceneParts(),
+      DatabaseHelper.instance.getAllStructures(),
     ]);
     final scenesAll = results[2] as List<Scene>;
     final partsAll = results[3] as List<ScenePart>;
+    final structuresAll = results[4] as List<Structure>;
     final parts = <int, List<ScenePart>>{};
     for (final part in partsAll) {
       parts.putIfAbsent(part.sceneId, () => <ScenePart>[]).add(part);
@@ -191,6 +202,10 @@ class _StructureScreenState extends State<StructureScreen> {
           if (scene.id != null) scene.id!: scene,
       },
       parts: parts,
+      structures: {
+        for (final structure in structuresAll)
+          if (structure.id != null) structure.id!: structure,
+      },
     );
   }
 
@@ -542,6 +557,8 @@ class _StructureScreenState extends State<StructureScreen> {
       sizeH: result.sizeH,
       imagePath: result.imagePath,
       color: result.color,
+      linkKind: result.linkKind,
+      linkedStructureId: result.linkedStructureId,
       sortOrder: blocks.length,
     );
     final newId = await DatabaseHelper.instance.insertStructureBlock(created);
@@ -697,6 +714,10 @@ class _StructureScreenState extends State<StructureScreen> {
     final scene = block.sceneId == null ? null : data.scenes[block.sceneId];
     final orphan = block.sceneId != null && scene == null;
     final decorative = block.sceneId == null;
+    final linkedId = block.linkedStructureId;
+    final linked = linkedId == null ? null : data.structures[linkedId];
+    final linkedTargetId = linked?.id == widget.structureId ? null : linked?.id;
+    final canOpenLink = linkedTargetId != null;
     final title = orphan
         ? '[Ambiente não encontrado]'
         : decorative
@@ -737,7 +758,34 @@ class _StructureScreenState extends State<StructureScreen> {
                   color: IsekaiColors.textMuted,
                 ),
               ),
+              if (linked != null && block.linkKind != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Vínculo: ${_linkKindLabel(block.linkKind)} • ${linked.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: IsekaiColors.textMuted,
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
+              if (canOpenLink) ...[
+                SizedBox(
+                  height: 44,
+                  child: FilledButton.icon(
+                    key: const Key('structure_open_link_button'),
+                    onPressed: () =>
+                        Navigator.of(sheetContext).pop('open_link'),
+                    icon: const Icon(Icons.link),
+                    label: Text(
+                      block.linkKind == 'portal' ? 'Entrar' : 'Abrir vínculo',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               if (!orphan && scene?.id != null)
                 FilledButton.icon(
                   key: const Key('structure_enter_button'),
@@ -797,6 +845,15 @@ class _StructureScreenState extends State<StructureScreen> {
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'open_link' && linkedTargetId != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => StructureScreen(structureId: linkedTargetId),
+        ),
+      );
+      if (mounted) _reload();
+      return;
+    }
     if (action == 'enter' && scene != null && scene.id != null) {
       if (block.doorFace != null) {
         await _enterDoor(block, data);
@@ -1096,6 +1153,15 @@ class _StructureScreenState extends State<StructureScreen> {
     StructureBlock? block,
     bool includePosition = false,
   }) {
+    final targets = _knownStructures
+        .where(
+          (structure) =>
+              structure.id != null && structure.id != widget.structureId,
+        )
+        .toList()
+      ..sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
     return showModalBottomSheet<_ShapeFormResult>(
       context: context,
       isScrollControlled: true,
@@ -1105,6 +1171,7 @@ class _StructureScreenState extends State<StructureScreen> {
         pickImage: _pickShapeImage,
         includePosition: includePosition,
         decorative: block == null || block.sceneId == null,
+        structures: targets,
       ),
     );
   }
@@ -1234,6 +1301,8 @@ class _StructureScreenState extends State<StructureScreen> {
       rotY: result.rotY,
       imagePath: result.imagePath,
       color: result.color,
+      linkKind: result.linkKind,
+      linkedStructureId: result.linkedStructureId,
       sortOrder: before.length,
     );
     final newId = await DatabaseHelper.instance.insertStructureBlock(created);
@@ -1272,6 +1341,9 @@ class _StructureScreenState extends State<StructureScreen> {
       clearColor: decorative && result.clearColor,
       doorFace: decorative ? null : result.doorFace,
       clearDoorFace: decorative || result.doorFace == null,
+      linkKind: result.linkKind,
+      linkedStructureId: result.linkedStructureId,
+      clearLink: result.linkKind == null || result.linkedStructureId == null,
     );
     await DatabaseHelper.instance.updateStructureBlock(updated);
     _pushUndo(_UndoEntry(
@@ -2785,6 +2857,8 @@ class _ShapeFormResult {
     required this.clearImage,
     required this.clearColor,
     required this.doorFace,
+    required this.linkKind,
+    required this.linkedStructureId,
   });
 
   final String? label;
@@ -2800,6 +2874,8 @@ class _ShapeFormResult {
   final bool clearImage;
   final bool clearColor;
   final String? doorFace;
+  final String? linkKind;
+  final int? linkedStructureId;
 }
 
 class _ShapeFormSheet extends StatefulWidget {
@@ -2809,6 +2885,7 @@ class _ShapeFormSheet extends StatefulWidget {
     this.block,
     this.includePosition = false,
     this.decorative = true,
+    this.structures = const [],
   });
 
   final String shape;
@@ -2816,6 +2893,7 @@ class _ShapeFormSheet extends StatefulWidget {
   final Future<String?> Function() pickImage;
   final bool includePosition;
   final bool decorative;
+  final List<Structure> structures;
 
   @override
   State<_ShapeFormSheet> createState() => _ShapeFormSheetState();
@@ -2833,6 +2911,8 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
   String? _imagePath;
   int? _color;
   String? _doorFace;
+  String? _linkKind;
+  int? _linkedStructureId;
   bool _clearImage = false;
   bool _clearColor = false;
 
@@ -2851,6 +2931,18 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
     _imagePath = block?.imagePath;
     _color = block?.color;
     _doorFace = block?.doorFace;
+    final targetIds = widget.structures
+        .where((structure) => structure.id != null)
+        .map((structure) => structure.id!)
+        .toSet();
+    _linkKind =
+        widget.decorative &&
+            structureBlockLinkKinds.contains(block?.linkKind)
+        ? block?.linkKind
+        : null;
+    _linkedStructureId = targetIds.contains(block?.linkedStructureId)
+        ? block!.linkedStructureId
+        : null;
     _clearImage = false;
     _clearColor = widget.decorative && block?.color == null;
   }
@@ -2900,6 +2992,14 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
 
   void _save() {
     final label = _label.text.trim();
+    final targetIds = widget.structures
+        .where((structure) => structure.id != null)
+        .map((structure) => structure.id!)
+        .toSet();
+    final hasLink =
+        _linkKind != null &&
+        structureBlockLinkKinds.contains(_linkKind) &&
+        targetIds.contains(_linkedStructureId);
     Navigator.of(context).pop(
       _ShapeFormResult(
         label: label.isEmpty ? null : label,
@@ -2915,6 +3015,8 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
         clearImage: _clearImage,
         clearColor: _clearColor,
         doorFace: widget.decorative ? null : _doorFace,
+        linkKind: hasLink ? _linkKind : null,
+        linkedStructureId: hasLink ? _linkedStructureId : null,
       ),
     );
   }
@@ -2988,6 +3090,88 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                           ),
                       ],
                     ),
+                  ],
+                ),
+              if (widget.decorative)
+                _FormSection(
+                  title: 'Vínculo',
+                  children: [
+                    Wrap(
+                      key: const Key('block_link_kind_selector'),
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          key: const Key('block_link_kind_none'),
+                          label: const Text('Nenhum'),
+                          selected: _linkKind == null,
+                          onSelected: (_) => setState(() {
+                            _linkKind = null;
+                            _linkedStructureId = null;
+                          }),
+                        ),
+                        for (final entry in const {
+                          'structure': 'Estrutura',
+                          'planet': 'Planeta',
+                          'portal': 'Portal',
+                        }.entries)
+                          ChoiceChip(
+                            key: Key('block_link_kind_${entry.key}'),
+                            label: Text(entry.value),
+                            selected: _linkKind == entry.key,
+                            onSelected: widget.structures.isEmpty
+                                ? null
+                                : (_) => setState(() {
+                                    _linkKind = entry.key;
+                                    final ids = widget.structures
+                                        .where((s) => s.id != null)
+                                        .map((s) => s.id!)
+                                        .toList();
+                                    if (!ids.contains(_linkedStructureId)) {
+                                      _linkedStructureId = ids.first;
+                                    }
+                                  }),
+                          ),
+                      ],
+                    ),
+                    if (_linkKind != null) ...[
+                      const SizedBox(height: 8),
+                      if (widget.structures.isEmpty)
+                        const Text(
+                          'Crie outra estrutura para vincular.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: IsekaiColors.textMuted,
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<int>(
+                          key: const Key('block_link_target_selector'),
+                          initialValue: widget.structures.any(
+                            (s) => s.id == _linkedStructureId,
+                          )
+                              ? _linkedStructureId
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Estrutura alvo',
+                          ),
+                          items: [
+                            for (final structure in widget.structures)
+                              if (structure.id != null)
+                                DropdownMenuItem<int>(
+                                  value: structure.id,
+                                  child: Text(
+                                    structure.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                          ],
+                          onChanged: (value) =>
+                              setState(() => _linkedStructureId = value),
+                        ),
+                    ],
                   ],
                 ),
               if (widget.includePosition)
@@ -3271,11 +3455,13 @@ class _StructureData {
   final List<StructureBlock> blocks;
   final Map<int, Scene> scenes;
   final Map<int, List<ScenePart>> parts;
+  final Map<int, Structure> structures;
 
   const _StructureData({
     required this.structure,
     required this.blocks,
     required this.scenes,
     required this.parts,
+    required this.structures,
   });
 }
