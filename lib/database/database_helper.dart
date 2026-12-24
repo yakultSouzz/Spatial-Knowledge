@@ -1028,6 +1028,18 @@ class DatabaseHelper {
     return db.insert('structure_blocks', block.toMap());
   }
 
+  Future<List<int>> insertStructureBlocks(List<StructureBlock> blocks) async {
+    if (blocks.isEmpty) return const <int>[];
+    final db = await database;
+    return db.transaction((txn) async {
+      final ids = <int>[];
+      for (final block in blocks) {
+        ids.add(await txn.insert('structure_blocks', block.toMap()));
+      }
+      return ids;
+    });
+  }
+
   Future<int> updateStructureBlock(StructureBlock block) async {
     final id = block.id;
     if (id == null) return 0;

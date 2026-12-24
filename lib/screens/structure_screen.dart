@@ -8,6 +8,7 @@ import 'package:ske/geometry/block_snap.dart';
 import 'package:ske/geometry/door_portal.dart';
 import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
+import 'package:ske/geometry/prefabs.dart';
 import 'package:ske/geometry/walk_world.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
@@ -50,6 +51,15 @@ const List<int> _shapeColors = [
 ];
 
 String _shapeName(String shape) => _shapeNames[shape] ?? 'Forma';
+
+IconData _prefabIcon(String key) => switch (key) {
+  'casa_simples' => Icons.home_outlined,
+  'torre' => Icons.account_balance,
+  'portal_arco' => Icons.meeting_room_outlined,
+  'ponte_passarela' => Icons.swap_horiz,
+  'planeta_anel' => Icons.public,
+  _ => Icons.category_outlined,
+};
 
 enum _StructureCameraMode { orbit, walk }
 
@@ -949,6 +959,93 @@ class _StructureScreenState extends State<StructureScreen> {
     await _addShape(shape);
   }
 
+  Future<void> _showPrefabSheet() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          key: const Key('prefab_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Prefabs',
+                style: TextStyle(
+                  fontFamily: isekaiSerif,
+                  fontSize: 18,
+                  color: IsekaiColors.goldSoft,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final prefab in prefabCatalog)
+                ListTile(
+                  key: Key('prefab_option_${prefab.key}'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: Icon(_prefabIcon(prefab.key)),
+                  title: Text(prefab.name),
+                  subtitle: Text(
+                    '${prefab.blocks.length} blocos • ${prefab.description}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(prefab.key),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _addPrefab(choice);
+  }
+
+  Future<void> _addPrefab(String key) async {
+    final prefab = prefabByKey(key);
+    if (prefab == null) return;
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+      widget.structureId,
+    );
+    final created = placePrefabAtFreePoint(
+      prefab: prefab,
+      structureId: widget.structureId,
+      existing: blocks,
+    );
+    if (created == null) {
+      if (!mounted) return;
+      showIsekaiMessage(context, '[Sem espaço livre]');
+      return;
+    }
+    final ids = await DatabaseHelper.instance.insertStructureBlocks(created);
+    final saved = <StructureBlock>[
+      for (var i = 0; i < created.length; i++) created[i].copyWith(id: ids[i]),
+    ];
+    _pushUndo(_UndoEntry(
+      label: 'prefab',
+      undo: () async {
+        for (final id in ids) {
+          await DatabaseHelper.instance.deleteStructureBlock(id);
+        }
+      },
+      redo: () async {
+        await DatabaseHelper.instance.insertStructureBlocks(saved);
+      },
+    ));
+    if (!mounted) return;
+    setState(() {
+      _selectedBlockId = ids.first;
+      _highlightedBlockId = null;
+      _highlightedFacePartType = null;
+    });
+    _reload();
+    showIsekaiMessage(context, 'Prefab adicionado');
+  }
+
   Future<String?> _showShapeChoice() {
     return showModalBottomSheet<String>(
       context: context,
@@ -1524,6 +1621,7 @@ class _StructureScreenState extends State<StructureScreen> {
                                   setState(() => _drawerCollapsed = false),
                               selectedBlock: _selectedBlock(data),
                               onAdd: () => _showAddSheet(data),
+                              onPrefab: _showPrefabSheet,
                               onDuplicate: () {
                                 final block = _selectedBlock(data);
                                 if (block != null) _duplicateBlock(block);
@@ -2189,6 +2287,7 @@ class _StructureBuildDrawer extends StatelessWidget {
     required this.onExpand,
     required this.selectedBlock,
     required this.onAdd,
+    required this.onPrefab,
     required this.onDuplicate,
     required this.onEdit,
     required this.onRemove,
@@ -2200,6 +2299,7 @@ class _StructureBuildDrawer extends StatelessWidget {
   final VoidCallback onExpand;
   final StructureBlock? selectedBlock;
   final VoidCallback onAdd;
+  final VoidCallback onPrefab;
   final VoidCallback onDuplicate;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
@@ -2219,6 +2319,20 @@ class _StructureBuildDrawer extends StatelessWidget {
           backgroundColor: IsekaiColors.cyan,
           foregroundColor: IsekaiColors.background,
           padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+      ),
+    );
+    final prefabButton = SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        key: const Key('drawer_prefab_button'),
+        onPressed: onPrefab,
+        icon: const Icon(Icons.widgets_outlined, size: 18),
+        label: const Text('Prefab'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: IsekaiColors.cyan,
+          side: const BorderSide(color: IsekaiColors.cyanDim),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
       ),
     );
@@ -2245,7 +2359,14 @@ class _StructureBuildDrawer extends StatelessWidget {
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: SizedBox(width: 116, child: addButton),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(width: 116, child: addButton),
+                        const SizedBox(width: 8),
+                        SizedBox(width: 100, child: prefabButton),
+                      ],
+                    ),
                   ),
                 ],
               )
@@ -2264,6 +2385,8 @@ class _StructureBuildDrawer extends StatelessWidget {
                     child: Row(
                       children: [
                         SizedBox(width: 116, child: addButton),
+                        const SizedBox(width: 8),
+                        SizedBox(width: 100, child: prefabButton),
                         if (selected != null) ...[
                           const SizedBox(width: 8),
                           Expanded(
