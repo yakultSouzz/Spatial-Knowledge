@@ -2133,11 +2133,13 @@ class _DrawerHandle extends StatefulWidget {
     required this.collapsed,
     required this.onCollapse,
     required this.onExpand,
+    required this.height,
   });
 
   final bool collapsed;
   final VoidCallback onCollapse;
   final VoidCallback onExpand;
+  final double height;
 
   @override
   State<_DrawerHandle> createState() => _DrawerHandleState();
@@ -2164,7 +2166,7 @@ class _DrawerHandleState extends State<_DrawerHandle> {
         _dragDelta = 0;
       },
       child: SizedBox(
-        height: 18,
+        height: widget.height,
         child: Center(
           child: Container(
             width: 44,
@@ -2206,61 +2208,83 @@ class _StructureBuildDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = selectedBlock;
+    final addButton = SizedBox(
+      height: 44,
+      child: FilledButton.icon(
+        key: const Key('drawer_add_button'),
+        onPressed: onAdd,
+        icon: const Icon(Icons.add, size: 18),
+        label: const Text('Adicionar'),
+        style: FilledButton.styleFrom(
+          backgroundColor: IsekaiColors.cyan,
+          foregroundColor: IsekaiColors.background,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+      ),
+    );
     return SizedBox(
-      height: collapsed ? 80 : 236,
+      height: collapsed ? 80 : 176,
       child: Container(
         key: const Key('build_mode_drawer'),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
         decoration: BoxDecoration(
           color: IsekaiColors.surface,
           border: Border(top: BorderSide(color: IsekaiColors.cyanDim, width: 2)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _DrawerHandle(
-              collapsed: collapsed,
-              onCollapse: onCollapse,
-              onExpand: onExpand,
-            ),
-            const SizedBox(height: 4),
-            if (!collapsed) ...[
-              SizedBox(
-                height: 44,
-                child: selected == null
-                    ? const SizedBox.shrink()
-                    : _SelectedBlockCard(
-                        block: selected,
-                        onEdit: onEdit,
-                        onRemove: onRemove,
-                      ),
+        child: collapsed
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DrawerHandle(
+                    collapsed: collapsed,
+                    onCollapse: onCollapse,
+                    onExpand: onExpand,
+                    height: 18,
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(width: 116, child: addButton),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DrawerHandle(
+                    collapsed: collapsed,
+                    onCollapse: onCollapse,
+                    onExpand: onExpand,
+                    height: 18,
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 44,
+                    child: Row(
+                      children: [
+                        SizedBox(width: 116, child: addButton),
+                        if (selected != null) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _SelectedBlockCard(
+                              block: selected,
+                              onEdit: onEdit,
+                              onRemove: onRemove,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  _MovePad(
+                    enabled: selected != null,
+                    onDuplicate: onDuplicate,
+                    onMove: onMove,
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-            ],
-            SizedBox(
-              height: 44,
-              child: FilledButton.icon(
-                key: const Key('drawer_add_button'),
-                onPressed: onAdd,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Adicionar'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: IsekaiColors.cyan,
-                  foregroundColor: IsekaiColors.background,
-                ),
-              ),
-            ),
-            if (!collapsed) ...[
-              const SizedBox(height: 4),
-              _MovePad(
-                enabled: selected != null,
-                onDuplicate: onDuplicate,
-                onMove: onMove,
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

@@ -1082,4 +1082,52 @@ void main() {
     expect(find.byKey(const Key('room_cutout_empty_tab')), findsNothing);
     expect(find.text('[Importe um recorte para começar]'), findsOneWidget);
   });
+  testWidgets('gaveta recolhe por arrasto mantendo controles visiveis', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final sceneId = await _db(tester, () => insertEnvironment('Sala compacta'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RoomScreen(
+          sceneId: sceneId,
+          pickCutoutImage: () async => _writePng().path,
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.byKey(const Key('room_cutout_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('room_secondary_controls')), findsOneWidget);
+    expect(find.text('Passo ▶'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('room_cutout_drawer'))).height,
+      lessThanOrEqualTo(46),
+    );
+
+    await tester.drag(
+      find.byKey(const Key('room_cutout_drawer_handle')),
+      const Offset(0, -120),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_cutout_tab_prop')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('room_cutout_drawer'))).height,
+      lessThanOrEqualTo(220),
+    );
+    expect(find.byKey(const Key('room_secondary_controls')), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const Key('room_cutout_drawer_handle')),
+      const Offset(0, 120),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('room_cutout_tab_prop')), findsNothing);
+    expect(find.byKey(const Key('room_secondary_controls')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }

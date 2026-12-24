@@ -38,7 +38,7 @@ class RoomCutoutDrawer extends StatelessWidget {
     final visible = cutouts.where((c) => c.category == activeTab).toList();
     return Container(
       key: const Key('room_cutout_drawer'),
-      height: collapsed ? 46 : 236,
+      height: collapsed ? 46 : 220,
       decoration: BoxDecoration(
         color: IsekaiColors.surfaceHigh,
         border: Border(
@@ -47,29 +47,10 @@ class RoomCutoutDrawer extends StatelessWidget {
       ),
       child: Column(
         children: [
-          InkWell(
-            key: const Key('room_cutout_drawer_handle'),
-            onTap: onToggle,
-            child: SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const SizedBox(width: 12),
-                  Icon(
-                    collapsed ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                    color: IsekaiColors.cyan,
-                  ),
-                  const SizedBox(width: 8),
-                  const Text('Recortes'),
-                  const Spacer(),
-                  Text(
-                    '${cutouts.length}',
-                    style: const TextStyle(color: IsekaiColors.textMuted),
-                  ),
-                  const SizedBox(width: 16),
-                ],
-              ),
-            ),
+          _RoomDrawerHandle(
+            collapsed: collapsed,
+            count: cutouts.length,
+            onToggle: onToggle,
           ),
           if (!collapsed) ...[
             if (cutouts.isNotEmpty)
@@ -242,6 +223,69 @@ class RoomCutoutDrawer extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+class _RoomDrawerHandle extends StatefulWidget {
+  const _RoomDrawerHandle({
+    required this.collapsed,
+    required this.count,
+    required this.onToggle,
+  });
+
+  final bool collapsed;
+  final int count;
+  final VoidCallback onToggle;
+
+  @override
+  State<_RoomDrawerHandle> createState() => _RoomDrawerHandleState();
+}
+
+class _RoomDrawerHandleState extends State<_RoomDrawerHandle> {
+  double _dragDelta = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const Key('room_cutout_drawer_handle'),
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onToggle,
+      onVerticalDragStart: (_) => _dragDelta = 0,
+      onVerticalDragUpdate: (details) => _dragDelta += details.delta.dy,
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if ((_dragDelta > 24 || velocity > 250) && !widget.collapsed) {
+          widget.onToggle();
+        } else if ((_dragDelta < -24 || velocity < -250) &&
+            widget.collapsed) {
+          widget.onToggle();
+        }
+        _dragDelta = 0;
+      },
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            Icon(
+              widget.collapsed
+                  ? Icons.keyboard_arrow_up
+                  : Icons.keyboard_arrow_down,
+              color: IsekaiColors.cyan,
+            ),
+            const SizedBox(width: 8),
+            const Text('Recortes'),
+            const Spacer(),
+            Text(
+              '${widget.count}',
+              style: const TextStyle(color: IsekaiColors.textMuted),
+            ),
+            const SizedBox(width: 16),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -2287,6 +2287,72 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
+  Widget _secondaryControls() {
+    final buttonStyle = TextButton.styleFrom(
+      minimumSize: const Size(0, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+    return Container(
+      key: const Key('room_secondary_controls'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Wrap(
+        alignment: WrapAlignment.spaceEvenly,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          if (!_plan)
+            TextButton(
+              style: buttonStyle,
+              onPressed: () => _move(0, -0.25),
+              child: const Text('◀ Passo'),
+            ),
+          TextButton(
+            style: buttonStyle,
+            onPressed: _editDims,
+            child: Text(_dims.label),
+          ),
+          if (!_plan)
+            TextButton(
+              style: buttonStyle,
+              onPressed: () => _move(0, 0.25),
+              child: const Text('Passo ▶'),
+            ),
+          if (_plan)
+            FilterChip(
+              key: const Key('room_snap_toggle'),
+              label: Text(_snapEnabled ? 'Snap: ON' : 'Snap: OFF'),
+              selected: _snapEnabled,
+              onSelected: (_) => _toggleSnap(),
+            ),
+          if (_plan && _selectedObjectId != null)
+            TextButton(
+              key: const Key('room_edit_object_button'),
+              style: buttonStyle,
+              onPressed: _editSelectedObject,
+              child: const Text('Editar objeto'),
+            ),
+          if (_plan && _selectedObjectId == null)
+            TextButton(
+              style: buttonStyle,
+              onPressed: _selectedLocalId == null
+                  ? null
+                  : _removeSelected,
+              child: const Text('Remover coluna'),
+            ),
+          if (_lastRemovedObject != null)
+            TextButton(
+              key: const Key('room_undo_object_button'),
+              style: buttonStyle,
+              onPressed: _undoRemoveObject,
+              child: const Text('Desfazer'),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -2556,54 +2622,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 ],
               ),
             ),
-            if (!_explore)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Wrap(
-                alignment: WrapAlignment.spaceEvenly,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
-                children: [
-                  if (!_plan)
-                    TextButton(
-                      onPressed: () => _move(0, -0.25),
-                      child: const Text('◀ Passo'),
-                    ),
-                  TextButton(onPressed: _editDims, child: Text(_dims.label)),
-                  if (!_plan)
-                    TextButton(
-                      onPressed: () => _move(0, 0.25),
-                      child: const Text('Passo ▶'),
-                    ),
-                  if (_plan)
-                    FilterChip(
-                      key: const Key('room_snap_toggle'),
-                      label: Text(_snapEnabled ? 'Snap: ON' : 'Snap: OFF'),
-                      selected: _snapEnabled,
-                      onSelected: (_) => _toggleSnap(),
-                    ),
-                  if (_plan && _selectedObjectId != null)
-                    TextButton(
-                      key: const Key('room_edit_object_button'),
-                      onPressed: _editSelectedObject,
-                      child: const Text('Editar objeto'),
-                    ),
-                  if (_plan && _selectedObjectId == null)
-                    TextButton(
-                      onPressed: _selectedLocalId == null
-                          ? null
-                          : _removeSelected,
-                      child: const Text('Remover coluna'),
-                    ),
-                  if (_lastRemovedObject != null)
-                    TextButton(
-                      key: const Key('room_undo_object_button'),
-                      onPressed: _undoRemoveObject,
-                      child: const Text('Desfazer'),
-                    ),
-                ],
-              ),
-            ),
+            if (!_explore) _secondaryControls(),
             if (!_explore)
               RoomCutoutDrawer(
                 collapsed: _drawerCollapsed,

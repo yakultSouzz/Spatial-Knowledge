@@ -787,4 +787,60 @@ void main() {
     // abaixo do chão recusado
     expect(base.copyWith(posY: -0.5).posY < 0, isTrue);
   });
+  testWidgets('gaveta de construir fica compacta e mantem acoes', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Compacta', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    expect(
+      tester.getSize(find.byKey(const Key('build_mode_drawer'))).height,
+      lessThanOrEqualTo(176),
+    );
+    expect(find.byKey(const Key('drawer_add_button')), findsOneWidget);
+    expect(find.byKey(const Key('move_pad')), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const Key('drawer_handle')),
+      const Offset(0, 120),
+    );
+    await _settle(tester);
+    expect(
+      tester.getSize(find.byKey(const Key('build_mode_drawer'))).height,
+      lessThanOrEqualTo(80),
+    );
+    expect(find.byKey(const Key('drawer_add_button')), findsOneWidget);
+    expect(find.byKey(const Key('move_pad')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
 }
