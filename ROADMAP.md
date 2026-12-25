@@ -68,7 +68,7 @@ Ordem por dependência técnica:
   - [x] **S9.3.3 — Posição do observador salva e culling/desempenho** (pose externa em memória/sessão por estrutura/criação, restaurada ao reabrir e gravada em passo/arraste/Reposicionar/porta; culling/grade/ordem de desenho com menos alocações e mesmo comportamento S9.3.1–S9.3.2.1; sem schema v15/backup v11)
 - [x] **S9.4 — Gavetas inferiores e carrossel de salas** (gaveta de construção 176/80 dp com Adicionar e cartão na mesma linha; gaveta de recortes recolhível por arrasto 220/46 dp com controles secundários visíveis; ambientes do hub em carrossel horizontal `scene_carousel`; sem schema/backup novos)
 - [x] **S10.1 — Prefabs em código** (5 templates relativos: Casa simples 7, Torre 6, Portal / Arco 7, Ponte / Passarela 6 e Planeta com anel 14 blocos; catálogo puro com bounds/ponto livre; botão `drawer_prefab_button` 44 dp na gaveta 176/80 dp, folha `prefab_sheet`, inserção transacional em `structure_blocks` com desfazer/refazer; sem schema/backup novos)
-- [ ] **S10.1 — Estrutura dentro de estrutura/planeta/portal** (bloqueado: exige schema v15/backup v11; Opções A/B no relatório 48; aguardando aprovação Nível 2)
+- [x] **S10.2 — Estrutura dentro de estrutura/planeta/portal** (Opção A aprovada: schema v15/backup v11 com `link_kind`/`linked_structure_id`, UI de vínculo/navegação e testes)
 - [ ] **Passo B — Mundos e pastas**
 - [ ] **Passo C — Notas com links, busca, grafo e rota numerada**
 

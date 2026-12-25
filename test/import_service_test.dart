@@ -1223,4 +1223,179 @@ void main() {
     );
   });
 
+  test('T38: v10 sem vinculo importa com campos nulos', () async {
+    final now = DateTime.utc(2026).toIso8601String();
+    final json = jsonEncode({
+      'version': 10,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Torre',
+          'kind': 'building',
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 4,
+          'size_d': 4,
+          'size_h': 3,
+          'sort_order': 0,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    final block = parsed.structureBlocks.single;
+    expect(block['link_kind'], isNull);
+    expect(block['linked_structure_id'], isNull);
+    expect(parsed.preview.warnings.any((w) => w.contains('vínculo')), isFalse);
+  });
+
+  test('T39: v11 preserva vinculo valido no round-trip', () async {
+    final now = DateTime.utc(2026).toIso8601String();
+    final json = jsonEncode({
+      'version': 11,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Origem',
+          'kind': 'building',
+          'created_at': now,
+          'updated_at': now,
+        },
+        {
+          'id': 2,
+          'name': 'Destino',
+          'kind': 'planet',
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 4,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'sort_order': 0,
+          'link_kind': 'planet',
+          'linked_structure_id': 2,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.structureBlocks.single['link_kind'], 'planet');
+    expect(parsed.structureBlocks.single['linked_structure_id'], 2);
+    await ImportService().execute(parsed);
+    final saved = (await DatabaseHelper.instance.getBlocksForStructure(1))
+        .single;
+    expect(saved.linkKind, 'planet');
+    expect(saved.linkedStructureId, 2);
+  });
+
+  test('T40: v11 limpa vinculo invalido com aviso', () async {
+    final now = DateTime.utc(2026).toIso8601String();
+    final json = jsonEncode({
+      'version': 11,
+      'scenes': <Map<String, dynamic>>[],
+      'hotspots': <Map<String, dynamic>>[],
+      'memories': <Map<String, dynamic>>[],
+      'associations': <Map<String, dynamic>>[],
+      'sceneParts': <Map<String, dynamic>>[],
+      'structures': [
+        {
+          'id': 1,
+          'name': 'Origem',
+          'kind': 'building',
+          'created_at': now,
+          'updated_at': now,
+        },
+        {
+          'id': 2,
+          'name': 'Destino',
+          'kind': 'planet',
+          'created_at': now,
+          'updated_at': now,
+        },
+      ],
+      'structureBlocks': [
+        {
+          'id': 1,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'sort_order': 0,
+          'link_kind': 'orbita',
+          'linked_structure_id': 2,
+        },
+        {
+          'id': 2,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'sort_order': 1,
+          'link_kind': 'structure',
+          'linked_structure_id': 99,
+        },
+        {
+          'id': 3,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'sort_order': 2,
+          'link_kind': 'portal',
+          'linked_structure_id': null,
+        },
+        {
+          'id': 4,
+          'structure_id': 1,
+          'shape': 'box',
+          'size_w': 3,
+          'size_d': 3,
+          'size_h': 3,
+          'sort_order': 3,
+          'link_kind': 'structure',
+          'linked_structure_id': 2,
+        },
+      ],
+    });
+    final parsed = await ImportService().parse(json);
+    for (final block in parsed.structureBlocks.take(3)) {
+      expect(block['link_kind'], isNull);
+      expect(block['linked_structure_id'], isNull);
+    }
+    final valid = parsed.structureBlocks.last;
+    expect(valid['link_kind'], 'structure');
+    expect(valid['linked_structure_id'], 2);
+    expect(
+      parsed.preview.warnings.any(
+        (w) => w.contains('vínculo') && w.contains('inválido'),
+      ),
+      isTrue,
+    );
+  });
+
 }

@@ -10,6 +10,7 @@ import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
 import 'package:ske/services/backup_service.dart';
 import 'package:ske/models/cutout.dart';
 import 'package:ske/models/room_object.dart';
@@ -314,6 +315,57 @@ void main() {
     expect(block.sceneId, sceneId);
     expect(block.id, blockId);
     expect(block.doorFace, 'east');
+  });
+
+  test('zip v11 preserva vinculos de bloco no round-trip', () async {
+    final dir = await Directory.systemTemp.createTemp('ske_backup_links_');
+    addTearDown(() => dir.delete(recursive: true));
+    final now = DateTime.utc(2026);
+    final originId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Origem', createdAt: now, updatedAt: now),
+    );
+    final targetId = await DatabaseHelper.instance.insertStructure(
+      Structure(name: 'Destino', kind: 'planet', createdAt: now, updatedAt: now),
+    );
+    await DatabaseHelper.instance.insertStructureBlock(
+      StructureBlock(
+        structureId: originId,
+        shape: 'box',
+        label: 'Portal',
+        sizeW: 2,
+        sizeD: 2,
+        sizeH: 3,
+        linkKind: 'portal',
+        linkedStructureId: targetId,
+      ),
+    );
+
+    final zipPath = await BackupService().exportZip(directory: dir);
+    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
+    final backup = jsonDecode(
+      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+    ) as Map<String, dynamic>;
+    expect(backup['version'], 11);
+    final backupBlock = (backup['structureBlocks'] as List).single;
+    expect(backupBlock['link_kind'], 'portal');
+    expect(backupBlock['linked_structure_id'], targetId);
+
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+      sceneParts: const [],
+    );
+    final prepared = await BackupService().prepare(zipPath);
+    addTearDown(prepared.dispose);
+    await prepared.execute(mediaDirectory: dir);
+
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(
+      originId,
+    )).single;
+    expect(block.linkKind, 'portal');
+    expect(block.linkedStructureId, targetId);
   });
 
   test('zip v7 preserva imagem/cor de forma no round-trip', () async {
