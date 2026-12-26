@@ -2,9 +2,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/folder.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
+import 'package:ske/models/world.dart';
 import 'package:ske/screens/room_screen.dart';
 import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/screens/universe_map_screen.dart';
@@ -45,6 +47,9 @@ class SceneListScreen extends StatefulWidget {
 
 class _SceneListScreenState extends State<SceneListScreen> {
   late Future<_HubData> _hubFuture;
+  int? _selectedWorldId;
+  int? _selectedFolderId;
+  _HubFilter _filter = _HubFilter.all;
 
   @override
   void initState() {
@@ -54,13 +59,17 @@ class _SceneListScreenState extends State<SceneListScreen> {
 
   Future<_HubData> _loadHub() async {
     final results = await Future.wait<Object>([
+      DatabaseHelper.instance.getAllWorlds(),
+      DatabaseHelper.instance.getAllFolders(),
       DatabaseHelper.instance.getAllScenes(),
       DatabaseHelper.instance.getAllStructures(),
       DatabaseHelper.instance.getAllStructureBlocks(),
     ]);
-    final scenes = results[0] as List<Scene>;
-    final structures = results[1] as List<Structure>;
-    final blocks = results[2] as List<StructureBlock>;
+    final worlds = results[0] as List<World>;
+    final folders = results[1] as List<Folder>;
+    final scenes = results[2] as List<Scene>;
+    final structures = results[3] as List<Structure>;
+    final blocks = results[4] as List<StructureBlock>;
     final environments = scenes
         .where((scene) => scene.type == 'environment')
         .toList();
@@ -72,11 +81,25 @@ class _SceneListScreenState extends State<SceneListScreen> {
         ifAbsent: () => 1,
       );
     }
-    return _HubData(
+    final data = _HubData(
+      worlds: worlds,
+      folders: folders,
       environments: environments,
       structures: structures,
       blockCounts: blockCounts,
     );
+    final worldIds = worlds.map((world) => world.id).whereType<int>().toSet();
+    if (_selectedWorldId == null || !worldIds.contains(_selectedWorldId)) {
+      _selectedWorldId = worlds.isEmpty ? null : worlds.first.id;
+    }
+    final folderStillValid = folders.any(
+      (folder) =>
+          folder.id == _selectedFolderId && folder.worldId == _selectedWorldId,
+    );
+    if (!folderStillValid) {
+      _selectedFolderId = null;
+    }
+    return data;
   }
 
   void _reloadScenes() {
@@ -88,6 +111,10 @@ class _SceneListScreenState extends State<SceneListScreen> {
   Future<void> _openEnvironment(Scene scene) async {
     final sceneId = scene.id;
     if (sceneId == null) {
+      return;
+    }
+    await DatabaseHelper.instance.markSceneOpened(sceneId);
+    if (!mounted) {
       return;
     }
     await Navigator.of(context).push<void>(
@@ -102,6 +129,10 @@ class _SceneListScreenState extends State<SceneListScreen> {
   Future<void> _openStructure(Structure structure) async {
     final structureId = structure.id;
     if (structureId == null) {
+      return;
+    }
+    await DatabaseHelper.instance.markStructureOpened(structureId);
+    if (!mounted) {
       return;
     }
     await Navigator.of(context).push<void>(
@@ -253,6 +284,8 @@ class _SceneListScreenState extends State<SceneListScreen> {
         width: width,
         depth: depth,
         height: height,
+        worldId: _selectedWorldId,
+        folderId: _selectedFolderId,
       ),
     );
 
@@ -351,7 +384,14 @@ class _SceneListScreenState extends State<SceneListScreen> {
     }
     final now = DateTime.now();
     await DatabaseHelper.instance.insertStructure(
-      Structure(name: finalName, kind: kind, createdAt: now, updatedAt: now),
+      Structure(
+        name: finalName,
+        kind: kind,
+        createdAt: now,
+        updatedAt: now,
+        worldId: _selectedWorldId,
+        folderId: _selectedFolderId,
+      ),
     );
     if (!dialogContext.mounted) {
       return;
@@ -378,6 +418,18 @@ class _SceneListScreenState extends State<SceneListScreen> {
               child: const Text('Cancelar'),
             ),
             TextButton(
+              key: const Key('favorite_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('favorite'),
+              child: Text(
+                structure.favorite ? 'Remover dos favoritos' : 'Favoritar',
+              ),
+            ),
+            TextButton(
+              key: const Key('move_structure_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('move'),
+              child: const Text('Mover'),
+            ),
+            TextButton(
               key: const Key('rename_structure_button'),
               onPressed: () => Navigator.of(dialogContext).pop('rename'),
               child: const Text('Renomear'),
@@ -394,7 +446,11 @@ class _SceneListScreenState extends State<SceneListScreen> {
     if (!mounted || action == null) {
       return;
     }
-    if (action == 'rename') {
+    if (action == 'favorite') {
+      await _toggleStructureFavorite(structure);
+    } else if (action == 'move') {
+      await _showMoveItemSheet(structure: structure);
+    } else if (action == 'rename') {
       await _renameStructure(structure);
     } else if (action == 'delete') {
       await _confirmDeleteStructure(structure);
@@ -497,6 +553,18 @@ class _SceneListScreenState extends State<SceneListScreen> {
               child: const Text('Cancelar'),
             ),
             TextButton(
+              key: const Key('favorite_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('favorite'),
+              child: Text(
+                scene.favorite ? 'Remover dos favoritos' : 'Favoritar',
+              ),
+            ),
+            TextButton(
+              key: const Key('move_environment_button'),
+              onPressed: () => Navigator.of(dialogContext).pop('move'),
+              child: const Text('Mover'),
+            ),
+            TextButton(
               key: const Key('rename_environment_button'),
               onPressed: () => Navigator.of(dialogContext).pop('rename'),
               child: const Text('Renomear'),
@@ -513,7 +581,11 @@ class _SceneListScreenState extends State<SceneListScreen> {
     if (!mounted || action == null) {
       return;
     }
-    if (action == 'rename') {
+    if (action == 'favorite') {
+      await _toggleEnvironmentFavorite(scene);
+    } else if (action == 'move') {
+      await _showMoveItemSheet(scene: scene);
+    } else if (action == 'rename') {
       await _renameEnvironment(scene);
     } else if (action == 'delete') {
       await _confirmDeleteEnvironment(scene);
@@ -761,6 +833,875 @@ class _SceneListScreenState extends State<SceneListScreen> {
     }
   }
 
+  Future<void> _toggleEnvironmentFavorite(Scene scene) async {
+    final id = scene.id;
+    if (id == null) return;
+    await DatabaseHelper.instance.setSceneFavorite(id, !scene.favorite);
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(
+      context,
+      scene.favorite ? 'Removido dos favoritos' : 'Adicionado aos favoritos',
+    );
+  }
+
+  Future<void> _toggleStructureFavorite(Structure structure) async {
+    final id = structure.id;
+    if (id == null) return;
+    await DatabaseHelper.instance.setStructureFavorite(id, !structure.favorite);
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(
+      context,
+      structure.favorite
+          ? 'Removido dos favoritos'
+          : 'Adicionado aos favoritos',
+    );
+  }
+
+  String _folderPathLabel(List<Folder> folders, int? folderId) {
+    if (folderId == null) return 'Raiz do mundo';
+    final byId = {for (final folder in folders) folder.id: folder};
+    final names = <String>[];
+    var current = byId[folderId];
+    final visited = <int>{};
+    while (current != null && visited.add(current.id!)) {
+      names.add(current.name);
+      current = current.parentId == null ? null : byId[current.parentId];
+    }
+    if (names.isEmpty) return 'Raiz do mundo';
+    return names.reversed.join(' / ');
+  }
+
+  List<({Folder folder, int depth})> _folderTree(
+    List<Folder> folders,
+    int? worldId,
+  ) {
+    final inWorld =
+        folders.where((folder) => folder.worldId == worldId).toList()
+          ..sort((a, b) {
+            final order = a.sortOrder.compareTo(b.sortOrder);
+            if (order != 0) return order;
+            return (a.id ?? 0).compareTo(b.id ?? 0);
+          });
+    final children = <int?, List<Folder>>{};
+    for (final folder in inWorld) {
+      final parent = folder.parentId;
+      final safeParent = inWorld.any((f) => f.id == parent) ? parent : null;
+      children.putIfAbsent(safeParent, () => []).add(folder);
+    }
+    final result = <({Folder folder, int depth})>[];
+    final visited = <int>{};
+    void visit(int? parentId, int depth) {
+      for (final folder in children[parentId] ?? const <Folder>[]) {
+        final id = folder.id;
+        if (id == null || !visited.add(id)) continue;
+        result.add((folder: folder, depth: depth));
+        visit(id, depth + 1);
+      }
+    }
+
+    visit(null, 0);
+    return result;
+  }
+
+  Future<void> _showWorldManager() async {
+    final worlds = await DatabaseHelper.instance.getAllWorlds();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          key: const Key('world_manager_sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: IsekaiColors.surfaceHigh,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(
+              top: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.6)),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Seus mundos',
+                        style: TextStyle(
+                          fontFamily: isekaiSerif,
+                          fontSize: 20,
+                          color: IsekaiColors.goldSoft,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('create_world_button'),
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _showCreateWorldDialog();
+                      },
+                      icon: const Icon(Icons.add),
+                      label: const Text('Novo mundo'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Flexible(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final world in worlds)
+                          ListTile(
+                            key: Key('world_manage_row_${world.id}'),
+                            selected: world.id == _selectedWorldId,
+                            leading: const Icon(
+                              Icons.public,
+                              color: IsekaiColors.gold,
+                            ),
+                            title: Text(
+                              world.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () {
+                              Navigator.of(sheetContext).pop();
+                              setState(() {
+                                _selectedWorldId = world.id;
+                                _selectedFolderId = null;
+                                _filter = _HubFilter.all;
+                              });
+                              _reloadScenes();
+                            },
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  key: Key('rename_world_button_${world.id}'),
+                                  tooltip: 'Renomear mundo',
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: () {
+                                    Navigator.of(sheetContext).pop();
+                                    _showRenameWorldDialog(world);
+                                  },
+                                ),
+                                IconButton(
+                                  key: Key('delete_world_button_${world.id}'),
+                                  tooltip: 'Excluir mundo',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () {
+                                    Navigator.of(sheetContext).pop();
+                                    _confirmDeleteWorld(world);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showCreateWorldDialog() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('create_world_dialog'),
+          title: const Text('Novo mundo'),
+          content: TextField(
+            key: const Key('new_world_name_field'),
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nome do mundo'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_world_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (!mounted || name == null) return;
+    final finalName = name.isEmpty ? 'Novo mundo' : name;
+    final now = DateTime.now();
+    final id = await DatabaseHelper.instance.insertWorld(
+      World(name: finalName, createdAt: now, updatedAt: now),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selectedWorldId = id;
+      _selectedFolderId = null;
+      _filter = _HubFilter.all;
+    });
+    _reloadScenes();
+    showIsekaiMessage(context, 'Mundo criado');
+  }
+
+  Future<void> _showRenameWorldDialog(World world) async {
+    final id = world.id;
+    if (id == null) return;
+    final controller = TextEditingController(text: world.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('rename_world_dialog'),
+          title: const Text('Renomear mundo'),
+          content: TextField(
+            key: const Key('rename_world_field'),
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nome do mundo'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_rename_world_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (!mounted || name == null || name.isEmpty) return;
+    await DatabaseHelper.instance.renameWorld(id, name);
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(context, 'Mundo renomeado');
+  }
+
+  Future<void> _confirmDeleteWorld(World world) async {
+    final id = world.id;
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('delete_world_dialog'),
+          title: const Text('Excluir mundo'),
+          content: Text(
+            "Excluir o mundo '${world.name}'? Só é possível excluir um mundo "
+            'vazio e nunca o último mundo.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_world_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    final deleted = await DatabaseHelper.instance.deleteWorld(id);
+    if (!mounted) return;
+    if (deleted == 0) {
+      showIsekaiMessage(
+        context,
+        'Não foi possível excluir: o mundo precisa estar vazio e não pode ser o último.',
+      );
+      return;
+    }
+    _reloadScenes();
+    showIsekaiMessage(context, 'Mundo excluído');
+  }
+
+  Future<void> _showFolderBrowser() async {
+    final worlds = await DatabaseHelper.instance.getAllWorlds();
+    final folders = await DatabaseHelper.instance.getAllFolders();
+    if (!mounted) return;
+    final worldId =
+        _selectedWorldId ?? (worlds.isEmpty ? null : worlds.first.id);
+    if (worldId == null) return;
+    World? world;
+    for (final candidate in worlds) {
+      if (candidate.id == worldId) {
+        world = candidate;
+        break;
+      }
+    }
+    final tree = _folderTree(folders, worldId);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          key: const Key('folder_browser_sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: IsekaiColors.surfaceHigh,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(
+              top: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.6)),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Pastas de ${world?.name ?? 'Meu mundo'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: isekaiSerif,
+                          fontSize: 20,
+                          color: IsekaiColors.goldSoft,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('browser_create_folder_button'),
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        _showCreateFolderDialog(parentId: _selectedFolderId);
+                      },
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      label: const Text('Nova pasta'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Flexible(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        ListTile(
+                          key: const Key('folder_option_root'),
+                          selected: _selectedFolderId == null,
+                          leading: const Icon(Icons.home_outlined),
+                          title: const Text('Raiz do mundo'),
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            setState(() => _selectedFolderId = null);
+                            _reloadScenes();
+                          },
+                        ),
+                        for (final entry in tree)
+                          ListTile(
+                            key: Key('folder_option_${entry.folder.id}'),
+                            selected: entry.folder.id == _selectedFolderId,
+                            contentPadding: EdgeInsets.only(
+                              left: 16 + entry.depth * 18.0,
+                              right: 0,
+                            ),
+                            leading: Icon(
+                              entry.depth == 0
+                                  ? Icons.folder_outlined
+                                  : Icons.subdirectory_arrow_right,
+                              color: IsekaiColors.gold,
+                            ),
+                            title: Text(
+                              entry.folder.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () {
+                              Navigator.of(sheetContext).pop();
+                              setState(
+                                () => _selectedFolderId = entry.folder.id,
+                              );
+                              _reloadScenes();
+                            },
+                            trailing: PopupMenuButton<String>(
+                              key: Key('folder_menu_${entry.folder.id}'),
+                              tooltip: 'Opções da pasta',
+                              onSelected: (action) {
+                                Navigator.of(sheetContext).pop();
+                                if (action == 'rename') {
+                                  _showRenameFolderDialog(entry.folder);
+                                } else if (action == 'move') {
+                                  _showMoveFolderDialog(entry.folder);
+                                } else if (action == 'delete') {
+                                  _confirmDeleteFolder(entry.folder);
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem<String>(
+                                  key: Key('rename_folder_${entry.folder.id}'),
+                                  value: 'rename',
+                                  child: const Text('Renomear'),
+                                ),
+                                PopupMenuItem<String>(
+                                  key: Key('move_folder_${entry.folder.id}'),
+                                  value: 'move',
+                                  child: const Text('Mover pasta'),
+                                ),
+                                PopupMenuItem<String>(
+                                  key: Key('delete_folder_${entry.folder.id}'),
+                                  value: 'delete',
+                                  child: const Text('Excluir pasta'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showCreateFolderDialog({int? parentId}) async {
+    final worldId =
+        _selectedWorldId ??
+        await DatabaseHelper.instance.getOrCreateDefaultWorld();
+    if (!mounted) return;
+    final folders = await DatabaseHelper.instance.getFoldersForWorld(worldId);
+    if (!mounted) return;
+    final controller = TextEditingController();
+    var selectedParent = parentId ?? 0;
+    final tree = _folderTree(folders, worldId);
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              key: const Key('create_folder_dialog'),
+              title: const Text('Nova pasta'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      key: const Key('new_folder_name_field'),
+                      controller: controller,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da pasta',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Dentro de'),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<int>(
+                      key: const Key('folder_parent_selector'),
+                      initialValue: selectedParent,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<int>(
+                          value: 0,
+                          child: Text('Raiz do mundo'),
+                        ),
+                        for (final entry in tree)
+                          DropdownMenuItem<int>(
+                            value: entry.folder.id,
+                            child: Text(
+                              '${'  ' * entry.depth}${entry.folder.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedParent = value);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_folder_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (!mounted || created != true) return;
+    final name = controller.text.trim().isEmpty
+        ? 'Nova pasta'
+        : controller.text.trim();
+    final now = DateTime.now();
+    final folder = Folder(
+      worldId: worldId,
+      parentId: selectedParent == 0 ? null : selectedParent,
+      name: name,
+      sortOrder: folders.length,
+      createdAt: now,
+      updatedAt: now,
+    );
+    try {
+      await DatabaseHelper.instance.insertFolder(folder);
+    } catch (e) {
+      if (!mounted) return;
+      showIsekaiMessage(context, 'Erro ao criar pasta: $e');
+      return;
+    }
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(context, 'Pasta criada');
+  }
+
+  Future<void> _showRenameFolderDialog(Folder folder) async {
+    final id = folder.id;
+    if (id == null) return;
+    final controller = TextEditingController(text: folder.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('rename_folder_dialog'),
+          title: const Text('Renomear pasta'),
+          content: TextField(
+            key: const Key('rename_folder_field'),
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nome da pasta'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('save_rename_folder_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (!mounted || name == null || name.isEmpty) return;
+    await DatabaseHelper.instance.renameFolder(id, name);
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(context, 'Pasta renomeada');
+  }
+
+  Future<void> _showMoveFolderDialog(Folder folder) async {
+    final id = folder.id;
+    if (id == null) return;
+    final folders = await DatabaseHelper.instance.getFoldersForWorld(
+      folder.worldId,
+    );
+    if (!mounted) return;
+    final descendants = <int>{};
+    void markChildren(int parentId) {
+      for (final child in folders) {
+        if (child.parentId == parentId && child.id != null) {
+          if (descendants.add(child.id!)) {
+            markChildren(child.id!);
+          }
+        }
+      }
+    }
+
+    markChildren(id);
+    final tree = _folderTree(folders, folder.worldId);
+    var selectedParent = folder.parentId ?? 0;
+    final moved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              key: const Key('move_folder_dialog'),
+              title: const Text('Mover pasta'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: DropdownButtonFormField<int>(
+                  key: const Key('move_folder_parent_selector'),
+                  initialValue: selectedParent,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem<int>(
+                      value: 0,
+                      child: Text('Raiz do mundo'),
+                    ),
+                    for (final entry in tree)
+                      if (entry.folder.id != id &&
+                          !descendants.contains(entry.folder.id))
+                        DropdownMenuItem<int>(
+                          value: entry.folder.id,
+                          child: Text(
+                            '${'  ' * entry.depth}${entry.folder.name}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedParent = value);
+                    }
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  key: const Key('save_move_folder_button'),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Mover'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (!mounted || moved != true) return;
+    try {
+      await DatabaseHelper.instance.reparentFolder(
+        id,
+        selectedParent == 0 ? null : selectedParent,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showIsekaiMessage(context, 'Não foi possível mover: $e');
+      return;
+    }
+    if (!mounted) return;
+    _reloadScenes();
+    showIsekaiMessage(context, 'Pasta movida');
+  }
+
+  Future<void> _confirmDeleteFolder(Folder folder) async {
+    final id = folder.id;
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('delete_folder_dialog'),
+          title: const Text('Excluir pasta'),
+          content: Text(
+            "Excluir a pasta '${folder.name}'? As subpastas e os lugares "
+            'dentro dela serão movidos para a pasta acima, sem apagar itens.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              key: const Key('confirm_delete_folder_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    await DatabaseHelper.instance.deleteFolder(id);
+    if (!mounted) return;
+    if (_selectedFolderId == id) _selectedFolderId = folder.parentId;
+    _reloadScenes();
+    showIsekaiMessage(context, 'Pasta excluída; itens preservados');
+  }
+
+  Future<void> _showMoveItemSheet({Scene? scene, Structure? structure}) async {
+    final worlds = await DatabaseHelper.instance.getAllWorlds();
+    final folders = await DatabaseHelper.instance.getAllFolders();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          key: const Key('move_item_sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: IsekaiColors.surfaceHigh,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(
+              top: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.6)),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Mover ${scene?.name ?? structure?.name ?? 'item'} para',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 20,
+                    color: IsekaiColors.goldSoft,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Flexible(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final world in worlds) ...[
+                          ListTile(
+                            key: Key('move_target_world_${world.id}'),
+                            leading: const Icon(
+                              Icons.public,
+                              color: IsekaiColors.gold,
+                            ),
+                            title: Text('${world.name} • raiz'),
+                            onTap: () => _moveItemTo(
+                              sheetContext,
+                              worldId: world.id!,
+                              folderId: null,
+                              scene: scene,
+                              structure: structure,
+                            ),
+                          ),
+                          for (final entry in _folderTree(folders, world.id))
+                            ListTile(
+                              key: Key('move_target_folder_${entry.folder.id}'),
+                              contentPadding: EdgeInsets.only(
+                                left: 16 + entry.depth * 18.0,
+                                right: 16,
+                              ),
+                              leading: const Icon(
+                                Icons.folder_outlined,
+                                color: IsekaiColors.gold,
+                              ),
+                              title: Text(
+                                entry.folder.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => _moveItemTo(
+                                sheetContext,
+                                worldId: world.id!,
+                                folderId: entry.folder.id,
+                                scene: scene,
+                                structure: structure,
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _moveItemTo(
+    BuildContext sheetContext, {
+    required int worldId,
+    required int? folderId,
+    Scene? scene,
+    Structure? structure,
+  }) async {
+    try {
+      if (scene?.id != null) {
+        await DatabaseHelper.instance.moveSceneToFolder(
+          scene!.id!,
+          worldId: worldId,
+          folderId: folderId,
+        );
+      } else if (structure?.id != null) {
+        await DatabaseHelper.instance.moveStructureToFolder(
+          structure!.id!,
+          worldId: worldId,
+          folderId: folderId,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showIsekaiMessage(context, 'Não foi possível mover: $e');
+      }
+      return;
+    }
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    setState(() {
+      _selectedWorldId = worldId;
+      _selectedFolderId = folderId;
+      _filter = _HubFilter.all;
+    });
+    _reloadScenes();
+    showIsekaiMessage(context, 'Item movido');
+  }
+
   void _showNewPlaceSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -825,6 +1766,146 @@ class _SceneListScreenState extends State<SceneListScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildOrganizationHeader({
+    required List<World> worlds,
+    required int? selectedWorldId,
+    required String pathLabel,
+    required int? selectedFolderId,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: IsekaiColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: IsekaiColors.gold.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    key: const Key('world_selector'),
+                    value: selectedWorldId,
+                    isExpanded: true,
+                    isDense: true,
+                    dropdownColor: IsekaiColors.surfaceHigh,
+                    icon: const Icon(
+                      Icons.expand_more,
+                      color: IsekaiColors.gold,
+                    ),
+                    style: const TextStyle(
+                      color: IsekaiColors.text,
+                      fontSize: 14,
+                    ),
+                    items: [
+                      for (final world in worlds)
+                        if (world.id != null)
+                          DropdownMenuItem<int>(
+                            value: world.id,
+                            child: Text(
+                              world.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _selectedWorldId = value;
+                        _selectedFolderId = null;
+                        _filter = _HubFilter.all;
+                      });
+                      _reloadScenes();
+                    },
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              key: const Key('world_manage_button'),
+              tooltip: 'Gerenciar mundos',
+              icon: const Icon(Icons.language),
+              onPressed: _showWorldManager,
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('folder_browser_button'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                  alignment: Alignment.centerLeft,
+                  side: BorderSide(
+                    color: IsekaiColors.gold.withValues(alpha: 0.35),
+                  ),
+                ),
+                onPressed: _showFolderBrowser,
+                icon: const Icon(Icons.folder_outlined, size: 18),
+                label: Text(
+                  'Pasta: $pathLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const Key('create_folder_button'),
+              tooltip: 'Nova pasta',
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: () =>
+                  _showCreateFolderDialog(parentId: selectedFolderId),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ChoiceChip(
+              key: const Key('hub_filter_all'),
+              label: const Text('Todos'),
+              selected: _filter == _HubFilter.all,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              onSelected: (_) => setState(() => _filter = _HubFilter.all),
+            ),
+            ChoiceChip(
+              key: const Key('hub_filter_favorites'),
+              label: const Text('Favoritos'),
+              selected: _filter == _HubFilter.favorites,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              onSelected: (_) => setState(() => _filter = _HubFilter.favorites),
+            ),
+            ChoiceChip(
+              key: const Key('hub_filter_recents'),
+              label: const Text('Recentes'),
+              selected: _filter == _HubFilter.recents,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              onSelected: (_) => setState(() => _filter = _HubFilter.recents),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -904,45 +1985,128 @@ class _SceneListScreenState extends State<SceneListScreen> {
             return _EmptyPlacesState(onCreate: _showNewPlaceSheet);
           }
 
+          final worldIds = data.worlds
+              .map((world) => world.id)
+              .whereType<int>()
+              .toSet();
+          final selectedWorldId =
+              (_selectedWorldId != null && worldIds.contains(_selectedWorldId))
+              ? _selectedWorldId
+              : (data.worlds.isEmpty ? null : data.worlds.first.id);
+          final worldFolders = data.folders
+              .where((folder) => folder.worldId == selectedWorldId)
+              .toList();
+          final selectedFolderId =
+              worldFolders.any((folder) => folder.id == _selectedFolderId)
+              ? _selectedFolderId
+              : null;
+          final pathLabel = _folderPathLabel(data.folders, selectedFolderId);
+
+          bool inScope(Scene scene) {
+            if (selectedWorldId != null &&
+                (scene.worldId ?? selectedWorldId) != selectedWorldId) {
+              return false;
+            }
+            if (selectedFolderId != null) {
+              return scene.folderId == selectedFolderId;
+            }
+            return scene.folderId == null;
+          }
+
+          bool structureInScope(Structure structure) {
+            if (selectedWorldId != null &&
+                (structure.worldId ?? selectedWorldId) != selectedWorldId) {
+              return false;
+            }
+            if (selectedFolderId != null) {
+              return structure.folderId == selectedFolderId;
+            }
+            return structure.folderId == null;
+          }
+
+          var environments = data.environments.where(inScope).toList();
+          var structures = data.structures.where(structureInScope).toList();
+          if (_filter == _HubFilter.favorites) {
+            environments = environments.where((s) => s.favorite).toList();
+            structures = structures.where((s) => s.favorite).toList();
+          } else if (_filter == _HubFilter.recents) {
+            environments =
+                environments.where((s) => s.lastOpenedAt != null).toList()
+                  ..sort((a, b) => b.lastOpenedAt!.compareTo(a.lastOpenedAt!));
+            structures =
+                structures.where((s) => s.lastOpenedAt != null).toList()
+                  ..sort((a, b) => b.lastOpenedAt!.compareTo(a.lastOpenedAt!));
+          }
+
+          String emptyMessage;
+          if (_filter == _HubFilter.favorites) {
+            emptyMessage = 'Nenhum favorito nesta pasta ou mundo.';
+          } else if (_filter == _HubFilter.recents) {
+            emptyMessage = 'Nenhum item recente nesta pasta ou mundo.';
+          } else {
+            emptyMessage = 'Esta pasta ainda está vazia.';
+          }
+
           return ListView(
             key: const Key('scene_list'),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             children: [
-              if (data.structures.isNotEmpty) ...[
+              _buildOrganizationHeader(
+                worlds: data.worlds,
+                selectedWorldId: selectedWorldId,
+                pathLabel: pathLabel,
+                selectedFolderId: selectedFolderId,
+              ),
+              const SizedBox(height: 4),
+              if (environments.isEmpty && structures.isEmpty)
+                Padding(
+                  key: const Key('folder_empty_state'),
+                  padding: const EdgeInsets.symmetric(vertical: 36),
+                  child: Text(
+                    emptyMessage,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: IsekaiColors.textMuted),
+                  ),
+                ),
+              if (structures.isNotEmpty) ...[
                 const _HubSectionTitle('Estruturas'),
-                for (final structure in data.structures) ...[
+                for (final structure in structures) ...[
                   IsekaiPlaceCard(
                     key: Key('structure_tile_${structure.id}'),
                     icon: Icons.domain,
                     title: structure.name,
-                    detail: _structureDetail(
-                      structure,
-                      data.blockCounts[structure.id] ?? 0,
-                    ),
+                    detail: structure.favorite
+                        ? '★ ${_structureDetail(structure, data.blockCounts[structure.id] ?? 0)}'
+                        : _structureDetail(
+                            structure,
+                            data.blockCounts[structure.id] ?? 0,
+                          ),
                     onTap: () => _openStructure(structure),
                     onLongPress: () => _showStructureActions(structure),
                   ),
                   const SizedBox(height: 10),
                 ],
               ],
-              if (data.environments.isNotEmpty) ...[
+              if (environments.isNotEmpty) ...[
                 const _HubSectionTitle('Ambientes'),
                 SizedBox(
                   height: 76,
                   child: ListView.separated(
                     key: const Key('scene_carousel'),
                     scrollDirection: Axis.horizontal,
-                    itemCount: data.environments.length,
+                    itemCount: environments.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 10),
                     itemBuilder: (context, index) {
-                      final scene = data.environments[index];
+                      final scene = environments[index];
                       return SizedBox(
                         width: 264,
                         child: IsekaiPlaceCard(
                           key: Key('scene_tile_${scene.id}'),
                           icon: Icons.meeting_room,
                           title: scene.name,
-                          detail: _environmentMeasureLabel(scene),
+                          detail: scene.favorite
+                              ? '★ ${_environmentMeasureLabel(scene)}'
+                              : _environmentMeasureLabel(scene),
                           onTap: () => _openEnvironment(scene),
                           onLongPress: () => _showEnvironmentActions(scene),
                         ),
@@ -960,12 +2124,18 @@ class _SceneListScreenState extends State<SceneListScreen> {
   }
 }
 
+enum _HubFilter { all, favorites, recents }
+
 class _HubData {
+  final List<World> worlds;
+  final List<Folder> folders;
   final List<Scene> environments;
   final List<Structure> structures;
   final Map<int, int> blockCounts;
 
   const _HubData({
+    this.worlds = const [],
+    this.folders = const [],
     this.environments = const [],
     this.structures = const [],
     this.blockCounts = const {},
