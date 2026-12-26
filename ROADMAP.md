@@ -33,7 +33,7 @@ Ordem por dependência técnica:
 
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
-- [ ] **Passo B — Mundos e pastas aninhadas** (após S9.1 e etapas anteriores)
+- [x] **Passo B — Mundos e pastas aninhadas** (schema v16/backup v12: `worlds`/`folders` aninhadas, organização de ambientes/estruturas, favoritos/recentes, política de exclusão e UI do hub)
 - [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
@@ -69,7 +69,7 @@ Ordem por dependência técnica:
 - [x] **S9.4 — Gavetas inferiores e carrossel de salas** (gaveta de construção 176/80 dp com Adicionar e cartão na mesma linha; gaveta de recortes recolhível por arrasto 220/46 dp com controles secundários visíveis; ambientes do hub em carrossel horizontal `scene_carousel`; sem schema/backup novos)
 - [x] **S10.1 — Prefabs em código** (5 templates relativos: Casa simples 7, Torre 6, Portal / Arco 7, Ponte / Passarela 6 e Planeta com anel 14 blocos; catálogo puro com bounds/ponto livre; botão `drawer_prefab_button` 44 dp na gaveta 176/80 dp, folha `prefab_sheet`, inserção transacional em `structure_blocks` com desfazer/refazer; sem schema/backup novos)
 - [x] **S10.2 — Estrutura dentro de estrutura/planeta/portal** (Opção A aprovada: schema v15/backup v11 com `link_kind`/`linked_structure_id`, UI de vínculo/navegação e testes)
-- [ ] **Passo B — Mundos e pastas**
+- [x] **Passo B — Mundos e pastas** (schema v16/backup v12; hub com mundos, pastas aninhadas, filtros, mover/favoritar e backup/importação sanitizada)
 - [ ] **Passo C — Notas com links, busca, grafo e rota numerada**
 
 ## Pendências técnicas

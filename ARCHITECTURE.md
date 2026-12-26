@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 13 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 16 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -13,6 +13,7 @@ Schema atual: versão 13 (`database_helper.dart`, migrações em `onUpgrade`).
 - `type` TEXT DEFAULT 'image' (`image` = foto; `environment` = molde construído)
 - `width`, `depth`, `height` REAL (medidas do molde; nulas em fotos)
 - `vp_mode` INTEGER DEFAULT 0; `vp1_x`, `vp1_y`, `vp2_x`, `vp2_y`, `vp3_x`, `vp3_y`, `horizon_y`, `floor_y` REAL (guias de perspectiva normalizadas 0..1; nulas = defaults). `floor_y` não nulo = chão ligado; guarda o horizonte confirmado ao ligar o Chão no construtor.
+- `world_id` INTEGER nulo (referência lógica a `worlds.id`; S16; nulo é normalizado para o mundo padrão em `insertScene`), `folder_id` INTEGER nulo (pasta dentro do mundo; nulo = raiz; sem FK), `favorite` INTEGER NOT NULL DEFAULT 0, `last_opened_at` TEXT nulo (ISO 8601 da última abertura).
 
 2. `hotspots`
 - `id` INTEGER PK AUTOINCREMENT
@@ -57,6 +58,7 @@ Schema atual: versão 13 (`database_helper.dart`, migrações em `onUpgrade`).
 - `name` TEXT NOT NULL
 - `kind` TEXT DEFAULT `'building'` (`building`, `city`, `planet`, `other`)
 - `created_at`, `updated_at` TEXT NOT NULL
+- `world_id` INTEGER nulo (referência lógica a `worlds.id`; S16; nulo é normalizado para o mundo padrão em `insertStructure`), `folder_id` INTEGER nulo (pasta dentro do mundo; nulo = raiz; sem FK), `favorite` INTEGER NOT NULL DEFAULT 0, `last_opened_at` TEXT nulo (ISO 8601).
 
 7. `structure_blocks`
 - `id` INTEGER PK AUTOINCREMENT
@@ -74,7 +76,7 @@ Schema atual: versão 13 (`database_helper.dart`, migrações em `onUpgrade`).
 - `link_kind` TEXT nulo (`structure`, `planet`, `portal`; S10.2)
 - `linked_structure_id` INTEGER nulo (referência lógica a `structures.id`, sem FK; S10.2)
 
-Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path`, `room_objects.image_path` e `object_memories.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias e `floor_y`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures`, `structureBlocks` (com `shape`, `image_path`, `color`, `door_face`, `link_kind` e `linked_structure_id`), `cutouts`, `roomObjects` (com `billboard`) e `objectMemories`, além das demais tabelas. A importação aceita v1–v11; v12+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios; em v1–v8, `roomObjects.billboard` ausente vira `false` e `objectMemories` ausente importa vazio; em v1–v9, `structureBlocks.door_face` ausente vira nulo; em v1–v10, `structureBlocks.link_kind`/`linked_structure_id` ausentes viram nulos. `door_face` inválido em qualquer versão vira nulo com aviso; `link_kind` inválido, ausente na dupla ou `linked_structure_id` apontando para estrutura inexistente limpa os dois campos com aviso, sem falhar. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
+Backup: versão 12. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path`, `room_objects.image_path` e `object_memories.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias, `floor_y`, `world_id`, `folder_id`, `favorite`, `last_opened_at`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures` (com `world_id`, `folder_id`, `favorite`, `last_opened_at`), `structureBlocks` (com `shape`, `image_path`, `color`, `door_face`, `link_kind` e `linked_structure_id`), `cutouts`, `roomObjects` (com `billboard`), `objectMemories`, `worlds` e `folders`, além das demais tabelas. A importação aceita v1–v12; v13+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo. Em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios; em v1–v8, `roomObjects.billboard` ausente vira `false` e `objectMemories` ausente importa vazio; em v1–v9, `structureBlocks.door_face` ausente vira nulo; em v1–v10, `structureBlocks.link_kind`/`linked_structure_id` ausentes viram nulos; em v1–v11, não há `worlds`/`folders`, então a importação cria "Meu mundo" e atribui a ele os lugares existentes, com `favorite = 0` e `last_opened_at` nulo. Em v12, listas ausentes de `worlds`/`folders` também geram o mundo padrão; pastas com mundo inexistente são ignoradas com aviso, `parent_id` órfão/outro mundo vira raiz com aviso e ciclos são quebrados com aviso; `world_id` inválido em ambiente/estrutura vai para o mundo padrão com aviso; `folder_id` inválido/outro mundo vira nulo com aviso; `favorite` deve ser 0/1 e `last_opened_at` deve ser ISO válido (inválidos rejeitam o arquivo). `door_face` inválido em qualquer versão vira nulo com aviso; `link_kind` inválido, ausente na dupla ou `linked_structure_id` apontando para estrutura inexistente limpa os dois campos com aviso, sem falhar. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`.
 
 8. `cutouts` (S9.1)
 - `id` INTEGER PK AUTOINCREMENT
@@ -109,6 +111,22 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `recall_ok` INTEGER DEFAULT 0; `recall_miss` INTEGER DEFAULT 0
 - `last_reviewed_at` TEXT nulo
 - `created_at`, `updated_at` TEXT NOT NULL
+
+11. `worlds` (S16 — Passo B)
+- `id` INTEGER PK AUTOINCREMENT
+- `name` TEXT NOT NULL
+- `created_at`, `updated_at` TEXT NOT NULL
+- Excluir mundo só é permitido se ele não tiver pastas, ambientes nem estruturas; o último mundo nunca é excluído.
+
+12. `folders` (S16 — Passo B)
+- `id` INTEGER PK AUTOINCREMENT
+- `world_id` INTEGER NOT NULL FK → `worlds(id)` ON DELETE CASCADE
+- `parent_id` INTEGER nulo FK → `folders(id)` ON DELETE CASCADE (autorrelação; nulo = raiz do mundo)
+- `name` TEXT NOT NULL
+- `sort_order` INTEGER NOT NULL DEFAULT 0
+- `created_at`, `updated_at` TEXT NOT NULL
+- Índice `idx_folders_world_parent (world_id, parent_id)`; anticiclo é validado na aplicação (`wouldCreateFolderCycle`/`reparentFolder`).
+- Excluir pasta move subpastas e itens para o pai/raiz antes de apagar a linha; nunca apaga ambientes, estruturas ou subpastas.
 
 ## S8.4 — Modo Construir (encaixe)
 
@@ -222,6 +240,16 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - **Testes:** `database_v14_migration_test.dart` (1: v14→v15, preservação de bloco, vínculo e `clearLink`), `nested_structure_test.dart` (2: limpeza de vínculo ao excluir alvo e fluxo widget vincular → abrir → voltar em 360×640 sem overflow), `backup_service_test.dart` (11, incluindo round-trip v11), `import_service_test.dart` (40, incluindo v10 nulo, v11 válido, v11 inválido com aviso e v12 rejeitado), `build_mode_test.dart` (13), `walk_mode_test.dart` (7), `door_flow_test.dart` (14), `prefabs_test.dart` (6) e `widget_test.dart` (41). `flutter analyze --no-pub` limpo; `git diff --check` limpo.
 - **Limites:** auto-vínculo direto é bloqueado na UI, mas ciclos indiretos entre estruturas não são impedidos; vínculos continuam sendo referência lógica sem integridade referencial no SQLite (limpeza feita na exclusão e na importação); validação visual em aparelho do S10.2 e CI do push continuam pendentes. Passo B e Passo C não foram iniciados.
 
+## Passo B — Mundos e pastas aninhadas (Fase 2C)
+
+- **Schema v16 / backup v12 (aditivo):** novas tabelas `worlds` (`id`, `name`, `created_at`, `updated_at`) e `folders` (`world_id` FK CASCADE, `parent_id` autorrelação FK CASCADE, `name`, `sort_order`, datas); colunas `world_id`, `folder_id`, `favorite` (0/1) e `last_opened_at` (ISO) em `scenes` e `structures`. As novas aberturas criam o mundo padrão `Meu mundo`; a migração v15→v16 cria `Meu mundo` e atribui ambientes/estruturas existentes a ele, tolerando tabelas/colunas parciais (`sqlite_master`/`PRAGMA table_info`). `insertScene`/`insertStructure` normalizam `world_id == null` para o mundo padrão; cenas de foto podem ter mundo ou ficar sem ele.
+- **Modelos e banco:** `Scene`/`Structure` expõem `worldId`, `folderId`, `favorite`, `lastOpenedAt`; novos `World` e `Folder` (`copyWith`, `clearParent`, `clearFolder`). O `DatabaseHelper` oferece CRUDs de mundo/pasta, `getOrCreateDefaultWorld`, `wouldCreateFolderCycle`, `reparentFolder`, `deleteFolder`, `deleteWorld`, `moveSceneToFolder`, `moveStructureToFolder`, `setSceneFavorite`/`setStructureFavorite`, `markSceneOpened`/`markStructureOpened`; `updateScene` continua alterando apenas `name`/`image_path` e preserva a organização.
+- **Política de exclusão:** excluir pasta move subpastas e itens para o pai (ou raiz) antes de apagar a pasta, sem apagar ambientes, estruturas ou subpastas; excluir mundo só é permitido se estiver vazio e nunca remove o último mundo (`deleteWorld` retorna 0 quando bloqueado).
+- **Backup/importação:** exportação v12 inclui `worlds`/`folders` e os novos campos; v1–v11 criam `Meu mundo` e colocam ambientes/estruturas nele com `favorite = 0` e `last_opened_at` nulo; v13+ é rejeitada com `Versão de backup incompatível`. Em v12, pastas com mundo inexistente são ignoradas; `parent_id` inválido/outro mundo vira raiz; ciclos são quebrados; ambiente/estrutura com mundo inválido vai para o mundo padrão; `folder_id` inválido/outro mundo vira nulo; `favorite` deve ser 0/1 e `last_opened_at` ISO válido; todos os ajustes acima geram avisos, sem rejeitar o arquivo por referências órfãs.
+- **UI (`SceneListScreen`):** seletor de mundo (`world_selector`), gerenciamento (`world_manage_button` → `world_manager_sheet`, criar/renomear/excluir em `*_world_dialog`), navegador de pastas (`folder_browser_button` → `folder_browser_sheet`, opções raiz/pasta, menu por pasta, criar/renomear/mover/excluir em `*_folder_dialog` e `move_folder_dialog`), filtros (`hub_filter_all`/`hub_filter_favorites`/`hub_filter_recents` em `Wrap` compacto), mover ambiente/estrutura (`move_item_sheet` com `move_target_world_*`/`move_target_folder_*`) e favoritar (`favorite_environment_button`/`favorite_structure_button`). Filtros de favoritos/recentes ficam escopados ao mundo/pasta atual; recentes exige `lastOpenedAt != null` e ordena desc; abrir ambiente/estrutura chama `markSceneOpened`/`markStructureOpened`; favorito aparece com prefixo `★ ` no detalhe. As folhas usam `Material` transparente para evitar a assertion de `ListTile` sem tinta; listas em 360×640 foram cobertas por teste.
+- **Testes:** `database_v15_migration_test.dart` (1), `world_folder_test.dart` (5), `world_backup_test.dart` (3), `world_hub_test.dart` (2 widget em 360×640), `import_service_test.dart` (40, incluindo v12 e rejeição v13), `backup_service_test.dart` (11), `database_s9_test.dart` (5), migrações v7–v14 (11), além de regressões `database_test.dart` (8), `database_structures_test.dart` (7), `nested_structure_test.dart` (2), `prefabs_test.dart` (6), `door_flow_test.dart` (14), `build_mode_test.dart` (13), `walk_mode_test.dart` (7), `portal_environment_test.dart` (4), `room_screen_test.dart` (18) e `widget_test.dart` (41). `flutter analyze --no-pub` limpo; `git diff --check` limpo.
+- **Limites:** validação visual em aparelho físico do Passo B e CI do push não foram conferidos; pastas permitem itens na raiz e pastas aninhadas sem limite de profundidade; o mundo das cenas de foto não aparece no hub; Passo C não foi iniciado.
+
 ## Stack
 
 - Flutter/Dart (`sdk: ^3.14.0`)
@@ -234,7 +262,7 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 ## Telas e serviços principais
 
 - `lib/main.dart`: inicialização e entrada do app.
-- `lib/screens/scene_list_screen.dart`: hub de lugares com **Ambientes** em carrossel horizontal (`scene_carousel`) e **Estruturas** em lista vertical (cenas de foto ficam ocultas na lista, mas seguem nos dados/backup/portais/texturas), criação/renomeação/exclusão, mapa, exportar/importar backup JSON ou `.zip`.
+- `lib/screens/scene_list_screen.dart`: hub de lugares com **Ambientes** em carrossel horizontal (`scene_carousel`) e **Estruturas** em lista vertical (cenas de foto ficam ocultas na lista, mas seguem nos dados/backup/portais/texturas), criação/renomeação/exclusão, mapa, exportar/importar backup JSON ou `.zip`; no Passo B ganha seletor/gerenciamento de mundos, navegador de pastas aninhadas, filtros `Todos`/`Favoritos`/`Recentes`, mover e favoritar ambientes/estruturas. As chaves antigas do hub foram preservadas.
 - `lib/screens/scene_viewer.dart`: visualizador point-and-click de cena; hotspots/portais; criação de hotspot/memória; modo construtor (arrastar/escala/rotação); overlay de guias persistidas (sem parallax/sensor); botão Chão (grade no construtor), switch “Pousado no chão” por hotspot (criação e long-press) e escala/sombra apenas nos objetos `onGround`.
 - `lib/geometry/ground_plane.dart`: matemática pura do chão pela perspectiva (horizonte, escala `g(y)`, profundidade e inversa), sem dependência de Flutter/banco.
 - `lib/geometry/face_texture.dart`: matemática pura da texturização de faces (subdivisão N×N, recorte no plano próximo preservando UV e recorte `cover`).
@@ -246,6 +274,7 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `lib/geometry/draw_order.dart`: ordem de desenho combinada de faces de caixas e triângulos de formas (profundidade no espaço da câmera via `ViewCamera` + desempate estável para blocos apoiados); em S9.3.3 usa o centro uma vez, previne listas de cantos e cacheia pegadas XZ só quando há empate.
 - `lib/geometry/room_objects.dart`: snap/limites/quad/ordem/hit-test dos recortes soltos na sala (S9.1).
 - `lib/models/cutout.dart`, `lib/models/room_object.dart` e `lib/models/object_memory.dart`: biblioteca, instâncias e memória do recorte (S9.1/S9.2).
+- `lib/models/world.dart` e `lib/models/folder.dart` (Passo B): mundo e pasta aninhada, com `copyWith` e `clearParent`/`clearFolder` para limpar referências lógicas.
 - `lib/geometry/locus_pins.dart`, `lib/screens/object_memory_card.dart` e `lib/screens/object_memory_edit_sheet.dart`: projeção do pino Loci, cartão de memória e editor (S9.2).
 - `lib/screens/room_cutout_drawer.dart` e `lib/screens/room_object_edit_sheet.dart`: gaveta de recortes (S9.1) e folha de edição do objeto; em S9.4 a gaveta tem altura 220/46 dp e alça com toque/arrasto vertical.
 - `lib/widgets/structure_3d_view.dart`: vista externa da Estrutura com painter, cache de imagens, gestos e folha de bloco; em S9.3.1 aceita `walkMode`/`walkPose`, usa `WalkCamera` ativa e desenha céu em degradê, chão e grade ciano só no modo Andar; em S9.3.2 desenha contorno dourado nas faces com `door_face` voltadas para a câmera; em S9.3.2.1 o carregamento de imagens usa barra fina com a mesma chave `structure_images_loading`; em S9.3.3 o fade da grade evita `math.pow` e reutiliza `Paint`.
@@ -253,8 +282,8 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `lib/screens/universe_map_screen.dart`: mapa do universo (graph view). Abre com fit automático nos lugares e estruturas e tem o botão **Enquadrar lugares** (`map_fit_button`); estruturas aparecem como nós somente leitura.
 - `lib/screens/room_screen.dart`: sala em primeira pessoa, planta, biblioteca de recortes/objetos soltos (S9.1), modo Explorar com pinos/cartão/edição de memória por recorte (S9.2) e entrada/saída por porta marcada (`entryFace`, `Sair`) em S9.3.2; em S9.3.2.1 ganha pré-carregamento estático com teto de 1,5 s (`RoomScreen.preload`), contorno dourado da porta interna (`room_door_outline`) e botão flutuante de saída por proximidade (`room_door_exit_near_button`); em S9.4 os controles secundários ficam em `room_secondary_controls` (Wrap compacto) e a gaveta de recortes recolhe por arrasto.
 - `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções; em S9.3.1 alterna **Órbita | Andar** (`structure_camera_orbit`/`structure_camera_walk`), com barra Passo/Reposicionar, repetição ao segurar e culling em Andar; em S9.3.2 oferece seletor de porta no andar, botão `Entrar` perto da porta e fade até `RoomScreen` na entrada correspondente; em S9.3.2.1 a barra fica compacta/rolável e a entrada pré-carrega com scrim `structure_door_scrim` (140 ms) antes do push; em S9.3.3 restaura e grava a pose de Andar em `WalkPoseSession` (memória/sessão, sem banco); em S9.4 a gaveta de construção fica compacta (176 dp aberta/80 dp recolhida) com Adicionar e cartão do bloco na mesma linha; em S10.1 a mesma linha ganha o botão `drawer_prefab_button` e a folha `prefab_sheet` insere um dos 5 prefabs em ponto livre, com desfazer/refazer em lote; em S10.2 o formulário de forma decorativa permite vincular a estrutura/planeta/portal e a folha do bloco abre o alvo via `structure_open_link_button`.
-- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos/memórias de objeto, `insertStructureBlocks` em transação (S10.1), limpeza de vínculos ao excluir estrutura (S10.2), seed, schema v15 (`door_face`, `link_kind`, `linked_structure_id`), exportação JSON v11, `replaceAllData`, `getAllSceneParts()` para texturas da vista externa e `getRoomObjectsWithMemoriesForEnvironment` em consulta única.
-- `lib/services/import_service.dart`: parse/validação/preview/execução de importação.
+- `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos/memórias de objeto, `insertStructureBlocks` em transação (S10.1), limpeza de vínculos ao excluir estrutura (S10.2), seed, schema v16 (`worlds`, `folders`; `world_id`/`folder_id`/`favorite`/`last_opened_at` em cenas e estruturas; `door_face`, `link_kind`, `linked_structure_id`), CRUD de mundos/pastas, movimentação, favoritos/recentes, exportação JSON v12, `replaceAllData`, `getAllSceneParts()` para texturas da vista externa e `getRoomObjectsWithMemoriesForEnvironment` em consulta única.
+- `lib/services/import_service.dart`: parse/validação/preview/execução de importação; no Passo B aceita v1–v12, prepara mundo padrão para legados e sanitiza mundos/pastas/referências com avisos (`BackupPreview.worldCount`/`folderCount`).
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
 
@@ -326,7 +355,7 @@ Backup: versão 11. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 
 - **Ambiente = Scene com `type='environment'`**. Sem tabela `ambientes`. Justificativa: hub já lista scenes, portais (`targetSceneId`) já funcionam entre scenes, backup já cobre scenes.
 - **Peças ficam em tabela nova `scene_parts`** (1:N com scenes).
-- Hierarquia de "Mundos": ficou fora do v6; o Passo B planeja `world_id` em `scenes` no schema **v11**.
+- Hierarquia de "Mundos": ficou fora do v6; foi entregue no Passo B com schema **v16** (`worlds`/`folders` e `world_id`/`folder_id` em cenas e estruturas).
 - **Sem warping no v6.** Recorte sobre molde será retangular (`Image` com `fit`). Warping continua Fase 3.
 - Tabelas de recortes e vínculos empilhados: **fora do v6**. Recortes entram depois, com tabela própria.
 

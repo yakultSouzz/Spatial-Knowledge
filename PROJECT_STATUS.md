@@ -1,13 +1,13 @@
 # Project Status - Spatial Knowledge
 
-**Última atualização:** 2026-12-24
+**Última atualização:** 2026-12-26
 
 ## Status Geral
 
-- **Fase Atual:** 10 (Ciclo 02 — S8.1 a S10.2 entregues; aninhamento concluído pela Opção A com schema v15/backup v11; próximo Passo B)
+- **Fase Atual:** 10 (Ciclo 02 — S8.1 a S10.2 entregues; Passo B concluído com schema v16/backup v12; próximo Passo C)
 - **Ciclo:** 02 (em andamento)
 - **Ambiente:** Validado (Termux/PRoot aarch64 para análise e testes; build release validado no CI)
-- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S10.1 (`9718720`) informada como CI verde e validada em aparelho físico; CI do push da S10.2 a confirmar (`gh` sem login — não conferido)
+- **CI/CD:** GitHub Actions — `build_apk.yml` estável (run `#88` verde em `7cb2fcb`, CMake 3.22.1); S10.1 (`9718720`) informada como CI verde e validada em aparelho físico; CI dos pushes da S10.2 e do Passo B a confirmar (`gh` sem login — não conferido)
 
 ## Funcionalidades Entregues
 
@@ -27,14 +27,15 @@
 - **S9.4** compacta a gaveta de construção (176 dp aberta/80 dp recolhida, Adicionar e cartão do bloco na mesma linha), torna a gaveta de recortes recolhível por arrasto (220 dp aberta/46 dp fechada) mantendo os controles secundários visíveis e transforma os ambientes do hub em carrossel horizontal (`scene_carousel`); sem schema/backup/dependências novos.
 - **S10.1 (prefabs)** adiciona catálogo puro com Casa simples (7 blocos), Torre (6), Portal / Arco (7), Ponte / Passarela (6) e Planeta com anel (14), botão `drawer_prefab_button` na gaveta (44 dp, sem aumentar 176/80 dp), folha `prefab_sheet` e inserção em ponto livre com transação e desfazer/refazer; blocos são comuns em `structure_blocks`, sem schema/backup novos.
 - **S10.2 (aninhamento, Opção A)** adiciona `link_kind`/`linked_structure_id` em `structure_blocks` (schema v15/backup v11), importação v1–v11 que aceita/sanitiza vínculos inválidos e limpeza transacional de vínculos ao excluir a estrutura-alvo; UI vincula formas decorativas a estrutura/planeta/portal e abre o alvo com `structure_open_link_button` (44 dp, “Entrar” para portal), preservando câmera, seleção e pose de Andar ao voltar.
-- Exportação e importação de backup `.zip` v11 com imagens (`door_face`, `link_kind` e `linked_structure_id`); importação compatível com v1–v11 (v12+ rejeitada).
+- **Passo B (mundos e pastas aninhadas)** adiciona `worlds`/`folders` e `world_id`/`folder_id`/`favorite`/`last_opened_at` em `scenes`/`structures` (schema v16/backup v12); migração cria “Meu mundo” e preserva ambientes/estruturas; hub ganha seletor/gerenciamento de mundos, navegador/criação/renomeação/movimentação/exclusão de pastas aninhadas, filtros Todos/Favoritos/Recentes, mover itens e favoritar; excluir pasta preserva subpastas/itens e excluir mundo exige vazio (nunca o último); importação aceita v1–v12 (v13+ rejeitada), legados vão para “Meu mundo” e referências inválidas de v12 são sanitizadas com aviso.
+- Exportação e importação de backup `.zip` v12 com imagens (`worlds`, `folders`, `door_face`, `link_kind`, `linked_structure_id`, `favorite` e `last_opened_at`); importação compatível com v1–v12 (v13+ rejeitada).
 - Portais entre ambientes com `targetSceneId` e encaixe por cena.
 
 ## Base Técnica
 
 - Flutter/Dart com Riverpod para gerenciamento de estado.
-- SQLite via `sqflite` com migrações (schema **v15**).
-- Backups `.zip` versionados (**v11**) com imagens.
+- SQLite via `sqflite` com migrações (schema **v16**).
+- Backups `.zip` versionados (**v12**) com imagens.
 - Modelo de dados com cenas, objetos/portais, peças de estrutura, formas e uns.
 - Padrão de cores ciano/ázul ciano `#00BCD4` para ações de construção/estruturas.
 - CI/CD com GitHub Actions (`build_apk.yml`) — build Android release validado no run `#88`.
@@ -62,7 +63,8 @@
 - [x] S9.4: gavetas inferiores compactas e recolhíveis e carrossel horizontal de salas (sem schema/backup novos).
 - [x] S10.1 (prefabs): catálogo puro de 5 prefabs e inserção na gaveta de construção sem schema/backup novos.
 - [x] S10.2 (aninhamento, Opção A): estrutura dentro de estrutura/planeta/portal com schema v15/backup v11, UI de vínculo/navegação e testes.
-- [ ] Depois: Passo B (mundos e pastas) e Passo C (notas, busca, grafo, rota numerada), não iniciados.
+- [x] Passo B (mundos e pastas aninhadas): schema v16/backup v12, política de exclusão, importação sanitizada, UI do hub e testes.
+- [ ] Depois: Passo C (notas, busca, grafo, rota numerada), não iniciado.
 
 ## Testes
 
@@ -79,8 +81,9 @@
 - S9.4: `flutter analyze --no-pub` limpo (`No issues found!`, 68.6s); `git diff --check` limpo; testes em partes verdes: `build_mode_test.dart` 12, `room_cutouts_test.dart` 15, `widget_test.dart` 41, `room_screen_test.dart` 18, `room_objects_test.dart` 7, `walk_mode_test.dart` 7 e `door_flow_test.dart` 14.
 - S10.1: `flutter analyze --no-pub` limpo (`No issues found!`, 81.1s); `git diff --check` limpo; testes em partes verdes: `prefabs_test.dart` 6, `build_mode_test.dart` 13, `walk_mode_test.dart` 7, `door_flow_test.dart` 14, `widget_test.dart` 41 e teste filtrado de revisão inline em `room_cutouts_test.dart` 1; schema/backup/migração não foram alterados nem executados nesta rodada.
 - S10.2: `flutter analyze --no-pub` limpo (`No issues found!`, 88.6s); `git diff --check` limpo; testes em partes verdes: `database_v14_migration_test.dart` 1, `nested_structure_test.dart` 2 (1 puro + 1 widget 360×640), `backup_service_test.dart` 11, `import_service_test.dart` 40, `build_mode_test.dart` 13, `walk_mode_test.dart` 7, `door_flow_test.dart` 14, `prefabs_test.dart` 6 e `widget_test.dart` 41.
+- Passo B: `flutter analyze --no-pub` limpo (`No issues found!`, 102.7s); `git diff --check` limpo; `dart format` aplicado aos arquivos alterados; testes em partes verdes: `database_v15_migration_test.dart` 1, `world_folder_test.dart` 5, `world_backup_test.dart` 3, `world_hub_test.dart` 2 (360×640), `import_service_test.dart` 40, `backup_service_test.dart` 11, `database_s9_test.dart` 5, migrações v7–v15 12, `database_test.dart` 8, `database_structures_test.dart` 7, `nested_structure_test.dart` 2, `prefabs_test.dart` 6, `door_flow_test.dart` 14, `build_mode_test.dart` 13, `walk_mode_test.dart` 7, `portal_environment_test.dart` 4, `room_screen_test.dart` 18 e `widget_test.dart` 41.
 - S9.1: `flutter analyze --no-pub` limpo; testes verdes em `room_cutouts_test.dart` (6), `room_objects_test.dart` (6), `room_screen_test.dart` (18), `database_s9_test.dart`, `database_v11_migration_test.dart`, `import_service_test.dart` e `backup_service_test.dart`.
-- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1/S9.3.3/S9.4: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard, no modo Andar céu/chão/grade, colisão, deslizamento e repetição do passo, no S9.3.2 o marcador de porta, o fade e o alinhamento da entrada/saída, no S9.3.2.1 o scrim de entrada, o tempo real do pré-carregamento e a legibilidade do contorno interno da porta, no S9.3.3 a restauração da pose de Andar ao reabrir a estrutura e o ganho real de desempenho com muitos blocos, no S9.4 a altura/arrasto das gavetas e a rolagem do carrossel, no S10.1 o botão Prefab, a folha de prefabs e os blocos inseridos no renderer (não medidos), e no S10.2 a seção Vínculo, o dropdown de alvo, o botão Abrir vínculo/Entrar e a navegação para estrutura aninhada com retorno preservando câmera/seleção/pose. Validação visual do S10.2 ainda pendente.
+- Não validado no aparelho físico após S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1/S9.3.3/S9.4: acento ciano, gaveta recolhível, chip, campo "Prof.", ordem de desenho em ângulos baixos, cards de formas, mapa de estruturas, hit-test de face, marcador Loci, pinos/cartão/revisão, billboard, no modo Andar céu/chão/grade, colisão, deslizamento e repetição do passo, no S9.3.2 o marcador de porta, o fade e o alinhamento da entrada/saída, no S9.3.2.1 o scrim de entrada, o tempo real do pré-carregamento e a legibilidade do contorno interno da porta, no S9.3.3 a restauração da pose de Andar ao reabrir a estrutura e o ganho real de desempenho com muitos blocos, no S9.4 a altura/arrasto das gavetas e a rolagem do carrossel, no S10.1 o botão Prefab, a folha de prefabs e os blocos inseridos no renderer (não medidos), no S10.2 a seção Vínculo, o dropdown de alvo, o botão Abrir vínculo/Entrar e a navegação para estrutura aninhada com retorno preservando câmera/seleção/pose, e no Passo B o seletor/gerenciamento de mundos, o navegador de pastas, os filtros Favoritos/Recentes, as folhas de mover/favoritar e os diálogos de criação/exclusão. Validação visual do S10.2 e do Passo B ainda pendente.
 
 ## Notas Anteriores (histórico do Ciclo 01)
 
@@ -107,7 +110,8 @@
 - `docs/reports/ciclo-02/47-s9-4-gavetas-e-carrossel.md`
 - `docs/reports/ciclo-02/48-prefabs-e-aninhamento.md`
 - `docs/reports/ciclo-02/49-s10-2-aninhamento.md`
+- `docs/reports/ciclo-02/50-passo-b.md`
 
 ---
 
-**Próximo passo:** validar S10.2 em aparelho físico e conferir CI do push; depois iniciar o Passo B conforme cronograma, mantendo o Passo C não iniciado.
+**Próximo passo:** validar S10.2 e Passo B em aparelho físico e conferir CI dos pushes; depois iniciar o Passo C conforme cronograma.

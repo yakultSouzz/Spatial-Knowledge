@@ -79,7 +79,8 @@ void main() {
     expect(version.first.values.first, 16);
     final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
     expect(columns.map((row) => row['name']), contains('door_face'));
-    final block = (await DatabaseHelper.instance.getBlocksForStructure(1)).single;
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(1))
+        .single;
     expect(block.id, 7);
     expect(block.posX, 1);
     expect(block.posY, 2);

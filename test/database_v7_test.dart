@@ -25,7 +25,9 @@ void main() {
     final partNames = partColumns.map((row) => row['name']).toSet();
     expect(hotspotNames, contains('on_ground'));
     expect(partNames, contains('target_scene_id'));
-    final blockColumns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+    final blockColumns = await db.rawQuery(
+      'PRAGMA table_info(structure_blocks)',
+    );
     expect(
       blockColumns.map((row) => row['name']).toSet(),
       containsAll(<String>['image_path', 'color']),
