@@ -19,6 +19,11 @@ class Scene {
   final double? horizonY;
   final double? floorY;
 
+  final int? worldId;
+  final int? folderId;
+  final bool favorite;
+  final DateTime? lastOpenedAt;
+
   Scene({
     this.id,
     required this.name,
@@ -37,6 +42,10 @@ class Scene {
     this.vp3Y,
     this.horizonY,
     this.floorY,
+    this.worldId,
+    this.folderId,
+    this.favorite = false,
+    this.lastOpenedAt,
   });
 
   factory Scene.fromMap(Map<String, dynamic> map) {
@@ -58,6 +67,12 @@ class Scene {
       vp3Y: (map['vp3_y'] as num?)?.toDouble(),
       horizonY: (map['horizon_y'] as num?)?.toDouble(),
       floorY: (map['floor_y'] as num?)?.toDouble(),
+      worldId: map['world_id'] as int?,
+      folderId: map['folder_id'] as int?,
+      favorite: ((map['favorite'] as int?) ?? 0) != 0,
+      lastOpenedAt: map['last_opened_at'] == null
+          ? null
+          : DateTime.parse(map['last_opened_at'] as String),
     );
   }
 
@@ -80,6 +95,10 @@ class Scene {
       'vp3_y': vp3Y,
       'horizon_y': horizonY,
       'floor_y': floorY,
+      'world_id': worldId,
+      'folder_id': folderId,
+      'favorite': favorite ? 1 : 0,
+      'last_opened_at': lastOpenedAt?.toIso8601String(),
     };
   }
 
@@ -101,6 +120,11 @@ class Scene {
     double? vp3Y,
     double? horizonY,
     double? floorY,
+    int? worldId,
+    int? folderId,
+    bool clearFolder = false,
+    bool? favorite,
+    DateTime? lastOpenedAt,
   }) {
     return Scene(
       id: id ?? this.id,
@@ -120,6 +144,10 @@ class Scene {
       vp3Y: vp3Y ?? this.vp3Y,
       horizonY: horizonY ?? this.horizonY,
       floorY: floorY ?? this.floorY,
+      worldId: worldId ?? this.worldId,
+      folderId: clearFolder ? null : (folderId ?? this.folderId),
+      favorite: favorite ?? this.favorite,
+      lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
     );
   }
 }

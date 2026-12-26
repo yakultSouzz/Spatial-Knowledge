@@ -300,7 +300,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.preview.backupVersion, 12);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -343,10 +343,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 11);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 12);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.preview.backupVersion, 12);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -530,7 +530,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 11);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 12);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -605,10 +605,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 11);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 12);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.preview.backupVersion, 12);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -749,10 +749,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 11);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 12);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.preview.backupVersion, 12);
     expect(parsed.preview.structureCount, 1);
     expect(parsed.preview.structureBlockCount, 1);
     await ImportService().execute(parsed);
@@ -826,7 +826,6 @@ void main() {
   });
 
   test('T28: forma desconhecida vira caixa com aviso', () async {
-
     final json = jsonEncode({
       'version': 6,
       'scenes': <Map<String, dynamic>>[],
@@ -889,10 +888,10 @@ void main() {
     );
   });
 
-  test('T31: backup v12 é rejeitado', () async {
+  test('T31: backup v13 é rejeitado', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 12, "scenes": [], "hotspots": [], '
+        '{"version": 13, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
@@ -945,7 +944,8 @@ void main() {
     expect(parsed.structureBlocks.single['shape'], 'sphere');
     await ImportService().execute(parsed);
 
-    final block = (await DatabaseHelper.instance.getBlocksForStructure(1)).single;
+    final block = (await DatabaseHelper.instance.getBlocksForStructure(1))
+        .single;
     expect(block.shape, 'sphere');
     expect(block.imagePath, image.path);
     expect(block.color, 0xFFD8B65A);
@@ -1125,11 +1125,13 @@ void main() {
     expect(parsed.preview.backupVersion, 9);
     expect(parsed.preview.objectMemoryCount, 1);
     await ImportService().execute(parsed);
-    final object = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(1)).single;
+    final object = (await DatabaseHelper.instance.getRoomObjectsForEnvironment(
+      1,
+    )).single;
     expect(object.billboard, isTrue);
-    final memory = (await DatabaseHelper.instance
-        .getObjectMemoriesForEnvironment(1)).single;
+    final memory =
+        (await DatabaseHelper.instance.getObjectMemoriesForEnvironment(1))
+            .single;
     expect(memory.locusNumber, 3);
     expect(memory.tags, 'familia,sala');
     expect(memory.recallOk, 2);
@@ -1397,5 +1399,4 @@ void main() {
       isTrue,
     );
   });
-
 }

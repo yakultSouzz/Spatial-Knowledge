@@ -26,6 +26,8 @@ class BackupPreview {
   final int objectMemoryCount;
   final int missingSceneImages;
   final int missingHotspotImages;
+  final int worldCount;
+  final int folderCount;
   final List<String> warnings;
 
   const BackupPreview({
@@ -43,6 +45,8 @@ class BackupPreview {
     this.objectMemoryCount = 0,
     required this.missingSceneImages,
     required this.missingHotspotImages,
+    this.worldCount = 0,
+    this.folderCount = 0,
     required this.warnings,
   });
 }
@@ -59,6 +63,8 @@ class ParsedBackup {
   final List<Map<String, dynamic>> cutouts;
   final List<Map<String, dynamic>> roomObjects;
   final List<Map<String, dynamic>> objectMemories;
+  final List<Map<String, dynamic>> worlds;
+  final List<Map<String, dynamic>> folders;
 
   const ParsedBackup({
     required this.preview,
@@ -72,6 +78,8 @@ class ParsedBackup {
     this.cutouts = const [],
     this.roomObjects = const [],
     this.objectMemories = const [],
+    this.worlds = const [],
+    this.folders = const [],
   });
 }
 
@@ -111,6 +119,10 @@ class ImportService {
     'vp3_y',
     'horizon_y',
     'floor_y',
+    'world_id',
+    'folder_id',
+    'favorite',
+    'last_opened_at',
   };
 
   static const Set<String> _hotspotColumns = {
@@ -164,6 +176,27 @@ class ImportService {
     'id',
     'name',
     'kind',
+    'created_at',
+    'updated_at',
+    'world_id',
+    'folder_id',
+    'favorite',
+    'last_opened_at',
+  };
+
+  static const Set<String> _worldColumns = {
+    'id',
+    'name',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _folderColumns = {
+    'id',
+    'world_id',
+    'parent_id',
+    'name',
+    'sort_order',
     'created_at',
     'updated_at',
   };
@@ -277,12 +310,21 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 11) {
+    if (version < 1 || version > 12) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
-    final scenes = _readList(decoded, 'scenes', _sceneColumns);
-    _validateSceneGuideTypes(scenes);
+    final worlds = version >= 12
+        ? _readOptionalList(decoded, 'worlds', _worldColumns)
+        : <Map<String, dynamic>>[];
+    final folders = version >= 12
+        ? _readOptionalList(decoded, 'folders', _folderColumns)
+        : <Map<String, dynamic>>[];
+    _validateWorlds(worlds);
+    _validateFolders(folders);
+
+    final rawScenes = _readList(decoded, 'scenes', _sceneColumns);
+    _validateSceneGuideTypes(rawScenes);
     final hotspots = _readList(decoded, 'hotspots', _hotspotColumns);
     _validateHotspotOnGround(hotspots);
     final memories = _readList(decoded, 'memories', _memoryColumns);
@@ -295,7 +337,7 @@ class ImportService {
     final sceneParts = rawSceneParts is List
         ? _readList(decoded, 'sceneParts', _scenePartColumns)
         : <Map<String, dynamic>>[];
-    final structures = _readOptionalList(
+    final rawStructures = _readOptionalList(
       decoded,
       'structures',
       _structureColumns,
@@ -305,6 +347,32 @@ class ImportService {
       'structureBlocks',
       _structureBlockColumns,
     );
+    final organization = _prepareOrganization(worlds: worlds, folders: folders);
+    final versionIsLegacy = version < 12;
+    var invalidItemWorlds = 0;
+    var invalidItemFolders = 0;
+    final preparedOrganizationScenes = _normalizeOrganizationRows(
+      rawScenes,
+      label: 'scenes',
+      legacy: versionIsLegacy,
+      defaultWorldId: organization.defaultWorldId,
+      worldIds: organization.worldIds,
+      foldersById: organization.foldersById,
+      onInvalidWorld: () => invalidItemWorlds++,
+      onInvalidFolder: () => invalidItemFolders++,
+    );
+    final preparedOrganizationStructures = _normalizeOrganizationRows(
+      rawStructures,
+      label: 'structures',
+      legacy: versionIsLegacy,
+      defaultWorldId: organization.defaultWorldId,
+      worldIds: organization.worldIds,
+      foldersById: organization.foldersById,
+      onInvalidWorld: () => invalidItemWorlds++,
+      onInvalidFolder: () => invalidItemFolders++,
+    );
+    final scenes = preparedOrganizationScenes;
+    final structures = preparedOrganizationStructures;
     _validateStructures(structures);
     _validateStructureBlocks(structureBlocks);
     final cutouts = _readOptionalList(decoded, 'cutouts', _cutoutColumns);
@@ -558,6 +626,33 @@ class ImportService {
         '$invalidBlockLinks vínculo(s) de bloco inválido(s) — vínculo limpo.',
       );
     }
+    if (organization.invalidWorldFolders > 0) {
+      warnings.add(
+        '${organization.invalidWorldFolders} pasta(s) com mundo inexistente — '
+        'ignorada(s).',
+      );
+    }
+    if (organization.orphanFolderParents > 0) {
+      warnings.add(
+        '${organization.orphanFolderParents} pasta(s) com pai inválido — '
+        'movida(s) para a raiz do mundo.',
+      );
+    }
+    if (organization.folderCycles > 0) {
+      warnings.add(
+        '${organization.folderCycles} ciclo(s) de pastas — vínculo quebrado.',
+      );
+    }
+    if (invalidItemWorlds > 0) {
+      warnings.add(
+        '$invalidItemWorlds item(ns) com mundo inválido — usando o mundo padrão.',
+      );
+    }
+    if (invalidItemFolders > 0) {
+      warnings.add(
+        '$invalidItemFolders item(ns) com pasta inválida — movido(s) para a raiz.',
+      );
+    }
 
     DateTime? exportedAt;
     final rawExp = decoded['exportedAt'];
@@ -585,6 +680,8 @@ class ImportService {
         objectMemoryCount: objectMemories.length,
         missingSceneImages: missingSceneImages,
         missingHotspotImages: missingHotspotImages,
+        worldCount: organization.worlds.length,
+        folderCount: organization.folders.length,
         warnings: warnings,
       ),
       scenes: preparedScenes,
@@ -597,7 +694,198 @@ class ImportService {
       cutouts: cutouts,
       roomObjects: roomObjects,
       objectMemories: objectMemories,
+      worlds: organization.worlds,
+      folders: organization.folders,
     );
+  }
+
+  _OrganizationData _prepareOrganization({
+    required List<Map<String, dynamic>> worlds,
+    required List<Map<String, dynamic>> folders,
+  }) {
+    final now = DateTime.now().toIso8601String();
+    final preparedWorlds = worlds
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
+    if (preparedWorlds.isEmpty) {
+      preparedWorlds.add({
+        'id': 1,
+        'name': 'Meu mundo',
+        'created_at': now,
+        'updated_at': now,
+      });
+    }
+    final worldIds = preparedWorlds.map((row) => row['id'] as int).toSet();
+    final defaultWorldId = preparedWorlds.first['id'] as int;
+    var invalidWorldFolders = 0;
+    final keptFolders = <Map<String, dynamic>>[];
+    for (final raw in folders) {
+      final row = Map<String, dynamic>.from(raw);
+      if (!worldIds.contains(row['world_id'])) {
+        invalidWorldFolders++;
+        continue;
+      }
+      keptFolders.add(row);
+    }
+    final foldersById = <int, Map<String, dynamic>>{
+      for (final folder in keptFolders) folder['id'] as int: folder,
+    };
+    var orphanFolderParents = 0;
+    for (final folder in keptFolders) {
+      final parentId = folder['parent_id'] as int?;
+      if (parentId == null) continue;
+      final parent = foldersById[parentId];
+      if (parent == null || parent['world_id'] != folder['world_id']) {
+        folder['parent_id'] = null;
+        orphanFolderParents++;
+      }
+    }
+    var folderCycles = 0;
+    for (final folder in keptFolders) {
+      var current = folder;
+      final visited = <int>{};
+      while (true) {
+        final currentId = current['id'] as int;
+        if (!visited.add(currentId)) {
+          if (current['parent_id'] != null) {
+            current['parent_id'] = null;
+            folderCycles++;
+          }
+          break;
+        }
+        final parentId = current['parent_id'] as int?;
+        if (parentId == null) break;
+        final parent = foldersById[parentId];
+        if (parent == null) break;
+        current = parent;
+      }
+    }
+    return _OrganizationData(
+      worlds: preparedWorlds,
+      folders: keptFolders,
+      worldIds: worldIds,
+      foldersById: foldersById,
+      defaultWorldId: defaultWorldId,
+      invalidWorldFolders: invalidWorldFolders,
+      orphanFolderParents: orphanFolderParents,
+      folderCycles: folderCycles,
+    );
+  }
+
+  List<Map<String, dynamic>> _normalizeOrganizationRows(
+    List<Map<String, dynamic>> rows, {
+    required String label,
+    required bool legacy,
+    required int defaultWorldId,
+    required Set<int> worldIds,
+    required Map<int, Map<String, dynamic>> foldersById,
+    required void Function() onInvalidWorld,
+    required void Function() onInvalidFolder,
+  }) {
+    final result = <Map<String, dynamic>>[];
+    for (var i = 0; i < rows.length; i++) {
+      final row = Map<String, dynamic>.from(rows[i]);
+      if (legacy) {
+        row.remove('world_id');
+        row.remove('folder_id');
+        row.remove('favorite');
+        row.remove('last_opened_at');
+        result.add(row);
+        continue;
+      }
+      final worldValue = row['world_id'];
+      if (worldValue is! int || !worldIds.contains(worldValue)) {
+        if (worldValue != null) onInvalidWorld();
+        row['world_id'] = defaultWorldId;
+      }
+      final worldId = row['world_id'] as int;
+      final folderValue = row['folder_id'];
+      if (folderValue == null) {
+        row['folder_id'] = null;
+      } else if (folderValue is! int ||
+          !foldersById.containsKey(folderValue) ||
+          foldersById[folderValue]!['world_id'] != worldId) {
+        onInvalidFolder();
+        row['folder_id'] = null;
+      }
+      final favorite = row['favorite'];
+      if (favorite == null) {
+        row['favorite'] = 0;
+      } else if (favorite is! int || (favorite != 0 && favorite != 1)) {
+        throw ImportException('$label[$i].favorite deve ser 0 ou 1: $favorite');
+      }
+      if (!row.containsKey('last_opened_at')) {
+        row['last_opened_at'] = null;
+      }
+      final lastOpened = row['last_opened_at'];
+      if (lastOpened != null &&
+          (lastOpened is! String || DateTime.tryParse(lastOpened) == null)) {
+        throw ImportException(
+          '$label[$i].last_opened_at inválido: $lastOpened',
+        );
+      }
+      result.add(row);
+    }
+    return result;
+  }
+
+  void _validateWorlds(List<Map<String, dynamic>> worlds) {
+    for (var i = 0; i < worlds.length; i++) {
+      final row = worlds[i];
+      if (row['id'] is! int) {
+        throw ImportException('worlds[$i].id inválido: ${row['id']}');
+      }
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('worlds[$i].name inválido: $name');
+      }
+      final created = row['created_at'];
+      final updated = row['updated_at'];
+      if (created is! String ||
+          DateTime.tryParse(created) == null ||
+          updated is! String ||
+          DateTime.tryParse(updated) == null) {
+        throw ImportException('worlds[$i] tem datas inválidas');
+      }
+    }
+    _validatePkUniqueness(worlds, 'id', 'worlds');
+  }
+
+  void _validateFolders(List<Map<String, dynamic>> folders) {
+    for (var i = 0; i < folders.length; i++) {
+      final row = folders[i];
+      if (row['id'] is! int) {
+        throw ImportException('folders[$i].id inválido: ${row['id']}');
+      }
+      if (row['world_id'] is! int) {
+        throw ImportException(
+          'folders[$i].world_id inválido: ${row['world_id']}',
+        );
+      }
+      final parentId = row['parent_id'];
+      if (parentId != null && parentId is! int) {
+        throw ImportException('folders[$i].parent_id inválido: $parentId');
+      }
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('folders[$i].name inválido: $name');
+      }
+      final sortOrder = row['sort_order'];
+      if (sortOrder == null) {
+        row['sort_order'] = 0;
+      } else if (sortOrder is! int) {
+        throw ImportException('folders[$i].sort_order inválido: $sortOrder');
+      }
+      final created = row['created_at'];
+      final updated = row['updated_at'];
+      if (created is! String ||
+          DateTime.tryParse(created) == null ||
+          updated is! String ||
+          DateTime.tryParse(updated) == null) {
+        throw ImportException('folders[$i] tem datas inválidas');
+      }
+    }
+    _validatePkUniqueness(folders, 'id', 'folders');
   }
 
   Future<ImportResult> execute(ParsedBackup backup) async {
@@ -612,6 +900,8 @@ class ImportService {
       cutouts: backup.cutouts,
       roomObjects: backup.roomObjects,
       objectMemories: backup.objectMemories,
+      worlds: backup.worlds,
+      folders: backup.folders,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -669,13 +959,7 @@ class ImportService {
   }
 
   void _validateRoomObjects(List<Map<String, dynamic>> objects) {
-    const numberColumns = {
-      'x',
-      'z',
-      'y',
-      'height_m',
-      'rotation_y_deg',
-    };
+    const numberColumns = {'x', 'z', 'y', 'height_m', 'rotation_y_deg'};
     for (var i = 0; i < objects.length; i++) {
       final row = objects[i];
       final environmentId = row['environment_id'];
@@ -686,9 +970,7 @@ class ImportService {
       }
       final cutoutId = row['cutout_id'];
       if (cutoutId is! int) {
-        throw ImportException(
-          'roomObjects[$i].cutout_id inválido: $cutoutId',
-        );
+        throw ImportException('roomObjects[$i].cutout_id inválido: $cutoutId');
       }
       final imagePath = row['image_path'];
       if (imagePath is! String || imagePath.isEmpty) {
@@ -713,9 +995,7 @@ class ImportService {
       final layer = row['layer'];
       if (layer != null) {
         if (layer is! int || layer < 0 || layer > 3) {
-          throw ImportException(
-            'roomObjects[$i].layer inválido: $layer',
-          );
+          throw ImportException('roomObjects[$i].layer inválido: $layer');
         }
       } else {
         row['layer'] = 2;
@@ -782,9 +1062,7 @@ class ImportService {
         if (value == null) {
           row[column] = 0;
         } else if (value is! int || value < 0) {
-          throw ImportException(
-            'objectMemories[$i].$column inválido: $value',
-          );
+          throw ImportException('objectMemories[$i].$column inválido: $value');
         }
       }
       final reviewed = row['last_reviewed_at'];
@@ -974,4 +1252,26 @@ class ImportService {
         path.startsWith('http://') ||
         path.startsWith('https://');
   }
+}
+
+class _OrganizationData {
+  final List<Map<String, dynamic>> worlds;
+  final List<Map<String, dynamic>> folders;
+  final Set<int> worldIds;
+  final Map<int, Map<String, dynamic>> foldersById;
+  final int defaultWorldId;
+  final int invalidWorldFolders;
+  final int orphanFolderParents;
+  final int folderCycles;
+
+  const _OrganizationData({
+    required this.worlds,
+    required this.folders,
+    required this.worldIds,
+    required this.foldersById,
+    required this.defaultWorldId,
+    required this.invalidWorldFolders,
+    required this.orphanFolderParents,
+    required this.folderCycles,
+  });
 }

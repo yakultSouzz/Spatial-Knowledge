@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:ske/models/association.dart';
 import 'package:ske/models/cutout.dart';
+import 'package:ske/models/folder.dart';
 import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/hotspot.dart';
@@ -14,6 +15,7 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
+import 'package:ske/models/world.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class DatabaseHelper {
@@ -36,7 +38,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 15,
+        version: 16,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -47,7 +49,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 15,
+        version: 16,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -58,7 +60,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 15,
+      version: 16,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -181,7 +183,9 @@ class DatabaseHelper {
         "AND name = 'structure_blocks'",
       );
       if (tables.isNotEmpty) {
-        final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+        final columns = await db.rawQuery(
+          'PRAGMA table_info(structure_blocks)',
+        );
         final names = columns.map((row) => row['name']).toSet();
         if (!names.contains('door_face')) {
           await db.execute(
@@ -196,7 +200,9 @@ class DatabaseHelper {
         "AND name = 'structure_blocks'",
       );
       if (tables.isNotEmpty) {
-        final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
+        final columns = await db.rawQuery(
+          'PRAGMA table_info(structure_blocks)',
+        );
         final names = columns.map((row) => row['name']).toSet();
         if (!names.contains('link_kind')) {
           await db.execute(
@@ -211,6 +217,91 @@ class DatabaseHelper {
         }
       }
     }
+    if (oldVersion < 16) {
+      await _createWorldFolderTables(db);
+      await _migrateOrganizationColumns(db);
+      await _assignDefaultOrganization(db);
+    }
+  }
+
+  Future<void> _createWorldFolderTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS worlds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id INTEGER NOT NULL,
+        parent_id INTEGER,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (world_id) REFERENCES worlds(id) ON DELETE CASCADE,
+        FOREIGN KEY (parent_id) REFERENCES folders(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_folders_world_parent '
+      'ON folders(world_id, parent_id)',
+    );
+  }
+
+  Future<void> _migrateOrganizationColumns(Database db) async {
+    for (final table in const ['scenes', 'structures']) {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [table],
+      );
+      if (tables.isEmpty) continue;
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      final names = columns.map((row) => row['name']).toSet();
+      if (!names.contains('world_id')) {
+        await db.execute('ALTER TABLE $table ADD COLUMN world_id INTEGER');
+      }
+      if (!names.contains('folder_id')) {
+        await db.execute('ALTER TABLE $table ADD COLUMN folder_id INTEGER');
+      }
+      if (!names.contains('favorite')) {
+        await db.execute(
+          'ALTER TABLE $table ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (!names.contains('last_opened_at')) {
+        await db.execute('ALTER TABLE $table ADD COLUMN last_opened_at TEXT');
+      }
+    }
+  }
+
+  Future<int> _insertDefaultWorld(Database db) async {
+    final now = DateTime.now().toIso8601String();
+    return db.insert('worlds', {
+      'name': 'Meu mundo',
+      'created_at': now,
+      'updated_at': now,
+    });
+  }
+
+  Future<void> _assignDefaultOrganization(Database db) async {
+    final worlds = await db.query('worlds', orderBy: 'id ASC', limit: 1);
+    final defaultWorldId = worlds.isEmpty
+        ? await _insertDefaultWorld(db)
+        : worlds.first['id'] as int;
+    for (final table in const ['scenes', 'structures']) {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [table],
+      );
+      if (tables.isEmpty) continue;
+      await db.update(table, {
+        'world_id': defaultWorldId,
+      }, where: 'world_id IS NULL');
+    }
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -220,7 +311,11 @@ class DatabaseHelper {
         name TEXT NOT NULL,
         kind TEXT NOT NULL DEFAULT 'building',
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        world_id INTEGER,
+        folder_id INTEGER,
+        favorite INTEGER NOT NULL DEFAULT 0,
+        last_opened_at TEXT
       )
     ''');
     await db.execute('''
@@ -316,7 +411,11 @@ class DatabaseHelper {
         vp3_x REAL,
         vp3_y REAL,
         horizon_y REAL,
-        floor_y REAL
+        floor_y REAL,
+        world_id INTEGER,
+        folder_id INTEGER,
+        favorite INTEGER NOT NULL DEFAULT 0,
+        last_opened_at TEXT
       )
     ''');
     await db.execute('''
@@ -376,6 +475,8 @@ class DatabaseHelper {
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
       )
     ''');
+    await _createWorldFolderTables(db);
+    await _insertDefaultWorld(db);
     await _createStructureTables(db);
     await _createCutoutTables(db);
     await _createObjectMemoryTable(db);
@@ -383,7 +484,11 @@ class DatabaseHelper {
 
   Future<int> insertScene(Scene scene) async {
     final db = await database;
-    return db.insert('scenes', scene.toMap());
+    final row = Map<String, dynamic>.from(scene.toMap());
+    if (row['world_id'] == null) {
+      row['world_id'] = await getOrCreateDefaultWorld();
+    }
+    return db.insert('scenes', row);
   }
 
   Future<int> updateScene(Scene scene) async {
@@ -899,11 +1004,7 @@ class DatabaseHelper {
 
   Future<int> deleteObjectMemory(int memoryId) async {
     final db = await database;
-    return db.delete(
-      'object_memories',
-      where: 'id = ?',
-      whereArgs: [memoryId],
-    );
+    return db.delete('object_memories', where: 'id = ?', whereArgs: [memoryId]);
   }
 
   Future<ObjectMemory?> getObjectMemoryForRoomObject(int objectId) async {
@@ -968,7 +1069,394 @@ class DatabaseHelper {
 
   Future<int> insertStructure(Structure structure) async {
     final db = await database;
-    return db.insert('structures', structure.toMap());
+    final row = Map<String, dynamic>.from(structure.toMap());
+    if (row['world_id'] == null) {
+      row['world_id'] = await getOrCreateDefaultWorld();
+    }
+    return db.insert('structures', row);
+  }
+
+  Future<int> getOrCreateDefaultWorld() async {
+    final db = await database;
+    final rows = await db.query('worlds', orderBy: 'id ASC', limit: 1);
+    if (rows.isNotEmpty) return rows.first['id'] as int;
+    return _insertDefaultWorld(db);
+  }
+
+  Future<List<World>> getAllWorlds() async {
+    final db = await database;
+    final rows = await db.query('worlds', orderBy: 'id ASC');
+    return rows.map((row) => World.fromMap(row)).toList();
+  }
+
+  Future<World?> getWorldById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'worlds',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return World.fromMap(rows.first);
+  }
+
+  Future<int> insertWorld(World world) async {
+    final db = await database;
+    return db.insert('worlds', world.toMap());
+  }
+
+  Future<int> renameWorld(int worldId, String name) async {
+    final db = await database;
+    return db.update(
+      'worlds',
+      {'name': name, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [worldId],
+    );
+  }
+
+  Future<int> deleteWorld(int worldId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final worlds = await txn.query('worlds');
+      if (worlds.length <= 1) return 0;
+      final exists = worlds.any((row) => row['id'] == worldId);
+      if (!exists) return 0;
+      final folders = await txn.query(
+        'folders',
+        where: 'world_id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      final scenes = await txn.query(
+        'scenes',
+        where: 'world_id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      final structures = await txn.query(
+        'structures',
+        where: 'world_id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      if (folders.isNotEmpty || scenes.isNotEmpty || structures.isNotEmpty) {
+        return 0;
+      }
+      return txn.delete('worlds', where: 'id = ?', whereArgs: [worldId]);
+    });
+  }
+
+  Future<List<Folder>> getAllFolders() async {
+    final db = await database;
+    final rows = await db.query(
+      'folders',
+      orderBy: 'world_id ASC, sort_order ASC, id ASC',
+    );
+    return rows.map((row) => Folder.fromMap(row)).toList();
+  }
+
+  Future<List<Folder>> getFoldersForWorld(int worldId) async {
+    final db = await database;
+    final rows = await db.query(
+      'folders',
+      where: 'world_id = ?',
+      whereArgs: [worldId],
+      orderBy: 'sort_order ASC, id ASC',
+    );
+    return rows.map((row) => Folder.fromMap(row)).toList();
+  }
+
+  Future<Folder?> getFolderById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'folders',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Folder.fromMap(rows.first);
+  }
+
+  Future<int> insertFolder(Folder folder) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final worldRows = await txn.query(
+        'worlds',
+        where: 'id = ?',
+        whereArgs: [folder.worldId],
+        limit: 1,
+      );
+      if (worldRows.isEmpty) {
+        throw ArgumentError('Mundo não encontrado');
+      }
+      if (folder.parentId != null) {
+        final parentRows = await txn.query(
+          'folders',
+          where: 'id = ?',
+          whereArgs: [folder.parentId],
+          limit: 1,
+        );
+        if (parentRows.isEmpty) {
+          throw ArgumentError('Pasta pai não encontrada');
+        }
+        if (parentRows.first['world_id'] != folder.worldId) {
+          throw ArgumentError('Pasta pai pertence a outro mundo');
+        }
+      }
+      return txn.insert('folders', folder.toMap());
+    });
+  }
+
+  Future<int> renameFolder(int folderId, String name) async {
+    final db = await database;
+    return db.update(
+      'folders',
+      {'name': name, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [folderId],
+    );
+  }
+
+  Future<bool> wouldCreateFolderCycle(int folderId, int? newParentId) async {
+    if (newParentId == null) return false;
+    final db = await database;
+    var current = newParentId;
+    final visited = <int>{};
+    while (true) {
+      if (current == folderId) return true;
+      if (!visited.add(current)) return false;
+      final rows = await db.query(
+        'folders',
+        where: 'id = ?',
+        whereArgs: [current],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final parent = rows.first['parent_id'] as int?;
+      if (parent == null) return false;
+      current = parent;
+    }
+  }
+
+  Future<int> reparentFolder(int folderId, int? newParentId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'folders',
+        where: 'id = ?',
+        whereArgs: [folderId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      final worldId = rows.first['world_id'] as int;
+      if (newParentId != null) {
+        if (newParentId == folderId) {
+          throw ArgumentError('Ciclo de pastas não permitido');
+        }
+        final parentRows = await txn.query(
+          'folders',
+          where: 'id = ?',
+          whereArgs: [newParentId],
+          limit: 1,
+        );
+        if (parentRows.isEmpty) {
+          throw ArgumentError('Pasta pai não encontrada');
+        }
+        if (parentRows.first['world_id'] != worldId) {
+          throw ArgumentError('Pasta pai pertence a outro mundo');
+        }
+        var current = newParentId;
+        final visited = <int>{};
+        while (true) {
+          if (current == folderId) {
+            throw ArgumentError('Ciclo de pastas não permitido');
+          }
+          if (!visited.add(current)) break;
+          final cursor = await txn.query(
+            'folders',
+            where: 'id = ?',
+            whereArgs: [current],
+            limit: 1,
+          );
+          if (cursor.isEmpty) break;
+          final parent = cursor.first['parent_id'] as int?;
+          if (parent == null) break;
+          current = parent;
+        }
+      }
+      return txn.update(
+        'folders',
+        {
+          'parent_id': newParentId,
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [folderId],
+      );
+    });
+  }
+
+  Future<int> deleteFolder(int folderId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'folders',
+        where: 'id = ?',
+        whereArgs: [folderId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      final parentId = rows.first['parent_id'] as int?;
+      final now = DateTime.now().toIso8601String();
+      await txn.update(
+        'folders',
+        {'parent_id': parentId, 'updated_at': now},
+        where: 'parent_id = ?',
+        whereArgs: [folderId],
+      );
+      await txn.update(
+        'scenes',
+        {'folder_id': parentId},
+        where: 'folder_id = ?',
+        whereArgs: [folderId],
+      );
+      await txn.update(
+        'structures',
+        {'folder_id': parentId},
+        where: 'folder_id = ?',
+        whereArgs: [folderId],
+      );
+      return txn.delete('folders', where: 'id = ?', whereArgs: [folderId]);
+    });
+  }
+
+  Future<int> moveSceneToFolder(
+    int sceneId, {
+    required int worldId,
+    int? folderId,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final sceneRows = await txn.query(
+        'scenes',
+        where: 'id = ?',
+        whereArgs: [sceneId],
+        limit: 1,
+      );
+      if (sceneRows.isEmpty) return 0;
+      final worldRows = await txn.query(
+        'worlds',
+        where: 'id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      if (worldRows.isEmpty) {
+        throw ArgumentError('Mundo não encontrado');
+      }
+      if (folderId != null) {
+        final folderRows = await txn.query(
+          'folders',
+          where: 'id = ?',
+          whereArgs: [folderId],
+          limit: 1,
+        );
+        if (folderRows.isEmpty || folderRows.first['world_id'] != worldId) {
+          throw ArgumentError('Pasta inválida para o mundo escolhido');
+        }
+      }
+      return txn.update(
+        'scenes',
+        {'world_id': worldId, 'folder_id': folderId},
+        where: 'id = ?',
+        whereArgs: [sceneId],
+      );
+    });
+  }
+
+  Future<int> moveStructureToFolder(
+    int structureId, {
+    required int worldId,
+    int? folderId,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'structures',
+        where: 'id = ?',
+        whereArgs: [structureId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      final worldRows = await txn.query(
+        'worlds',
+        where: 'id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      if (worldRows.isEmpty) {
+        throw ArgumentError('Mundo não encontrado');
+      }
+      if (folderId != null) {
+        final folderRows = await txn.query(
+          'folders',
+          where: 'id = ?',
+          whereArgs: [folderId],
+          limit: 1,
+        );
+        if (folderRows.isEmpty || folderRows.first['world_id'] != worldId) {
+          throw ArgumentError('Pasta inválida para o mundo escolhido');
+        }
+      }
+      return txn.update(
+        'structures',
+        {'world_id': worldId, 'folder_id': folderId},
+        where: 'id = ?',
+        whereArgs: [structureId],
+      );
+    });
+  }
+
+  Future<int> setSceneFavorite(int sceneId, bool favorite) async {
+    final db = await database;
+    return db.update(
+      'scenes',
+      {'favorite': favorite ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [sceneId],
+    );
+  }
+
+  Future<int> setStructureFavorite(int structureId, bool favorite) async {
+    final db = await database;
+    return db.update(
+      'structures',
+      {'favorite': favorite ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [structureId],
+    );
+  }
+
+  Future<int> markSceneOpened(int sceneId) async {
+    final db = await database;
+    return db.update(
+      'scenes',
+      {'last_opened_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [sceneId],
+    );
+  }
+
+  Future<int> markStructureOpened(int structureId) async {
+    final db = await database;
+    return db.update(
+      'structures',
+      {'last_opened_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [structureId],
+    );
   }
 
   Future<int> updateStructure(Structure structure) async {
@@ -1308,6 +1796,8 @@ class DatabaseHelper {
     List<Map<String, dynamic>> cutouts = const [],
     List<Map<String, dynamic>> roomObjects = const [],
     List<Map<String, dynamic>> objectMemories = const [],
+    List<Map<String, dynamic>> worlds = const [],
+    List<Map<String, dynamic>> folders = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -1321,8 +1811,50 @@ class DatabaseHelper {
       await txn.delete('cutouts');
       await txn.delete('structure_blocks');
       await txn.delete('structures');
+      await txn.delete('folders');
+      await txn.delete('worlds');
+
+      final now = DateTime.now().toIso8601String();
+      final worldRows = worlds
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      if (worldRows.isEmpty) {
+        worldRows.add({
+          'id': 1,
+          'name': 'Meu mundo',
+          'created_at': now,
+          'updated_at': now,
+        });
+      }
+      int? defaultWorldId;
+      for (var i = 0; i < worldRows.length; i++) {
+        final row = worldRows[i];
+        row['name'] ??= 'Meu mundo';
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        final insertedId = await txn.insert('worlds', row);
+        if (i == 0) {
+          defaultWorldId = (row['id'] as int?) ?? insertedId;
+        }
+      }
+      defaultWorldId ??= 1;
+      for (final folder in folders) {
+        final row = Map<String, dynamic>.from(folder);
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        await txn.insert('folders', row);
+      }
+      Map<String, dynamic> withOrganization(Map<String, dynamic> source) {
+        final row = Map<String, dynamic>.from(source);
+        row['world_id'] ??= defaultWorldId;
+        if (!row.containsKey('folder_id')) row['folder_id'] = null;
+        if (row['favorite'] == null) row['favorite'] = 0;
+        if (!row.containsKey('last_opened_at')) row['last_opened_at'] = null;
+        return row;
+      }
+
       for (final row in scenes) {
-        await txn.insert('scenes', row);
+        await txn.insert('scenes', withOrganization(row));
       }
       for (final row in memories) {
         await txn.insert('memories', row);
@@ -1337,7 +1869,7 @@ class DatabaseHelper {
         await txn.insert('associations', row);
       }
       for (final row in structures) {
-        await txn.insert('structures', row);
+        await txn.insert('structures', withOrganization(row));
       }
       for (final row in structureBlocks) {
         await txn.insert('structure_blocks', row);
@@ -1411,6 +1943,11 @@ class DatabaseHelper {
 
   Future<String> exportDatabaseToJson({Directory? directory}) async {
     final db = await database;
+    final worlds = await db.query('worlds', orderBy: 'id ASC');
+    final folders = await db.query(
+      'folders',
+      orderBy: 'world_id ASC, sort_order ASC, id ASC',
+    );
     final scenes = await db.query('scenes', orderBy: 'id ASC');
     final hotspots = await db.query('hotspots', orderBy: 'id ASC');
     final memories = await db.query('memories', orderBy: 'id ASC');
@@ -1429,8 +1966,10 @@ class DatabaseHelper {
     final objectMemories = await db.query('object_memories', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 11,
+      'version': 12,
       'exportedAt': DateTime.now().toIso8601String(),
+      'worlds': worlds,
+      'folders': folders,
       'scenes': scenes,
       'hotspots': hotspots,
       'memories': memories,

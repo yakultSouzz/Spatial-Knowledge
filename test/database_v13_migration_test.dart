@@ -76,7 +76,7 @@ void main() {
     await DatabaseHelper.instance.initDb(databasePath: path);
     final db = await DatabaseHelper.instance.database;
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.first.values.first, 15);
+    expect(version.first.values.first, 16);
     final columns = await db.rawQuery('PRAGMA table_info(structure_blocks)');
     expect(columns.map((row) => row['name']), contains('door_face'));
     final block = (await DatabaseHelper.instance.getBlocksForStructure(1)).single;

@@ -283,16 +283,13 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 11);
+    expect(backup['version'], 12);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
       structureId,
     );
-    expect(
-      (backup['structureBlocks'] as List).single['door_face'],
-      'east',
-    );
+    expect((backup['structureBlocks'] as List).single['door_face'], 'east');
 
     await DatabaseHelper.instance.replaceAllData(
       scenes: const [],
@@ -325,7 +322,12 @@ void main() {
       Structure(name: 'Origem', createdAt: now, updatedAt: now),
     );
     final targetId = await DatabaseHelper.instance.insertStructure(
-      Structure(name: 'Destino', kind: 'planet', createdAt: now, updatedAt: now),
+      Structure(
+        name: 'Destino',
+        kind: 'planet',
+        createdAt: now,
+        updatedAt: now,
+      ),
     );
     await DatabaseHelper.instance.insertStructureBlock(
       StructureBlock(
@@ -345,7 +347,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 11);
+    expect(backup['version'], 12);
     final backupBlock = (backup['structureBlocks'] as List).single;
     expect(backupBlock['link_kind'], 'portal');
     expect(backupBlock['linked_structure_id'], targetId);
@@ -375,7 +377,12 @@ void main() {
     await image.writeAsBytes(const [10, 20, 30, 40]);
     final now = DateTime.now();
     final structureId = await DatabaseHelper.instance.insertStructure(
-      Structure(name: 'Planeta', kind: 'planet', createdAt: now, updatedAt: now),
+      Structure(
+        name: 'Planeta',
+        kind: 'planet',
+        createdAt: now,
+        updatedAt: now,
+      ),
     );
     await DatabaseHelper.instance.addShapeBlock(
       structureId,
@@ -389,7 +396,10 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(archive.files.any((file) => file.name.startsWith('images/')), isTrue);
+    expect(
+      archive.files.any((file) => file.name.startsWith('images/')),
+      isTrue,
+    );
     final backupBlock = (backup['structureBlocks'] as List).single;
     expect(backupBlock['shape'], 'sphere');
     expect(backupBlock['color'], 0xFFD8B65A);
@@ -416,7 +426,9 @@ void main() {
   });
 
   test('zip com imagem de forma faltando limpa o campo', () async {
-    final dir = await Directory.systemTemp.createTemp('ske_backup_shape_missing_');
+    final dir = await Directory.systemTemp.createTemp(
+      'ske_backup_shape_missing_',
+    );
     addTearDown(() => dir.delete(recursive: true));
     final now = DateTime.now().toIso8601String();
     final zipPath = await _writeZip(dir, {
@@ -492,7 +504,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 11);
+    expect(backup['version'], 12);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
@@ -509,113 +521,119 @@ void main() {
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
     expect(parts.single.targetSceneId, targetId);
   });
-  test('zip v9 preserva cutouts, room_objects e memórias com imagens', () async {
-    final dir = await Directory.systemTemp.createTemp('ske_backup_s9_');
-    addTearDown(() => dir.delete(recursive: true));
-    final cutoutImage = File(p.join(dir.path, 'vaso.png'))
-      ..writeAsBytesSync([1, 2, 3, 4]);
-    final objectImage = File(p.join(dir.path, 'vaso_copia.png'))
-      ..writeAsBytesSync([5, 6, 7, 8]);
-    final memoryImage = File(p.join(dir.path, 'memoria.png'))
-      ..writeAsBytesSync([9, 10, 11, 12]);
-    final now = DateTime.utc(2026);
-    final envId = await DatabaseHelper.instance.insertScene(
-      Scene(
-        name: 'Sala',
-        imagePath: '',
-        createdAt: now,
-        type: 'environment',
-        width: 4,
-        depth: 4,
-        height: 3,
-      ),
-    );
-    final cutoutId = await DatabaseHelper.instance.insertCutout(
-      Cutout(
-        name: 'Vaso',
-        imagePath: cutoutImage.path,
-        aspect: 0.5,
-        createdAt: now,
-      ),
-    );
-    final objectId = await DatabaseHelper.instance.insertRoomObject(
-      RoomObject(
-        environmentId: envId,
-        cutoutId: cutoutId,
-        imagePath: objectImage.path,
-        x: 0.5,
-        z: 0.25,
-        heightM: 1.2,
-        rotationYDeg: 90,
-        layer: 1,
-        label: 'Vaso da mesa',
-        billboard: true,
-        createdAt: now,
-      ),
-    );
-    await DatabaseHelper.instance.insertObjectMemory(
-      ObjectMemory(
-        roomObjectId: objectId,
-        title: 'Vaso da mesa',
-        body: 'Presente da avó',
-        tags: 'sala,familia',
-        imagePath: memoryImage.path,
-        locusNumber: 1,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
+  test(
+    'zip v9 preserva cutouts, room_objects e memórias com imagens',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ske_backup_s9_');
+      addTearDown(() => dir.delete(recursive: true));
+      final cutoutImage = File(p.join(dir.path, 'vaso.png'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final objectImage = File(p.join(dir.path, 'vaso_copia.png'))
+        ..writeAsBytesSync([5, 6, 7, 8]);
+      final memoryImage = File(p.join(dir.path, 'memoria.png'))
+        ..writeAsBytesSync([9, 10, 11, 12]);
+      final now = DateTime.utc(2026);
+      final envId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          width: 4,
+          depth: 4,
+          height: 3,
+        ),
+      );
+      final cutoutId = await DatabaseHelper.instance.insertCutout(
+        Cutout(
+          name: 'Vaso',
+          imagePath: cutoutImage.path,
+          aspect: 0.5,
+          createdAt: now,
+        ),
+      );
+      final objectId = await DatabaseHelper.instance.insertRoomObject(
+        RoomObject(
+          environmentId: envId,
+          cutoutId: cutoutId,
+          imagePath: objectImage.path,
+          x: 0.5,
+          z: 0.25,
+          heightM: 1.2,
+          rotationYDeg: 90,
+          layer: 1,
+          label: 'Vaso da mesa',
+          billboard: true,
+          createdAt: now,
+        ),
+      );
+      await DatabaseHelper.instance.insertObjectMemory(
+        ObjectMemory(
+          roomObjectId: objectId,
+          title: 'Vaso da mesa',
+          body: 'Presente da avó',
+          tags: 'sala,familia',
+          imagePath: memoryImage.path,
+          locusNumber: 1,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
 
-    final zipPath = await BackupService().exportZip(directory: dir);
-    final archive = ZipDecoder().decodeBytes(await File(zipPath).readAsBytes());
-    final backup = jsonDecode(
-      utf8.decode(archive.findFile('backup.json')!.content as List<int>),
-    ) as Map<String, dynamic>;
-    expect(backup['version'], 11);
-    expect(
-      (backup['cutouts'] as List).single['image_path'],
-      startsWith('images/'),
-    );
-    expect(
-      (backup['roomObjects'] as List).single['image_path'],
-      startsWith('images/'),
-    );
-    expect((backup['roomObjects'] as List).single['billboard'], 1);
-    expect(
-      (backup['objectMemories'] as List).single['image_path'],
-      startsWith('images/'),
-    );
+      final zipPath = await BackupService().exportZip(directory: dir);
+      final archive = ZipDecoder().decodeBytes(
+        await File(zipPath).readAsBytes(),
+      );
+      final backup = jsonDecode(
+        utf8.decode(archive.findFile('backup.json')!.content as List<int>),
+      ) as Map<String, dynamic>;
+      expect(backup['version'], 12);
+      expect(
+        (backup['cutouts'] as List).single['image_path'],
+        startsWith('images/'),
+      );
+      expect(
+        (backup['roomObjects'] as List).single['image_path'],
+        startsWith('images/'),
+      );
+      expect((backup['roomObjects'] as List).single['billboard'], 1);
+      expect(
+        (backup['objectMemories'] as List).single['image_path'],
+        startsWith('images/'),
+      );
 
-    await DatabaseHelper.instance.replaceAllData(
-      scenes: const [],
-      hotspots: const [],
-      memories: const [],
-      associations: const [],
-    );
-    final prepared = await BackupService().prepare(zipPath);
-    addTearDown(prepared.dispose);
-    expect(prepared.parsed.preview.cutoutCount, 1);
-    expect(prepared.parsed.preview.roomObjectCount, 1);
-    expect(prepared.parsed.preview.objectMemoryCount, 1);
-    await prepared.execute(mediaDirectory: dir);
+      await DatabaseHelper.instance.replaceAllData(
+        scenes: const [],
+        hotspots: const [],
+        memories: const [],
+        associations: const [],
+      );
+      final prepared = await BackupService().prepare(zipPath);
+      addTearDown(prepared.dispose);
+      expect(prepared.parsed.preview.cutoutCount, 1);
+      expect(prepared.parsed.preview.roomObjectCount, 1);
+      expect(prepared.parsed.preview.objectMemoryCount, 1);
+      await prepared.execute(mediaDirectory: dir);
 
-    final cutout = (await DatabaseHelper.instance.getAllCutouts()).single;
-    final object = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(envId)).single;
-    expect(cutout.name, 'Vaso');
-    expect(File(cutout.imagePath).existsSync(), isTrue);
-    expect(object.label, 'Vaso da mesa');
-    expect(object.rotationYDeg, 90);
-    expect(object.billboard, isTrue);
-    expect(File(object.imagePath).existsSync(), isTrue);
-    final memory = (await DatabaseHelper.instance
-        .getObjectMemoriesForEnvironment(envId)).single;
-    expect(memory.title, 'Vaso da mesa');
-    expect(memory.body, 'Presente da avó');
-    expect(memory.locusNumber, 1);
-    expect(File(memory.imagePath!).existsSync(), isTrue);
-  });
-
+      final cutout = (await DatabaseHelper.instance.getAllCutouts()).single;
+      final object =
+          (await DatabaseHelper.instance.getRoomObjectsForEnvironment(envId))
+              .single;
+      expect(cutout.name, 'Vaso');
+      expect(File(cutout.imagePath).existsSync(), isTrue);
+      expect(object.label, 'Vaso da mesa');
+      expect(object.rotationYDeg, 90);
+      expect(object.billboard, isTrue);
+      expect(File(object.imagePath).existsSync(), isTrue);
+      final memory =
+          (await DatabaseHelper.instance.getObjectMemoriesForEnvironment(envId))
+              .single;
+      expect(memory.title, 'Vaso da mesa');
+      expect(memory.body, 'Presente da avó');
+      expect(memory.locusNumber, 1);
+      expect(File(memory.imagePath!).existsSync(), isTrue);
+    },
+  );
 }
 
 Future<String> _writeZip(Directory dir, Map<String, List<int>> entries) async {

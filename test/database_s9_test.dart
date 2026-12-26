@@ -74,22 +74,19 @@ void main() {
       'architecture',
     );
 
-    final object = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(envId)).single;
+    final object = (await DatabaseHelper.instance.getRoomObjectsForEnvironment(
+      envId,
+    )).single;
     expect(object.id, objectId);
     expect(object.label, 'Vaso azul');
     expect(object.rotationYDeg, 90);
     expect(object.layer, 1);
     await DatabaseHelper.instance.updateRoomObject(
-      object.copyWith(
-        heightM: 2.0,
-        x: 1.0,
-        layer: 3,
-        clearLabel: true,
-      ),
+      object.copyWith(heightM: 2.0, x: 1.0, layer: 3, clearLabel: true),
     );
-    final updated = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(envId)).single;
+    final updated = (await DatabaseHelper.instance.getRoomObjectsForEnvironment(
+      envId,
+    )).single;
     expect(updated.heightM, 2.0);
     expect(updated.x, 1.0);
     expect(updated.layer, 3);
@@ -167,8 +164,9 @@ void main() {
       ),
     );
     await DatabaseHelper.instance.deleteCutout(cutoutId);
-    final object = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(envId)).single;
+    final object = (await DatabaseHelper.instance.getRoomObjectsForEnvironment(
+      envId,
+    )).single;
     expect(object.imagePath, '/tmp/copia_planta.png');
     expect(object.cutoutId, cutoutId);
   });
@@ -225,22 +223,23 @@ void main() {
     final path1 = await DatabaseHelper.instance.exportDatabaseToJson(
       directory: dir,
     );
-    final map1 = jsonDecode(await File(path1).readAsString())
-        as Map<String, dynamic>;
-    expect(map1['version'], 11);
+    final map1 =
+        jsonDecode(await File(path1).readAsString()) as Map<String, dynamic>;
+    expect(map1['version'], 12);
     expect((map1['cutouts'] as List), hasLength(1));
     expect((map1['roomObjects'] as List), hasLength(1));
     expect((map1['roomObjects'] as List).single['billboard'], 1);
     expect((map1['objectMemories'] as List), hasLength(1));
 
     final parsed = await ImportService().parse(jsonEncode(map1));
-    expect(parsed.preview.backupVersion, 11);
+    expect(parsed.preview.backupVersion, 12);
     expect(parsed.preview.cutoutCount, 1);
     expect(parsed.preview.roomObjectCount, 1);
     expect(parsed.preview.objectMemoryCount, 1);
     await ImportService().execute(parsed);
-    final restored = (await DatabaseHelper.instance
-        .getObjectMemoriesForEnvironment(envId)).single;
+    final restored =
+        (await DatabaseHelper.instance.getObjectMemoriesForEnvironment(envId))
+            .single;
     expect(restored.title, 'Cadeira da mesa');
     expect(restored.tags, 'sala,mobilia');
     expect(restored.locusNumber, 1);
@@ -254,8 +253,8 @@ void main() {
     final path2 = await DatabaseHelper.instance.exportDatabaseToJson(
       directory: dir,
     );
-    final map2 = jsonDecode(await File(path2).readAsString())
-        as Map<String, dynamic>;
+    final map2 =
+        jsonDecode(await File(path2).readAsString()) as Map<String, dynamic>;
     map1.remove('exportedAt');
     map2.remove('exportedAt');
     expect(map2, map1);
@@ -345,9 +344,9 @@ void main() {
     expect(bundled.memories.first.body, 'Perto da janela');
     expect(bundled.memories.first.tags, 'sala, vaso');
     expect(bundled.memories.first.imagePath, '/tmp/memoria_vaso.png');
-    final saved = (await DatabaseHelper.instance
-        .getRoomObjectsForEnvironment(envId))
-        .firstWhere((o) => o.id == firstId);
+    final saved = (await DatabaseHelper.instance.getRoomObjectsForEnvironment(
+      envId,
+    )).firstWhere((o) => o.id == firstId);
     expect(saved.billboard, isTrue);
     await DatabaseHelper.instance.updateRoomObject(
       saved.copyWith(billboard: false),
