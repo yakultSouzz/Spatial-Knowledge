@@ -1,7 +1,7 @@
 # HANDOFF - Spatial Knowledge
 
-**Data:** 2026-12-26
-**Ciclo:** 02 (S8.1 a S10.2 e Passo B entregues; Passo C não iniciado) — CI dos pushes da S10.2 e do Passo B a confirmar
+**Data:** 2026-12-27
+**Ciclo:** 02 (S8.1 a S10.2, Passo B e Passo C entregues) — CI dos pushes da S10.2, Passo B e Passo C a confirmar
 
 ## Visão Geral do Projeto
 
@@ -10,12 +10,12 @@
 
 ## Status Atual
 
-- **Fase:** 10 em andamento (Ciclo 02); S10.1, S10.2 e Passo B concluídos; próximo Passo C não iniciado.
-- **Schema:** SQLite v16 (`worlds`/`folders`; `world_id`/`folder_id`/`favorite`/`last_opened_at` em `scenes`/`structures`, além de `structure_blocks.door_face`, `link_kind`, `linked_structure_id`, `object_memories` e `room_objects.billboard`).
-- **Backup:** `.zip` v12 com imagens de objetos/memórias, `worlds`/`folders`, campos de organização em `scenes`/`structures`, `structureBlocks.door_face`, `link_kind` e `linked_structure_id`; importação compatível com v1–v12 (v13+ rejeitada), com legados v1–v11 caindo em “Meu mundo” e referências inválidas de v12 sanitizadas com aviso.
-- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1 (run `#88` verde em `7cb2fcb`); S10.1 (`9718720`) informada como CI verde e validada em aparelho físico; CI dos pushes da S10.2 e do Passo B a confirmar (`gh` sem login — não conferido).
-- **Análise:** `flutter analyze --no-pub` limpo (`No issues found!`, 102.7s); `git diff --check` limpo; `dart format` aplicado aos arquivos alterados do Passo B; testes do Passo B em partes verdes: `database_v15_migration_test.dart` 1, `world_folder_test.dart` 5, `world_backup_test.dart` 3, `world_hub_test.dart` 2 (360×640), `import_service_test.dart` 40, `backup_service_test.dart` 11, `database_s9_test.dart` 5, migrações v7–v15 12, e regressões `database_test.dart` 8, `database_structures_test.dart` 7, `nested_structure_test.dart` 2, `prefabs_test.dart` 6, `door_flow_test.dart` 14, `build_mode_test.dart` 13, `walk_mode_test.dart` 7, `portal_environment_test.dart` 4, `room_screen_test.dart` 18 e `widget_test.dart` 41.
-- **Pendência crítica:** validação visual real no aparelho da S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1/S9.3.3/S9.4/S10.1 (itens já listados) e da S10.2 (seção Vínculo, dropdown de alvo, botão Abrir vínculo/Entrar e navegação para estrutura aninhada com retorno preservando câmera/seleção/pose). CI do push da S10.2 a confirmar (`gh` sem login — não verificado).
+- **Fase:** 10 em andamento (Ciclo 02); S10.1, S10.2, Passo B e Passo C concluídos; próximo marco: peças criáveis pelo usuário e espaço sem limites.
+- **Schema:** SQLite v17 (`notes`, `routes`, `route_stops`, além de `worlds`/`folders`, `world_id`/`folder_id`/`favorite`/`last_opened_at` em `scenes`/`structures`, `structure_blocks.door_face`, `link_kind`, `linked_structure_id`, `object_memories` e `room_objects.billboard`).
+- **Backup:** `.zip` v13 com imagens de objetos/memórias, `worlds`/`folders`, campos de organização em `scenes`/`structures`, `structureBlocks.door_face`, `link_kind`, `linked_structure_id`, `notes`, `routes` e `routeStops`; importação compatível com v1–v13 (v14+ rejeitada), com legados v1–v11 caindo em “Meu mundo”, listas antigas de notas/rotas vazias e sanitização v13 com aviso.
+- **CI:** `.github/workflows/build_apk.yml` estabilizado com CMake 3.22.1 (run `#88` verde em `7cb2fcb`); S10.1 (`9718720`) informada como CI verde e validada em aparelho físico; CI dos pushes da S10.2, do Passo B e do Passo C a confirmar (`gh` sem login — não conferido).
+- **Análise:** `flutter analyze --no-pub` limpo (`No issues found!`, 81.8s); `git diff --check` limpo; testes do Passo C em partes verdes: `database_v16_migration_test.dart` 1, `notes_routes_test.dart` 6, `notes_routes_ui_test.dart` 4 (360×640), `import_service_test.dart` 40, `backup_service_test.dart` 11, `world_backup_test.dart` 3, `database_s9_test.dart` 5, migrações v7–v16 13, e regressões `nested_structure_test.dart` 2, `door_flow_test.dart` 14, `walk_mode_test.dart` 7, `build_mode_test.dart` 13 e `widget_test.dart` (execução verde; contagem truncada no log).
+- **Pendência crítica:** validação visual real no aparelho da S8.5/S8.5.1/S9.1/S9.1.1/S9.2/S9.3.1/S9.3.2/S9.3.2.1/S9.3.3/S9.4/S10.1 (itens já listados), da S10.2 (seção Vínculo, dropdown de alvo, botão Abrir vínculo/Entrar e navegação para estrutura aninhada com retorno preservando câmera/seleção/pose), do Passo B (mundos/pastas/filtros/mover/favoritar) e do Passo C (Grimório, links/backlinks, busca global, percurso numerado e Mapa-múndi em grafo). CI dos pushes da S10.2, do Passo B e do Passo C a confirmar (`gh` sem login — não verificado).
 - **Aviso não-bloqueante:** KGP/`share_plus` (`WARNING`); não impede build nem testes.
 
 ## Mudança de Direção (histórico)
@@ -27,9 +27,10 @@
 
 - **Gerenciamento de estado:** Riverpod.
 - **Renderização 3D:** Flutter/Skia Canvas customizado, com hover/hit-test, seleção, arraste, rotação e ordem de desenho por face/triângulo (`draw_order.dart`) sobre a interface `ViewCamera`; `OrbitCamera` (órbita) e `WalkCamera` (primeira pessoa, S9.3.1) compartilham projeção, hit-test e ordenação.
-- **Persistência:** SQLite (`sqflite`) com migrações — schema v16.
-- **Backup:** `.zip` v12 com imagens, importação v1–v12 (v13+ rejeitada).
+- **Persistência:** SQLite (`sqflite`) com migrações — schema v17.
+- **Backup:** `.zip` v13 com imagens, importação v1–v13 (v14+ rejeitada).
 - **Mundos e pastas (Passo B):** schema v16 aditivo com `worlds` e `folders` aninhadas; `scenes`/`structures` ganham `world_id`/`folder_id`/`favorite`/`last_opened_at`; migração v15→v16 cria “Meu mundo” e preserva dados; excluir pasta move subpastas/itens ao pai e excluir mundo exige vazio (nunca o último); backup v12 e importação v1–v12 sanitizam pastas órfãs/ciclos/referências com aviso; UI do hub ganha seletor de mundo (`world_selector`), gerenciador (`world_manager_sheet`), navegador de pastas (`folder_browser_sheet`), filtros `Todos`/`Favoritos`/`Recentes`, mover/favoritar itens e diálogos de mundo/pasta.
+- **Notas, busca, grafo e percurso (Passo C):** schema v17 aditivo com `notes`, `routes` e `route_stops`; notas por mundo/pasta com links `[[Título]]` derivados, backlinks/pendentes e favorito; Grimório e editor de notas no hub; busca global por notas/lugares/estruturas/objetos/recortes/memórias; Mapa-múndi em grafo com nós de notas e links/pendentes; percursos numerados por mundo com paradas de cena/estrutura/memória de objeto, reordenação, próximo/anterior e abertura; backup v13/importação v1–v13 sanitiza notas/rotas e limpa paradas órfãs com aviso; exclusões removem paradas em transação e pasta reparenta notas.
 - **Estruturas:** peças empilháveis, vista externa orbital, formas box/cylinder/cone/sphere/plane e mapa de estruturas read-only; **S9.3.1** acrescenta modo Andar por fora com chão plano/infinito em grade alinhada, `WalkWorld` (colisão círculo-OBB com deslizamento; só base < 2,0 m bloqueia; blocos acima passam por baixo), culling a 300 m e alternador Órbita | Andar; **S9.3.2** marca porta em uma face do bloco, desenha contorno dourado na vista externa, mostra `Entrar` perto da porta, faz fade até `RoomScreen` na entrada correspondente e retorna por `Sair` à pose externa; **S9.3.2.1** refina título/barras/carregamento, pré-carrega a sala com teto de 1,5 s e scrim `structure_door_scrim`, e desenha a porta por dentro com `Sair` flutuante a ≤1,5 m (sem schema/backup novos); **S9.3.3** restaura/grava a pose de Andar em `WalkPoseSession` (memória/sessão, sem banco) e otimiza culling, grade e ordem de desenho sem mudar o comportamento; **S9.4** compacta a gaveta de construção (176 dp aberta/80 dp recolhida) e transforma os ambientes do hub em carrossel horizontal; **S10.1** adiciona catálogo puro de 5 prefabs (Casa simples, Torre, Portal / Arco, Ponte / Passarela, Planeta com anel) e botão `drawer_prefab_button` na gaveta com folha `prefab_sheet` inserindo blocos comuns em ponto livre, sem schema/backup novos; **S10.2** adiciona vínculo a estrutura/planeta/portal em `structure_blocks` (`link_kind`/`linked_structure_id`, schema v15/backup v11), limpeza de vínculos ao excluir a estrutura-alvo e navegação para a estrutura aninhada via `structure_open_link_button`.
 - **Sala:** recortes PNG da galeria e objetos soltos (S9.1/S9.1.1, schema v12/backup v8); **S9.2** acrescenta memória por recorte (`object_memories`, `image_path` própria, tags, revisão), número Loci estável por ambiente, billboard e modo Explorar com pinos/cartão/editor (schema v13/backup v9).
 - **Aninhamento S10.2:** `StructureBlock` tem `linkKind`/`linkedStructureId`; exclusão de estrutura limpa vínculos que apontavam para ela; importação v1–v11 aceita e sanitiza vínculos inválidos com aviso; formulário de forma decorativa tem `block_link_kind_selector`/`block_link_target_selector`; folha do bloco abre o alvo com `structure_open_link_button` (44 dp, “Entrar” para portal) e a volta preserva estado da origem.
@@ -84,21 +85,21 @@
 
 ## Próximos Passos
 
-1. Validar S10.2 e Passo B em aparelho físico (incluindo seletor/gerenciamento de mundos, navegador de pastas, filtros Favoritos/Recentes, folhas de mover/favoritar e diálogos) e conferir CI dos pushes.
-2. Iniciar o Passo C (notas com links, busca global, Mapa-múndi em grafo e percurso numerado) somente após validação, sem misturar escopos.
-3. Manter o Passo C não iniciado até pedido explícito.
+1. Validar S10.2, Passo B e Passo C em aparelho físico (incluindo seletor/gerenciamento de mundos, navegador de pastas, filtros Favoritos/Recentes, folhas de mover/favoritar, diálogos, Grimório, links/backlinks, busca global, percurso numerado e Mapa-múndi em grafo) e conferir CI dos pushes.
+2. Seguir para o próximo marco aprovado: peças criáveis pelo usuário e espaço sem limites, sem misturar escopos.
+3. Manter a validação em aparelho e CI como pendências até evidência real.
 4. Continuar atualizando `PROJECT_STATUS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `HANDOFF.md` e relatórios após cada marco.
 
 ## Instruções para Próximo CTO/PM
 
-- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–50.
-- Confirmar o estado com `git log --oneline -5`, `git status -sb` limpo e relatório mais recente; S10.2 e Passo B já estão entregues e o próximo marco é o Passo C.
-- Validar S10.2 (e as entregas anteriores ainda não verificadas) no aparelho antes de declarar a fase totalmente fechada; CIs e testes widget não substituem essa verificação.
-- Schema atual é v16/backup v12 (importação v1–v12, v13+ rejeitada); Passo B entregue; não iniciar o Passo C sem pedido explícito e não alterar schema/backup além de v16/v12 sem aprovação Nível 2.
+- Antes de retomar código, ler `PROJECT_STATUS.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md` e reports 32–51.
+- Confirmar o estado com `git log --oneline -5`, `git status -sb` limpo e relatório mais recente; S10.2, Passo B e Passo C já estão entregues e o próximo marco são peças criáveis pelo usuário e espaço sem limites.
+- Validar S10.2, Passo B e Passo C (e as entregas anteriores ainda não verificadas) no aparelho antes de declarar a fase totalmente fechada; CIs e testes widget não substituem essa verificação.
+- Schema atual é v17/backup v13 (importação v1–v13, v14+ rejeitada); Passo C entregue; não alterar schema/backup além de v17/v13 sem aprovação Nível 2.
 - Não reverter as correções de S8.5/CI; usar `git revert` se alguma mudança precisar ser desfeita.
 - Não expor segredos/keystore e não executar `pkill` ou mover o projeto para dentro do proot-distro.
 
 ## Histórico Detalhado do Ciclo 01/02
 
 - Consulte `docs/reports/ciclo-01/` e `docs/reports/ciclo-02/` para decisões e evidências anteriores.
-- Reports atuais: `32-s8-3-formas.md` a `50-passo-b.md`, em `docs/reports/ciclo-02/`.
+- Reports atuais: `32-s8-3-formas.md` a `51-passo-c.md`, em `docs/reports/ciclo-02/`.

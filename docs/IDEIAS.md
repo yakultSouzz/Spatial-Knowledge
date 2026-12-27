@@ -83,8 +83,8 @@ O quarto em primeira pessoa é um **molde para construir qualquer ambiente**, co
 
 ## Ordem de construção
 1. **A** — tema + hub unificado de lugares (feito).
-2. **B** — mundos e pastas, schema v9 (v8 já é do chão por objeto).
-3. **C** — notas com links, busca global e grafo.
+2. **B** — mundos e pastas, schema v9 (v8 já é do chão por objeto) — feito (schema v16/backup v12).
+3. **C** — notas com links, busca global, grafo e percurso numerado — feito (schema v17/backup v13).
 4. Peças criáveis pelo usuário e espaço infinito.
 
 ## Decisão do usuário
@@ -199,7 +199,8 @@ Formulação externa trazida pelo dono e analisada contra o projeto. Não muda a
 - **S10.1 — prefabs em código e aninhamento adiado (24/12/2026):** catálogo puro com Casa simples, Torre, Portal / Arco, Ponte / Passarela e Planeta com anel; botão `Prefab` (44 dp) na gaveta de construção 176/80 dp, folha rolável e inserção como blocos comuns em `structure_blocks` (ponto livre em grade, transação, desfazer/refazer), sem schema/backup novos. Estrutura dentro de estrutura/planeta/portal exige vínculo persistente e foi parada para aprovação Nível 2 de schema v15/backup v11 (Opção A: colunas em `structure_blocks`; Opção B: tabela `structure_block_links`).
 - **S10.2 (aninhamento, Opção A aprovada):** `structure_blocks.link_kind`/`linked_structure_id` (schema v15, backup v11), importação v1–v11 que sanitiza vínculos inválidos, limpeza transacional ao excluir alvo e UI de vínculo/navegação em `StructureScreen`; entregue.
 - **Passo B — mundos e pastas aninhadas (25/12/2026):** schema **v16**/backup **v12** com `worlds`/`folders` e `world_id`/`folder_id`/`favorite`/`last_opened_at` em cenas/estruturas; migração cria “Meu mundo”; hub ganha mundos, pastas aninhadas, filtros Todos/Favoritos/Recentes, mover e favoritar; excluir pasta preserva subpastas/itens e excluir mundo exige vazio (nunca o último); importação v1–v12 (legados em “Meu mundo”, v12 sanitizada com avisos, v13+ rejeitada). Entregue (relatório 50).
-- **Próximos:** validar S10.2 e Passo B em aparelho; depois Passo C (notas, busca, grafo, rota numerada).
+- **Passo C — notas, busca, grafo e percurso numerado (27/12/2026):** schema **v17**/backup **v13** com `notes`, `routes` e `route_stops`; migração aditiva v16→v17; notas do Grimório por mundo/pasta com título, corpo, etiquetas, favorito e links `[[Título]]` derivados com backlinks/pendentes; hub ganha Grimório, busca global (notas, lugares, estruturas, objetos, recortes e memórias) e percurso; Mapa-múndi em grafo mostra notas, links resolvidos e pendentes, mantendo lugares e estruturas; percurso numerado por mundo com paradas de cena/estrutura/memória de objeto, reordenação, próximo/anterior, abertura e limpeza de órfãos; importação v1–v13 (listas antigas vazias, v13 sanitizada com avisos, v14+ rejeitada). Entregue (relatório 51).
+- **Próximos:** validar S10.2, Passo B e Passo C em aparelho e CI dos pushes; depois peças criáveis pelo usuário e espaço sem limites.
 - **Pós-S8.4 (modo Construir):** arrastar bloco com o dedo na vista, grade ajustável, copiar/colar grupo, régua/medidas.
 
 ## DECISÕES — S8.5.1: ordem de desenho e gaveta (19/12/2026)

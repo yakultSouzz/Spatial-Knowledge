@@ -34,7 +34,7 @@ Ordem por dependência técnica:
 ## Fase 2C: Interface de mundo (ordem aprovada em 08/12/2026)
 - [x] **Passo A — Tema isekai e hub unificado de lugares**
 - [x] **Passo B — Mundos e pastas aninhadas** (schema v16/backup v12: `worlds`/`folders` aninhadas, organização de ambientes/estruturas, favoritos/recentes, política de exclusão e UI do hub)
-- [ ] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado**
+- [x] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado** (schema v17/backup v13: notas por mundo/pasta com links/backlinks, Grimório, busca global, Mapa-múndi em grafo e percursos numerados)
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
 ## Lugar unificado e estruturas (S1–S8.2)
@@ -70,7 +70,7 @@ Ordem por dependência técnica:
 - [x] **S10.1 — Prefabs em código** (5 templates relativos: Casa simples 7, Torre 6, Portal / Arco 7, Ponte / Passarela 6 e Planeta com anel 14 blocos; catálogo puro com bounds/ponto livre; botão `drawer_prefab_button` 44 dp na gaveta 176/80 dp, folha `prefab_sheet`, inserção transacional em `structure_blocks` com desfazer/refazer; sem schema/backup novos)
 - [x] **S10.2 — Estrutura dentro de estrutura/planeta/portal** (Opção A aprovada: schema v15/backup v11 com `link_kind`/`linked_structure_id`, UI de vínculo/navegação e testes)
 - [x] **Passo B — Mundos e pastas** (schema v16/backup v12; hub com mundos, pastas aninhadas, filtros, mover/favoritar e backup/importação sanitizada)
-- [ ] **Passo C — Notas com links, busca, grafo e rota numerada**
+- [x] **Passo C — Notas com links, busca, grafo e rota numerada** (schema v17/backup v13; Grimório, editor de notas, busca global, grafo com notas/pendentes e percursos por cena/estrutura/memória de objeto)
 
 ## Pendências técnicas
 - [x] Portal de foto para ambiente abre `RoomScreen`; destino excluído vira órfão e avisa `[Destino não encontrado]`.
