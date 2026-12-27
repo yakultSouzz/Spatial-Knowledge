@@ -7,7 +7,10 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
 import 'package:ske/models/world.dart';
+import 'package:ske/screens/global_search_screen.dart';
+import 'package:ske/screens/grimorio_screen.dart';
 import 'package:ske/screens/room_screen.dart';
+import 'package:ske/screens/route_planner_screen.dart';
 import 'package:ske/screens/structure_screen.dart';
 import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/services/backup_service.dart';
@@ -153,6 +156,37 @@ class _SceneListScreenState extends State<SceneListScreen> {
     if (!mounted) {
       return;
     }
+    _reloadScenes();
+  }
+
+  Future<void> _openGrimoire() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => GrimorioScreen(
+          initialWorldId: _selectedWorldId,
+          initialFolderId: _selectedFolderId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _reloadScenes();
+  }
+
+  Future<void> _openGlobalSearch() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const GlobalSearchScreen()),
+    );
+    if (!mounted) return;
+    _reloadScenes();
+  }
+
+  Future<void> _openRoutes() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RoutePlannerScreen(initialWorldId: _selectedWorldId),
+      ),
+    );
+    if (!mounted) return;
     _reloadScenes();
   }
 
@@ -1902,6 +1936,37 @@ class _SceneListScreenState extends State<SceneListScreen> {
               labelPadding: const EdgeInsets.symmetric(horizontal: 4),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               onSelected: (_) => setState(() => _filter = _HubFilter.recents),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ActionChip(
+              key: const Key('hub_notes_button'),
+              avatar: const Icon(Icons.menu_book, size: 16),
+              label: const Text('Grimório'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onPressed: _openGrimoire,
+            ),
+            ActionChip(
+              key: const Key('hub_search_button'),
+              avatar: const Icon(Icons.search, size: 16),
+              label: const Text('Busca'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onPressed: _openGlobalSearch,
+            ),
+            ActionChip(
+              key: const Key('hub_routes_button'),
+              avatar: const Icon(Icons.route, size: 16),
+              label: const Text('Percursos'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onPressed: _openRoutes,
             ),
           ],
         ),

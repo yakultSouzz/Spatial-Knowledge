@@ -283,7 +283,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 12);
+    expect(backup['version'], 13);
     expect((backup['structures'] as List).single['name'], 'Casa');
     expect(
       (backup['structureBlocks'] as List).single['structure_id'],
@@ -347,7 +347,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 12);
+    expect(backup['version'], 13);
     final backupBlock = (backup['structureBlocks'] as List).single;
     expect(backupBlock['link_kind'], 'portal');
     expect(backupBlock['linked_structure_id'], targetId);
@@ -504,7 +504,7 @@ void main() {
     final backup = jsonDecode(
       utf8.decode(archive.findFile('backup.json')!.content as List<int>),
     ) as Map<String, dynamic>;
-    expect(backup['version'], 12);
+    expect(backup['version'], 13);
     expect((backup['sceneParts'] as List).single['target_scene_id'], targetId);
 
     await DatabaseHelper.instance.replaceAllData(
@@ -587,7 +587,7 @@ void main() {
       final backup = jsonDecode(
         utf8.decode(archive.findFile('backup.json')!.content as List<int>),
       ) as Map<String, dynamic>;
-      expect(backup['version'], 12);
+      expect(backup['version'], 13);
       expect(
         (backup['cutouts'] as List).single['image_path'],
         startsWith('images/'),

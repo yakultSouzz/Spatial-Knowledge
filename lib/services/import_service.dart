@@ -28,6 +28,9 @@ class BackupPreview {
   final int missingHotspotImages;
   final int worldCount;
   final int folderCount;
+  final int noteCount;
+  final int routeCount;
+  final int routeStopCount;
   final List<String> warnings;
 
   const BackupPreview({
@@ -47,6 +50,9 @@ class BackupPreview {
     required this.missingHotspotImages,
     this.worldCount = 0,
     this.folderCount = 0,
+    this.noteCount = 0,
+    this.routeCount = 0,
+    this.routeStopCount = 0,
     required this.warnings,
   });
 }
@@ -65,6 +71,9 @@ class ParsedBackup {
   final List<Map<String, dynamic>> objectMemories;
   final List<Map<String, dynamic>> worlds;
   final List<Map<String, dynamic>> folders;
+  final List<Map<String, dynamic>> notes;
+  final List<Map<String, dynamic>> routes;
+  final List<Map<String, dynamic>> routeStops;
 
   const ParsedBackup({
     required this.preview,
@@ -80,6 +89,9 @@ class ParsedBackup {
     this.objectMemories = const [],
     this.worlds = const [],
     this.folders = const [],
+    this.notes = const [],
+    this.routes = const [],
+    this.routeStops = const [],
   });
 }
 
@@ -88,12 +100,18 @@ class ImportResult {
   final int importedHotspots;
   final int importedMemories;
   final int importedAssociations;
+  final int importedNotes;
+  final int importedRoutes;
+  final int importedRouteStops;
 
   const ImportResult({
     required this.importedScenes,
     required this.importedHotspots,
     required this.importedMemories,
     required this.importedAssociations,
+    this.importedNotes = 0,
+    this.importedRoutes = 0,
+    this.importedRouteStops = 0,
   });
 }
 
@@ -296,6 +314,43 @@ class ImportService {
     'other',
   };
 
+  static const Set<String> _noteColumns = {
+    'id',
+    'world_id',
+    'folder_id',
+    'title',
+    'body',
+    'tags',
+    'favorite',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _routeColumns = {
+    'id',
+    'world_id',
+    'name',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _routeStopColumns = {
+    'id',
+    'route_id',
+    'position',
+    'target_type',
+    'target_id',
+    'label',
+    'created_at',
+    'updated_at',
+  };
+
+  static const Set<String> _routeStopTargetTypes = {
+    'scene',
+    'structure',
+    'object_memory',
+  };
+
   Future<ParsedBackup> parse(String jsonContent) async {
     dynamic decoded;
     try {
@@ -310,7 +365,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 12) {
+    if (version < 1 || version > 13) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -322,6 +377,15 @@ class ImportService {
         : <Map<String, dynamic>>[];
     _validateWorlds(worlds);
     _validateFolders(folders);
+    final rawNotes = version >= 13
+        ? _readOptionalList(decoded, 'notes', _noteColumns)
+        : <Map<String, dynamic>>[];
+    final rawRoutes = version >= 13
+        ? _readOptionalList(decoded, 'routes', _routeColumns)
+        : <Map<String, dynamic>>[];
+    final rawRouteStops = version >= 13
+        ? _readOptionalList(decoded, 'routeStops', _routeStopColumns)
+        : <Map<String, dynamic>>[];
 
     final rawScenes = _readList(decoded, 'scenes', _sceneColumns);
     _validateSceneGuideTypes(rawScenes);
@@ -557,6 +621,16 @@ class ImportService {
       }
     }
 
+    final noteRouteData = _prepareNotesRoutes(
+      rawNotes: rawNotes,
+      rawRoutes: rawRoutes,
+      rawRouteStops: rawRouteStops,
+      organization: organization,
+      sceneIds: sceneIds,
+      structureIds: structureIds,
+      objectMemoryIds: objectMemories.map((r) => r['id'] as int).toSet(),
+    );
+
     var missingSceneImages = 0;
     var missingHotspotImages = 0;
     final warnings = <String>[];
@@ -653,6 +727,30 @@ class ImportService {
         '$invalidItemFolders item(ns) com pasta inválida — movido(s) para a raiz.',
       );
     }
+    if (noteRouteData.invalidNoteWorlds > 0) {
+      warnings.add(
+        '${noteRouteData.invalidNoteWorlds} nota(s) com mundo inválido — '
+        'usando o mundo padrão.',
+      );
+    }
+    if (noteRouteData.invalidNoteFolders > 0) {
+      warnings.add(
+        '${noteRouteData.invalidNoteFolders} nota(s) com pasta inválida — '
+        'movida(s) para a raiz.',
+      );
+    }
+    if (noteRouteData.invalidRouteWorlds > 0) {
+      warnings.add(
+        '${noteRouteData.invalidRouteWorlds} percurso(s) com mundo inválido — '
+        'usando o mundo padrão.',
+      );
+    }
+    if (noteRouteData.orphanRouteStops > 0) {
+      warnings.add(
+        '${noteRouteData.orphanRouteStops} parada(s) de percurso órfã(s) — '
+        'removida(s).',
+      );
+    }
 
     DateTime? exportedAt;
     final rawExp = decoded['exportedAt'];
@@ -682,6 +780,9 @@ class ImportService {
         missingHotspotImages: missingHotspotImages,
         worldCount: organization.worlds.length,
         folderCount: organization.folders.length,
+        noteCount: noteRouteData.notes.length,
+        routeCount: noteRouteData.routes.length,
+        routeStopCount: noteRouteData.routeStops.length,
         warnings: warnings,
       ),
       scenes: preparedScenes,
@@ -696,6 +797,206 @@ class ImportService {
       objectMemories: objectMemories,
       worlds: organization.worlds,
       folders: organization.folders,
+      notes: noteRouteData.notes,
+      routes: noteRouteData.routes,
+      routeStops: noteRouteData.routeStops,
+    );
+  }
+
+  _NoteRouteData _prepareNotesRoutes({
+    required List<Map<String, dynamic>> rawNotes,
+    required List<Map<String, dynamic>> rawRoutes,
+    required List<Map<String, dynamic>> rawRouteStops,
+    required _OrganizationData organization,
+    required Set<int> sceneIds,
+    required Set<int> structureIds,
+    required Set<int> objectMemoryIds,
+  }) {
+    final notes = <Map<String, dynamic>>[];
+    var invalidNoteWorlds = 0;
+    var invalidNoteFolders = 0;
+    for (var i = 0; i < rawNotes.length; i++) {
+      final row = Map<String, dynamic>.from(rawNotes[i]);
+      final id = row['id'];
+      if (id is! int) {
+        throw ImportException('notes[$i].id inválido: $id');
+      }
+      final title = row['title'];
+      if (title is! String || title.trim().isEmpty) {
+        throw ImportException('notes[$i].title inválido: $title');
+      }
+      final body = row['body'];
+      if (body == null) {
+        row['body'] = '';
+      } else if (body is! String) {
+        throw ImportException('notes[$i].body inválido: $body');
+      }
+      final tags = row['tags'];
+      if (tags == null) {
+        row['tags'] = '';
+      } else if (tags is! String) {
+        throw ImportException('notes[$i].tags inválido: $tags');
+      }
+      final favorite = row['favorite'];
+      if (favorite == null) {
+        row['favorite'] = 0;
+      } else if (favorite is! int || (favorite != 0 && favorite != 1)) {
+        throw ImportException('notes[$i].favorite deve ser 0 ou 1: $favorite');
+      }
+      if (row['created_at'] is! String ||
+          DateTime.tryParse(row['created_at'] as String) == null ||
+          row['updated_at'] is! String ||
+          DateTime.tryParse(row['updated_at'] as String) == null) {
+        throw ImportException('notes[$i] tem datas inválidas');
+      }
+      final worldValue = row['world_id'];
+      if (worldValue == null) {
+        row['world_id'] = organization.defaultWorldId;
+      } else if (worldValue is! int ||
+          !organization.worldIds.contains(worldValue)) {
+        row['world_id'] = organization.defaultWorldId;
+        invalidNoteWorlds++;
+      }
+      final worldId = row['world_id'] as int;
+      final folderValue = row['folder_id'];
+      if (folderValue == null) {
+        row['folder_id'] = null;
+      } else if (folderValue is! int ||
+          !organization.foldersById.containsKey(folderValue) ||
+          organization.foldersById[folderValue]!['world_id'] != worldId) {
+        row['folder_id'] = null;
+        invalidNoteFolders++;
+      }
+      notes.add(row);
+    }
+    _validatePkUniqueness(notes, 'id', 'notes');
+
+    final routes = <Map<String, dynamic>>[];
+    var invalidRouteWorlds = 0;
+    for (var i = 0; i < rawRoutes.length; i++) {
+      final row = Map<String, dynamic>.from(rawRoutes[i]);
+      final id = row['id'];
+      if (id is! int) {
+        throw ImportException('routes[$i].id inválido: $id');
+      }
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('routes[$i].name inválido: $name');
+      }
+      if (row['created_at'] is! String ||
+          DateTime.tryParse(row['created_at'] as String) == null ||
+          row['updated_at'] is! String ||
+          DateTime.tryParse(row['updated_at'] as String) == null) {
+        throw ImportException('routes[$i] tem datas inválidas');
+      }
+      final worldValue = row['world_id'];
+      if (worldValue == null) {
+        row['world_id'] = organization.defaultWorldId;
+      } else if (worldValue is! int ||
+          !organization.worldIds.contains(worldValue)) {
+        row['world_id'] = organization.defaultWorldId;
+        invalidRouteWorlds++;
+      }
+      routes.add(row);
+    }
+    _validatePkUniqueness(routes, 'id', 'routes');
+    final routeIds = routes.map((r) => r['id'] as int).toSet();
+
+    final seenPositions = <String>{};
+    for (var i = 0; i < rawRouteStops.length; i++) {
+      final row = rawRouteStops[i];
+      final id = row['id'];
+      if (id is! int) {
+        throw ImportException('routeStops[$i].id inválido: $id');
+      }
+      final routeId = row['route_id'];
+      if (routeId is! int) {
+        throw ImportException('routeStops[$i].route_id inválido: $routeId');
+      }
+      final position = row['position'];
+      if (position is! int || position < 0) {
+        throw ImportException('routeStops[$i].position inválido: $position');
+      }
+      if (!seenPositions.add('$routeId:$position')) {
+        throw ImportException(
+          'routeStops tem position duplicada na rota $routeId: $position',
+        );
+      }
+      final targetType = row['target_type'];
+      if (targetType is! String ||
+          !_routeStopTargetTypes.contains(targetType)) {
+        throw ImportException(
+          'routeStops[$i].target_type inválido: $targetType',
+        );
+      }
+      final targetId = row['target_id'];
+      if (targetId is! int) {
+        throw ImportException('routeStops[$i].target_id inválido: $targetId');
+      }
+      final label = row['label'];
+      if (label != null && label is! String) {
+        throw ImportException(
+          'routeStops[$i].label deve ser texto ou nulo: $label',
+        );
+      }
+      if (row['created_at'] is! String ||
+          DateTime.tryParse(row['created_at'] as String) == null ||
+          row['updated_at'] is! String ||
+          DateTime.tryParse(row['updated_at'] as String) == null) {
+        throw ImportException('routeStops[$i] tem datas inválidas');
+      }
+    }
+    _validatePkUniqueness(rawRouteStops, 'id', 'route_stops');
+
+    final grouped = <int, List<Map<String, dynamic>>>{};
+    var orphanRouteStops = 0;
+    for (final raw in rawRouteStops) {
+      final row = Map<String, dynamic>.from(raw);
+      final routeId = row['route_id'] as int;
+      if (!routeIds.contains(routeId)) {
+        orphanRouteStops++;
+        continue;
+      }
+      final targetType = row['target_type'] as String;
+      final targetId = row['target_id'] as int;
+      final targetExists = switch (targetType) {
+        'scene' => sceneIds.contains(targetId),
+        'structure' => structureIds.contains(targetId),
+        'object_memory' => objectMemoryIds.contains(targetId),
+        _ => false,
+      };
+      if (!targetExists) {
+        orphanRouteStops++;
+        continue;
+      }
+      grouped.putIfAbsent(routeId, () => []).add(row);
+    }
+    final routeStops = <Map<String, dynamic>>[];
+    for (final entry in grouped.entries) {
+      entry.value.sort((a, b) {
+        final pos = (a['position'] as int).compareTo(b['position'] as int);
+        if (pos != 0) return pos;
+        return (a['id'] as int).compareTo(b['id'] as int);
+      });
+      for (var i = 0; i < entry.value.length; i++) {
+        entry.value[i]['position'] = i;
+        routeStops.add(entry.value[i]);
+      }
+    }
+    routeStops.sort((a, b) {
+      final route = (a['route_id'] as int).compareTo(b['route_id'] as int);
+      if (route != 0) return route;
+      return (a['position'] as int).compareTo(b['position'] as int);
+    });
+
+    return _NoteRouteData(
+      notes: notes,
+      routes: routes,
+      routeStops: routeStops,
+      invalidNoteWorlds: invalidNoteWorlds,
+      invalidNoteFolders: invalidNoteFolders,
+      invalidRouteWorlds: invalidRouteWorlds,
+      orphanRouteStops: orphanRouteStops,
     );
   }
 
@@ -902,12 +1203,18 @@ class ImportService {
       objectMemories: backup.objectMemories,
       worlds: backup.worlds,
       folders: backup.folders,
+      notes: backup.notes,
+      routes: backup.routes,
+      routeStops: backup.routeStops,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
       importedHotspots: backup.hotspots.length,
       importedMemories: backup.memories.length,
       importedAssociations: backup.associations.length,
+      importedNotes: backup.notes.length,
+      importedRoutes: backup.routes.length,
+      importedRouteStops: backup.routeStops.length,
     );
   }
 
@@ -1273,5 +1580,25 @@ class _OrganizationData {
     required this.invalidWorldFolders,
     required this.orphanFolderParents,
     required this.folderCycles,
+  });
+}
+
+class _NoteRouteData {
+  final List<Map<String, dynamic>> notes;
+  final List<Map<String, dynamic>> routes;
+  final List<Map<String, dynamic>> routeStops;
+  final int invalidNoteWorlds;
+  final int invalidNoteFolders;
+  final int invalidRouteWorlds;
+  final int orphanRouteStops;
+
+  const _NoteRouteData({
+    required this.notes,
+    required this.routes,
+    required this.routeStops,
+    required this.invalidNoteWorlds,
+    required this.invalidNoteFolders,
+    required this.invalidRouteWorlds,
+    required this.orphanRouteStops,
   });
 }

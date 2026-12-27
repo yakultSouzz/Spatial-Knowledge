@@ -11,6 +11,8 @@ import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
+import 'package:ske/models/note.dart';
+import 'package:ske/models/route_plan.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
@@ -38,7 +40,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 16,
+        version: 17,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -49,7 +51,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 16,
+        version: 17,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -60,7 +62,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 16,
+      version: 17,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -222,6 +224,59 @@ class DatabaseHelper {
       await _migrateOrganizationColumns(db);
       await _assignDefaultOrganization(db);
     }
+    if (oldVersion < 17) {
+      await _createNoteRouteTables(db);
+    }
+  }
+
+  Future<void> _createNoteRouteTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id INTEGER,
+        folder_id INTEGER,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_notes_world_folder '
+      'ON notes(world_id, folder_id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS routes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id INTEGER,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_routes_world ON routes(world_id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS route_stops (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        route_id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id INTEGER NOT NULL,
+        label TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE CASCADE,
+        UNIQUE (route_id, position)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_route_stops_route '
+      'ON route_stops(route_id, position)',
+    );
   }
 
   Future<void> _createWorldFolderTables(Database db) async {
@@ -302,6 +357,373 @@ class DatabaseHelper {
         'world_id': defaultWorldId,
       }, where: 'world_id IS NULL');
     }
+  }
+
+  Future<void> _validateNoteOrganization(
+    DatabaseExecutor db,
+    int worldId,
+    int? folderId,
+  ) async {
+    final worldRows = await db.query(
+      'worlds',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [worldId],
+      limit: 1,
+    );
+    if (worldRows.isEmpty) {
+      throw ArgumentError('Mundo não encontrado');
+    }
+    if (folderId == null) return;
+    final folderRows = await db.query(
+      'folders',
+      columns: ['id', 'world_id'],
+      where: 'id = ?',
+      whereArgs: [folderId],
+      limit: 1,
+    );
+    if (folderRows.isEmpty || folderRows.first['world_id'] != worldId) {
+      throw ArgumentError('Pasta inválida para o mundo escolhido');
+    }
+  }
+
+  Future<int> insertNote(Note note) async {
+    final db = await database;
+    final worldId = note.worldId ?? await getOrCreateDefaultWorld();
+    await _validateNoteOrganization(db, worldId, note.folderId);
+    final now = DateTime.now().toIso8601String();
+    final row = Map<String, dynamic>.from(note.toMap());
+    row['world_id'] = worldId;
+    row['created_at'] ??= now;
+    row['updated_at'] ??= now;
+    return db.insert('notes', row);
+  }
+
+  Future<int> updateNote(Note note) async {
+    final id = note.id;
+    if (id == null) return 0;
+    final db = await database;
+    final existingRows = await db.query(
+      'notes',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (existingRows.isEmpty) return 0;
+    final existing = Note.fromMap(existingRows.first);
+    final worldId =
+        note.worldId ?? existing.worldId ?? await getOrCreateDefaultWorld();
+    await _validateNoteOrganization(db, worldId, note.folderId);
+    return db.update(
+      'notes',
+      {
+        'world_id': worldId,
+        'folder_id': note.folderId,
+        'title': note.title,
+        'body': note.body,
+        'tags': note.tags,
+        'favorite': note.favorite ? 1 : 0,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> setNoteFavorite(int noteId, bool favorite) async {
+    final db = await database;
+    return db.update(
+      'notes',
+      {
+        'favorite': favorite ? 1 : 0,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [noteId],
+    );
+  }
+
+  Future<int> deleteNote(int noteId) async {
+    final db = await database;
+    return db.delete('notes', where: 'id = ?', whereArgs: [noteId]);
+  }
+
+  Future<Note?> getNoteById(int noteId) async {
+    final db = await database;
+    final rows = await db.query(
+      'notes',
+      where: 'id = ?',
+      whereArgs: [noteId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Note.fromMap(rows.first);
+  }
+
+  Future<List<Note>> getAllNotes() async {
+    final db = await database;
+    final rows = await db.query('notes', orderBy: 'updated_at DESC, id DESC');
+    return rows.map((row) => Note.fromMap(row)).toList();
+  }
+
+  Future<List<Note>> getNotesForWorld(int worldId) async {
+    final db = await database;
+    final rows = await db.query(
+      'notes',
+      where: 'world_id = ?',
+      whereArgs: [worldId],
+      orderBy: 'updated_at DESC, id DESC',
+    );
+    return rows.map((row) => Note.fromMap(row)).toList();
+  }
+
+  Future<int> insertRoute(RoutePlan route) async {
+    final db = await database;
+    final worldId = route.worldId ?? await getOrCreateDefaultWorld();
+    final worldRows = await db.query(
+      'worlds',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [worldId],
+      limit: 1,
+    );
+    if (worldRows.isEmpty) {
+      throw ArgumentError('Mundo não encontrado');
+    }
+    final now = DateTime.now().toIso8601String();
+    final row = Map<String, dynamic>.from(route.toMap());
+    row['world_id'] = worldId;
+    row['created_at'] ??= now;
+    row['updated_at'] ??= now;
+    return db.insert('routes', row);
+  }
+
+  Future<int> updateRoute(RoutePlan route) async {
+    final id = route.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'routes',
+      {'name': route.name, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteRoute(int routeId) async {
+    final db = await database;
+    return db.delete('routes', where: 'id = ?', whereArgs: [routeId]);
+  }
+
+  Future<RoutePlan?> getRouteById(int routeId) async {
+    final db = await database;
+    final rows = await db.query(
+      'routes',
+      where: 'id = ?',
+      whereArgs: [routeId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : RoutePlan.fromMap(rows.first);
+  }
+
+  Future<List<RoutePlan>> getAllRoutes() async {
+    final db = await database;
+    final rows = await db.query('routes', orderBy: 'id ASC');
+    return rows.map((row) => RoutePlan.fromMap(row)).toList();
+  }
+
+  Future<List<RoutePlan>> getRoutesForWorld(int worldId) async {
+    final db = await database;
+    final rows = await db.query(
+      'routes',
+      where: 'world_id = ?',
+      whereArgs: [worldId],
+      orderBy: 'id ASC',
+    );
+    return rows.map((row) => RoutePlan.fromMap(row)).toList();
+  }
+
+  Future<List<RouteStop>> getRouteStops(int routeId) async {
+    final db = await database;
+    final rows = await db.query(
+      'route_stops',
+      where: 'route_id = ?',
+      whereArgs: [routeId],
+      orderBy: 'position ASC, id ASC',
+    );
+    return rows.map((row) => RouteStop.fromMap(row)).toList();
+  }
+
+  Future<String?> _routeTargetLabel(
+    DatabaseExecutor db,
+    String targetType,
+    int targetId,
+  ) async {
+    if (targetType == RouteStop.typeScene) {
+      final rows = await db.query(
+        'scenes',
+        columns: ['name'],
+        where: 'id = ?',
+        whereArgs: [targetId],
+        limit: 1,
+      );
+      return rows.isEmpty ? null : rows.first['name'] as String?;
+    }
+    if (targetType == RouteStop.typeStructure) {
+      final rows = await db.query(
+        'structures',
+        columns: ['name'],
+        where: 'id = ?',
+        whereArgs: [targetId],
+        limit: 1,
+      );
+      return rows.isEmpty ? null : rows.first['name'] as String?;
+    }
+    if (targetType == RouteStop.typeObjectMemory) {
+      final rows = await db.query(
+        'object_memories',
+        columns: ['title'],
+        where: 'id = ?',
+        whereArgs: [targetId],
+        limit: 1,
+      );
+      return rows.isEmpty ? null : rows.first['title'] as String?;
+    }
+    return null;
+  }
+
+  Future<int> addRouteStop({
+    required int routeId,
+    required String targetType,
+    required int targetId,
+  }) async {
+    if (!RouteStop.targetTypes.contains(targetType)) {
+      throw ArgumentError('Tipo de parada inválido: $targetType');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      final routeRows = await txn.query(
+        'routes',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [routeId],
+        limit: 1,
+      );
+      if (routeRows.isEmpty) {
+        throw ArgumentError('Rota não encontrada');
+      }
+      final label = await _routeTargetLabel(txn, targetType, targetId);
+      if (label == null) {
+        throw ArgumentError('Destino da parada não encontrado');
+      }
+      final maxRows = await txn.rawQuery(
+        'SELECT MAX(position) AS max_position FROM route_stops '
+        'WHERE route_id = ?',
+        [routeId],
+      );
+      final nextPosition = ((maxRows.first['max_position'] as int?) ?? -1) + 1;
+      final now = DateTime.now().toIso8601String();
+      final id = await txn.insert('route_stops', {
+        'route_id': routeId,
+        'position': nextPosition,
+        'target_type': targetType,
+        'target_id': targetId,
+        'label': label,
+        'created_at': now,
+        'updated_at': now,
+      });
+      await txn.update(
+        'routes',
+        {'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [routeId],
+      );
+      return id;
+    });
+  }
+
+  Future<void> reorderRouteStops(int routeId, List<int> orderedStopIds) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'route_stops',
+        columns: ['id', 'position'],
+        where: 'route_id = ?',
+        whereArgs: [routeId],
+        orderBy: 'position ASC, id ASC',
+      );
+      final currentIds = rows.map((row) => row['id'] as int).toList();
+      final orderedSet = orderedStopIds.toSet();
+      if (orderedStopIds.length != currentIds.length ||
+          orderedSet.length != currentIds.length ||
+          !currentIds.every(orderedSet.contains)) {
+        throw ArgumentError('Lista de paradas inválida');
+      }
+      for (var i = 0; i < orderedStopIds.length; i++) {
+        await txn.update(
+          'route_stops',
+          {'position': -(i + 1)},
+          where: 'id = ?',
+          whereArgs: [orderedStopIds[i]],
+        );
+      }
+      final now = DateTime.now().toIso8601String();
+      for (var i = 0; i < orderedStopIds.length; i++) {
+        await txn.update(
+          'route_stops',
+          {'position': i, 'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [orderedStopIds[i]],
+        );
+      }
+      await txn.update(
+        'routes',
+        {'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [routeId],
+      );
+    });
+  }
+
+  Future<int> deleteRouteStop(int stopId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'route_stops',
+        columns: ['route_id'],
+        where: 'id = ?',
+        whereArgs: [stopId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0;
+      final routeId = rows.first['route_id'] as int;
+      final deleted = await txn.delete(
+        'route_stops',
+        where: 'id = ?',
+        whereArgs: [stopId],
+      );
+      final remaining = await txn.query(
+        'route_stops',
+        columns: ['id'],
+        where: 'route_id = ?',
+        whereArgs: [routeId],
+        orderBy: 'position ASC, id ASC',
+      );
+      for (var i = 0; i < remaining.length; i++) {
+        await txn.update(
+          'route_stops',
+          {'position': i},
+          where: 'id = ?',
+          whereArgs: [remaining[i]['id']],
+        );
+      }
+      await txn.update(
+        'routes',
+        {'updated_at': DateTime.now().toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [routeId],
+      );
+      return deleted;
+    });
   }
 
   Future<void> _createStructureTables(Database db) async {
@@ -480,6 +902,7 @@ class DatabaseHelper {
     await _createStructureTables(db);
     await _createCutoutTables(db);
     await _createObjectMemoryTable(db);
+    await _createNoteRouteTables(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -570,6 +993,21 @@ class DatabaseHelper {
         .where((row) => row['scene_id'] == sceneId)
         .map((row) => Hotspot.fromMap(row))
         .toList();
+  }
+
+  Future<List<Hotspot>> getAllHotspots() async {
+    final db = await database;
+    final rows = await db.query('hotspots', orderBy: 'id ASC');
+    return rows.map((row) => Hotspot.fromMap(row)).toList();
+  }
+
+  Future<List<Association>> getAllAssociations() async {
+    final db = await database;
+    final rows = await db.query(
+      'associations',
+      orderBy: 'hotspot_id ASC, memory_id ASC',
+    );
+    return rows.map((row) => Association.fromMap(row)).toList();
   }
 
   Future<void> seedDatabase() async {
@@ -716,6 +1154,20 @@ class DatabaseHelper {
   Future<int> deleteScene(int sceneId) async {
     final db = await database;
     return db.transaction((txn) async {
+      await txn.delete(
+        'route_stops',
+        where: "target_type = 'scene' AND target_id = ?",
+        whereArgs: [sceneId],
+      );
+      await txn.delete(
+        'route_stops',
+        where:
+            "target_type = 'object_memory' AND target_id IN "
+            '(SELECT m.id FROM object_memories AS m '
+            'INNER JOIN room_objects AS o ON o.id = m.room_object_id '
+            'WHERE o.environment_id = ?)',
+        whereArgs: [sceneId],
+      );
       await txn.delete(
         'associations',
         where: 'hotspot_id IN (SELECT id FROM hotspots WHERE scene_id = ?)',
@@ -917,6 +1369,13 @@ class DatabaseHelper {
     final db = await database;
     return db.transaction((txn) async {
       await txn.delete(
+        'route_stops',
+        where:
+            "target_type = 'object_memory' AND target_id IN "
+            '(SELECT id FROM object_memories WHERE room_object_id = ?)',
+        whereArgs: [objectId],
+      );
+      await txn.delete(
         'object_memories',
         where: 'room_object_id = ?',
         whereArgs: [objectId],
@@ -1004,7 +1463,40 @@ class DatabaseHelper {
 
   Future<int> deleteObjectMemory(int memoryId) async {
     final db = await database;
-    return db.delete('object_memories', where: 'id = ?', whereArgs: [memoryId]);
+    return db.transaction((txn) async {
+      await txn.delete(
+        'route_stops',
+        where: "target_type = 'object_memory' AND target_id = ?",
+        whereArgs: [memoryId],
+      );
+      return txn.delete(
+        'object_memories',
+        where: 'id = ?',
+        whereArgs: [memoryId],
+      );
+    });
+  }
+
+  Future<RoomObject?> getRoomObjectById(int objectId) async {
+    final db = await database;
+    final rows = await db.query(
+      'room_objects',
+      where: 'id = ?',
+      whereArgs: [objectId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : RoomObject.fromMap(rows.first);
+  }
+
+  Future<ObjectMemory?> getObjectMemoryById(int memoryId) async {
+    final db = await database;
+    final rows = await db.query(
+      'object_memories',
+      where: 'id = ?',
+      whereArgs: [memoryId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : ObjectMemory.fromMap(rows.first);
   }
 
   Future<ObjectMemory?> getObjectMemoryForRoomObject(int objectId) async {
@@ -1141,7 +1633,23 @@ class DatabaseHelper {
         whereArgs: [worldId],
         limit: 1,
       );
-      if (folders.isNotEmpty || scenes.isNotEmpty || structures.isNotEmpty) {
+      final notes = await txn.query(
+        'notes',
+        where: 'world_id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      final routes = await txn.query(
+        'routes',
+        where: 'world_id = ?',
+        whereArgs: [worldId],
+        limit: 1,
+      );
+      if (folders.isNotEmpty ||
+          scenes.isNotEmpty ||
+          structures.isNotEmpty ||
+          notes.isNotEmpty ||
+          routes.isNotEmpty) {
         return 0;
       }
       return txn.delete('worlds', where: 'id = ?', whereArgs: [worldId]);
@@ -1329,6 +1837,12 @@ class DatabaseHelper {
         where: 'folder_id = ?',
         whereArgs: [folderId],
       );
+      await txn.update(
+        'notes',
+        {'folder_id': parentId},
+        where: 'folder_id = ?',
+        whereArgs: [folderId],
+      );
       return txn.delete('folders', where: 'id = ?', whereArgs: [folderId]);
     });
   }
@@ -1488,6 +2002,11 @@ class DatabaseHelper {
   Future<int> deleteStructure(int structureId) async {
     final db = await database;
     return db.transaction((txn) async {
+      await txn.delete(
+        'route_stops',
+        where: "target_type = 'structure' AND target_id = ?",
+        whereArgs: [structureId],
+      );
       await txn.update(
         'structure_blocks',
         {'link_kind': null, 'linked_structure_id': null},
@@ -1798,9 +2317,15 @@ class DatabaseHelper {
     List<Map<String, dynamic>> objectMemories = const [],
     List<Map<String, dynamic>> worlds = const [],
     List<Map<String, dynamic>> folders = const [],
+    List<Map<String, dynamic>> notes = const [],
+    List<Map<String, dynamic>> routes = const [],
+    List<Map<String, dynamic>> routeStops = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete('route_stops');
+      await txn.delete('routes');
+      await txn.delete('notes');
       await txn.delete('associations');
       await txn.delete('scene_parts');
       await txn.delete('hotspots');
@@ -1883,6 +2408,33 @@ class DatabaseHelper {
       for (final row in objectMemories) {
         await txn.insert('object_memories', row);
       }
+      for (final note in notes) {
+        final row = Map<String, dynamic>.from(note);
+        row['world_id'] ??= defaultWorldId;
+        if (!row.containsKey('folder_id')) row['folder_id'] = null;
+        row['title'] ??= '';
+        row['body'] ??= '';
+        row['tags'] ??= '';
+        row['favorite'] ??= 0;
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        await txn.insert('notes', row);
+      }
+      for (final route in routes) {
+        final row = Map<String, dynamic>.from(route);
+        row['world_id'] ??= defaultWorldId;
+        row['name'] ??= 'Percurso';
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        await txn.insert('routes', row);
+      }
+      for (final stop in routeStops) {
+        final row = Map<String, dynamic>.from(stop);
+        row['position'] ??= 0;
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        await txn.insert('route_stops', row);
+      }
     });
   }
 
@@ -1964,9 +2516,15 @@ class DatabaseHelper {
     final cutouts = await db.query('cutouts', orderBy: 'id ASC');
     final roomObjects = await db.query('room_objects', orderBy: 'id ASC');
     final objectMemories = await db.query('object_memories', orderBy: 'id ASC');
+    final notes = await db.query('notes', orderBy: 'id ASC');
+    final routes = await db.query('routes', orderBy: 'id ASC');
+    final routeStops = await db.query(
+      'route_stops',
+      orderBy: 'route_id ASC, position ASC, id ASC',
+    );
 
     final backup = <String, dynamic>{
-      'version': 12,
+      'version': 13,
       'exportedAt': DateTime.now().toIso8601String(),
       'worlds': worlds,
       'folders': folders,
@@ -1980,6 +2538,9 @@ class DatabaseHelper {
       'cutouts': cutouts,
       'roomObjects': roomObjects,
       'objectMemories': objectMemories,
+      'notes': notes,
+      'routes': routes,
+      'routeStops': routeStops,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

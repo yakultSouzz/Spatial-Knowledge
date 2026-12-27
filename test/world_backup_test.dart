@@ -86,7 +86,7 @@ void main() {
       );
       final json1 = await File(path1).readAsString();
       final map1 = jsonDecode(json1) as Map<String, dynamic>;
-      expect(map1['version'], 12);
+      expect(map1['version'], 13);
       expect(map1['worlds'], hasLength(2));
       expect(map1['folders'], hasLength(2));
       final exportedScene =
@@ -97,7 +97,7 @@ void main() {
       expect(exportedScene['last_opened_at'], isNotNull);
 
       final parsed = await ImportService().parse(json1);
-      expect(parsed.preview.backupVersion, 12);
+      expect(parsed.preview.backupVersion, 13);
       expect(parsed.preview.worldCount, 2);
       expect(parsed.preview.folderCount, 2);
       await ImportService().execute(parsed);
