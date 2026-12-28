@@ -36,6 +36,7 @@ Ordem por dependência técnica:
 - [x] **Passo B — Mundos e pastas aninhadas** (schema v16/backup v12: `worlds`/`folders` aninhadas, organização de ambientes/estruturas, favoritos/recentes, política de exclusão e UI do hub)
 - [x] **Passo C — Notas com links, busca global, Mapa-múndi em grafo e percurso numerado** (schema v17/backup v13: notas por mundo/pasta com links/backlinks, Grimório, busca global, Mapa-múndi em grafo e percursos numerados)
 - [x] **C3.1 — Ergonomia do Modo Construir** (grade ajustável em memória 0,25/0,5/1,0 m no passo e no snap do arrasto direto sem alterar o encaixe por face; régua compacta com L × P × A, posição e deslocamento em 360×640; arrasto direto na vista com snap, bloqueio de sobreposição, cancelamento multitoque para órbita, desfazer/refazer e Enquadrar; sem schema/backup/dependências novos)
+- [x] **C3.2 — Controles PS no Explorar e UI de Construção mobile** (D-pad/estilo gamepad no Andar com frente/trás/strafe, girar/avançar/reposicionar, arraste para olhar, toggle de sensibilidade em memória e 360×640 sem overflow; ações rápidas por ícone Mover/Girar/Tamanho/Grade/Arrastar/Prefab e atalhos ±0,1 m/±0,5 m/±15° no formulário mantendo encaixe por face em 0,5 m e grade em memória restrita a passo/arrasto direto; sem schema/backup/dependências novos)
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
 ## Lugar unificado e estruturas (S1–S8.2)

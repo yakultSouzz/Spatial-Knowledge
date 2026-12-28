@@ -10,6 +10,10 @@ const double walkEyeHeight = 1.6;
 const double walkObserverRadius = 0.3;
 const double walkBlockBaseHeight = 2.0;
 const double walkDefaultStep = 1.0;
+const double walkDefaultTurn = 15.0;
+const double walkLookYawSpeed = 0.35;
+const double walkLookPitchSpeed = 0.25;
+const double walkHighSensitivityFactor = 1.75;
 const double walkMinPitch = -20.0;
 const double walkMaxPitch = 35.0;
 const double walkDefaultFov = 70.0;
@@ -152,12 +156,41 @@ class WalkWorld {
     double distance = walkDefaultStep,
   ]) => _move(pose, -distance);
 
-  ObserverPose _move(ObserverPose pose, double forward) {
-    final distance = forward.abs();
-    if (distance < 1e-9) return pose;
+  ObserverPose stepStrafe(
+    ObserverPose pose, [
+    double distance = walkDefaultStep,
+  ]) {
     final yawRad = pose.yaw * math.pi / 180;
-    final totalX = math.sin(yawRad) * forward;
-    final totalZ = math.cos(yawRad) * forward;
+    return _moveVector(
+      pose,
+      math.cos(yawRad) * distance,
+      -math.sin(yawRad) * distance,
+      distance.abs(),
+    );
+  }
+
+  ObserverPose turn(
+    ObserverPose pose, [
+    double yawDelta = walkDefaultTurn,
+  ]) => pose.copyWith(yaw: pose.yaw + yawDelta);
+
+  ObserverPose _move(ObserverPose pose, double forward) {
+    final yawRad = pose.yaw * math.pi / 180;
+    return _moveVector(
+      pose,
+      math.sin(yawRad) * forward,
+      math.cos(yawRad) * forward,
+      forward.abs(),
+    );
+  }
+
+  ObserverPose _moveVector(
+    ObserverPose pose,
+    double totalX,
+    double totalZ,
+    double distance,
+  ) {
+    if (distance < 1e-9) return pose;
     final steps = math.max(1, (distance / 0.05).ceil());
     final stepX = totalX / steps;
     final stepZ = totalZ / steps;

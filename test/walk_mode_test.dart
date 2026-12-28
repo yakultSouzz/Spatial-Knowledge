@@ -198,6 +198,68 @@ void main() {
     expect(after.pitch, lessThanOrEqualTo(walkMaxPitch));
   });
 
+  testWidgets('sensibilidade alterna em memoria e amplia o olhar', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+
+    final start = _view(tester).walkPose!;
+    expect(_view(tester).walkLookSensitivity, closeTo(1.0, 1e-9));
+    expect(
+      tester.getSize(find.byKey(const Key('structure_walk_sensitivity'))),
+      const Size(44, 44),
+    );
+    await tester.drag(
+      find.byKey(const Key('structure_3d_view')),
+      const Offset(60, -20),
+    );
+    await _settle(tester);
+    final normal = _view(tester).walkPose!;
+    final normalYaw = normal.yaw - start.yaw;
+    expect(normalYaw, greaterThan(0));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_reset')));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_walk_sensitivity')));
+    await _settle(tester);
+    expect(
+      _view(tester).walkLookSensitivity,
+      closeTo(walkHighSensitivityFactor, 1e-9),
+    );
+    final toggled = _view(tester).walkPose!;
+    expect(toggled.x, closeTo(start.x, 1e-9));
+    expect(toggled.z, closeTo(start.z, 1e-9));
+    expect(toggled.yaw, closeTo(start.yaw, 1e-9));
+
+    await tester.drag(
+      find.byKey(const Key('structure_3d_view')),
+      const Offset(60, -20),
+    );
+    await _settle(tester);
+    final highYaw = _view(tester).walkPose!.yaw - start.yaw;
+    expect(highYaw, greaterThan(normalYaw * 1.4));
+    expect(highYaw, lessThan(normalYaw * 2.2));
+
+    await _tap(tester, find.byKey(const Key('structure_camera_orbit')));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    expect(
+      _view(tester).walkLookSensitivity,
+      closeTo(walkHighSensitivityFactor, 1e-9),
+    );
+    await _tap(tester, find.byKey(const Key('structure_walk_sensitivity')));
+    await _settle(tester);
+    expect(_view(tester).walkLookSensitivity, closeTo(1.0, 1e-9));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('colisão barra bloco no chão e deixa passar sob flutuante', (
     tester,
   ) async {
@@ -270,6 +332,110 @@ void main() {
     expect(find.byKey(const Key('structure_enter_button')), findsOneWidget);
   });
 
+  testWidgets('gamepad PS anda, gira, desvia e reposiciona', (tester) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+
+    const buttons = [
+      'structure_walk_step_forward',
+      'structure_walk_step_back',
+      'structure_walk_turn_left',
+      'structure_walk_turn_right',
+      'structure_walk_strafe_left',
+      'structure_walk_strafe_right',
+      'structure_walk_face_forward',
+      'structure_walk_reset',
+    ];
+    for (final name in buttons) {
+      final finder = find.byKey(Key(name));
+      expect(finder, findsOneWidget, reason: name);
+      final size = tester.getSize(finder);
+      expect(size.width, greaterThanOrEqualTo(44), reason: name);
+      expect(size.height, greaterThanOrEqualTo(44), reason: name);
+    }
+    expect(find.byKey(const Key('structure_walk_dpad')), findsOneWidget);
+    expect(find.byKey(const Key('structure_walk_actions')), findsOneWidget);
+
+    final start = _view(tester).walkPose!;
+    await _tap(tester, find.byKey(const Key('structure_walk_turn_right')));
+    await _settle(tester);
+    final turned = _view(tester).walkPose!;
+    expect(turned.yaw, closeTo(start.yaw + walkDefaultTurn, 1e-6));
+    expect(turned.x, closeTo(start.x, 1e-6));
+    expect(turned.z, closeTo(start.z, 1e-6));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
+    await _settle(tester);
+    final forward = _view(tester).walkPose!;
+    final forwardDistance = Offset(
+      forward.x - turned.x,
+      forward.z - turned.z,
+    ).distance;
+    expect(forwardDistance, closeTo(walkDefaultStep, 0.02));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_strafe_left')));
+    await _settle(tester);
+    final left = _view(tester).walkPose!;
+    expect(
+      Offset(left.x - forward.x, left.z - forward.z).distance,
+      closeTo(walkDefaultStep, 0.02),
+    );
+    await _tap(tester, find.byKey(const Key('structure_walk_strafe_right')));
+    await _settle(tester);
+    final right = _view(tester).walkPose!;
+    expect(right.x, closeTo(forward.x, 1e-5));
+    expect(right.z, closeTo(forward.z, 1e-5));
+
+    await _tap(tester, find.byKey(const Key('structure_walk_face_forward')));
+    await _settle(tester);
+    final faceForward = _view(tester).walkPose!;
+    expect(
+      Offset(faceForward.x - right.x, faceForward.z - right.z).distance,
+      closeTo(walkDefaultStep, 0.02),
+    );
+
+    await _tap(tester, find.byKey(const Key('structure_walk_reset')));
+    await _settle(tester);
+    final reset = _view(tester).walkPose!;
+    expect(reset.x, closeTo(start.x, 1e-6));
+    expect(reset.z, closeTo(start.z, 1e-6));
+    expect(reset.yaw, closeTo(start.yaw, 1e-6));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('segurar passo repete e nao deixa timer pendente ao sair', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = (await _fixture()).$2;
+    });
+    await _pumpScreen(tester, structureId);
+    await _tap(tester, find.byKey(const Key('structure_camera_walk')));
+    await _settle(tester);
+    final start = _view(tester).walkPose!;
+    final button = find.byKey(const Key('structure_walk_step_forward'));
+    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 400));
+    await gesture.up();
+    await tester.pump();
+    await _settle(tester);
+    final moved = _view(tester).walkPose!;
+    expect(
+      Offset(moved.x - start.x, moved.z - start.z).distance,
+      greaterThan(walkDefaultStep * 1.5),
+    );
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('modo Andar cabe em 360x640 sem overflow', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
@@ -284,6 +450,21 @@ void main() {
     await _tap(tester, find.byKey(const Key('structure_walk_step_forward')));
     await _settle(tester);
     expect(find.byKey(const Key('structure_walk_bar')), findsOneWidget);
+    for (final name in const [
+      'structure_walk_step_forward',
+      'structure_walk_step_back',
+      'structure_walk_turn_left',
+      'structure_walk_turn_right',
+      'structure_walk_strafe_left',
+      'structure_walk_strafe_right',
+      'structure_walk_reset',
+    ]) {
+      final rect = tester.getRect(find.byKey(Key(name)));
+      expect(rect.left, greaterThanOrEqualTo(0), reason: name);
+      expect(rect.right, lessThanOrEqualTo(360), reason: name);
+      expect(rect.top, greaterThanOrEqualTo(0), reason: name);
+      expect(rect.bottom, lessThanOrEqualTo(640), reason: name);
+    }
     expect(tester.takeException(), isNull);
   });
 

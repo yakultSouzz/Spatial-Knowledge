@@ -1325,4 +1325,208 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('acoes da gaveta usam icones de 44 dp e abrem edicao', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Icones', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final center = camera.project(
+      const Vec3(0, 1.5, 0),
+      viewSize,
+      structureFocalFor(viewSize),
+    )!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+
+    for (final entry in const {
+      'drawer_add_button': 'Adicionar',
+      'drawer_prefab_button': 'Prefab',
+      'drawer_rotate_selected_button': 'Girar',
+      'drawer_edit_selected_button': 'Tamanho',
+      'drawer_remove_selected_button': 'Remover',
+    }.entries) {
+      final finder = find.byKey(Key(entry.key));
+      expect(finder, findsOneWidget, reason: entry.key);
+      final size = tester.getSize(finder);
+      expect(size.width, greaterThanOrEqualTo(44), reason: entry.key);
+      expect(size.height, greaterThanOrEqualTo(44), reason: entry.key);
+      expect(
+        find.descendant(of: finder, matching: find.byType(Icon)),
+        findsOneWidget,
+        reason: entry.key,
+      );
+      expect(
+        find.descendant(of: finder, matching: find.text(entry.value)),
+        findsNothing,
+        reason: entry.key,
+      );
+      expect(find.byTooltip(entry.value), findsOneWidget, reason: entry.key);
+    }
+    expect(
+      tester.getSize(find.byKey(const Key('build_mode_drawer'))).height,
+      lessThanOrEqualTo(176),
+    );
+    expect(find.byTooltip('Mover'), findsOneWidget);
+    expect(find.byTooltip('Grade'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('build_direct_drag_toggle')),
+        matching: find.byIcon(Icons.pan_tool_alt_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await _tap(tester, find.byKey(const Key('drawer_rotate_selected_button')));
+    await _settle(tester, ms: 500);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.rotY, closeTo(15, 0.001));
+    });
+    expect(tester.takeException(), isNull);
+
+    await _tap(tester, find.byKey(const Key('drawer_edit_selected_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('shape_cancel_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('forma tem passos rapidos de 0,1 m e 15 graus e salva', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    late int blockId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Passos', createdAt: now, updatedAt: now),
+      );
+      blockId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'cylinder',
+          label: 'Pilar',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 1,
+          sizeD: 1,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(Key('block_menu_$blockId')));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const Key('structure_edit_block_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('structure_block_edit_sheet')), findsOneWidget);
+
+    for (final base in const ['shape_size_w', 'shape_size_d', 'shape_size_h']) {
+      for (final suffix in const ['minus_01', 'plus_01']) {
+        final name = '${base}_$suffix';
+        final finder = find.byKey(Key(name));
+        expect(finder, findsOneWidget, reason: name);
+        final size = tester.getSize(finder);
+        expect(size.width, greaterThanOrEqualTo(44), reason: name);
+        expect(size.height, greaterThanOrEqualTo(44), reason: name);
+      }
+    }
+    expect(
+      tester.getSize(find.byKey(const Key('shape_size_w_minus'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('shape_rot_y_plus'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.takeException(), isNull);
+
+    await _tap(tester, find.byKey(const Key('shape_size_w_plus')));
+    await _tap(tester, find.byKey(const Key('shape_size_w_plus_01')));
+    await _tap(tester, find.byKey(const Key('shape_size_w_minus_01')));
+    await _tap(tester, find.byKey(const Key('shape_rot_y_plus')));
+    await _tap(tester, find.byKey(const Key('shape_rot_y_minus')));
+    await _tap(tester, find.byKey(const Key('shape_rot_y_minus')));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('shape_size_w_field')))
+          .controller!
+          .text,
+      '1,5',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('shape_rot_y_field')))
+          .controller!
+          .text,
+      '-15',
+    );
+    await _tap(tester, find.byKey(const Key('shape_save_button')));
+    await _settle(tester, ms: 500);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.single.sizeW, closeTo(1.5, 0.001));
+      expect(blocks.single.rotY, closeTo(-15, 0.001));
+    });
+    expect(tester.takeException(), isNull);
+  });
 }

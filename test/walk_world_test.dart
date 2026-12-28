@@ -60,6 +60,25 @@ void main() {
     expect(back.z, closeTo(0, 1e-9));
   });
 
+  test('strafe e giro seguem o yaw e mantem a colisao', () {
+    final world = WalkWorld(const <StructureBlock>[]);
+    final right = world.stepStrafe(const ObserverPose(), 2);
+    expect(right.x, closeTo(2, 1e-9));
+    expect(right.z, closeTo(0, 1e-9));
+    final side = world.stepStrafe(const ObserverPose(yaw: 90), 2);
+    expect(side.x, closeTo(0, 1e-9));
+    expect(side.z, closeTo(-2, 1e-9));
+    final turned = world.turn(const ObserverPose(), walkDefaultTurn);
+    expect(turned.yaw, closeTo(walkDefaultTurn, 1e-9));
+    expect(turned.x, 0);
+    expect(turned.z, 0);
+
+    final blocked = WalkWorld([_block(w: 4, d: 4, h: 3)]);
+    final slid = blocked.stepStrafe(const ObserverPose(z: -2), 5);
+    expect(blocked.blocksPose(slid), isFalse);
+    expect(slid.x, greaterThanOrEqualTo(2.29));
+  });
+
   test('bloco no chão barra e movimento desliza na parede', () {
     final world = WalkWorld([_block(w: 10)]);
     final blocked = world.stepForward(const ObserverPose(), 5);

@@ -122,6 +122,7 @@ class _StructureScreenState extends State<StructureScreen> {
   bool _buildMode = false;
   double _buildGrid = 0.5;
   bool _directDragEnabled = false;
+  bool _walkHighSensitivity = false;
   StructureBlock? _dragOriginBlock;
   StructureBlock? _dragPreviewBlock;
   bool _dragBlocked = false;
@@ -411,6 +412,10 @@ class _StructureScreenState extends State<StructureScreen> {
     });
   }
 
+  void _toggleWalkSensitivity() {
+    setState(() => _walkHighSensitivity = !_walkHighSensitivity);
+  }
+
   void _resetWalk(_StructureData data) {
     final pose = initialObserverPose(data.blocks);
     setState(() {
@@ -427,6 +432,22 @@ class _StructureScreenState extends State<StructureScreen> {
     final world = _walkWorld ?? WalkWorld(data.blocks);
     final pose = _walkPose ?? initialObserverPose(data.blocks);
     final next = forward ? world.stepForward(pose) : world.stepBack(pose);
+    _commitWalkPose(world, next);
+  }
+
+  void _turnWalk(_StructureData data, double yawDelta) {
+    final world = _walkWorld ?? WalkWorld(data.blocks);
+    final pose = _walkPose ?? initialObserverPose(data.blocks);
+    _commitWalkPose(world, world.turn(pose, yawDelta));
+  }
+
+  void _strafeWalk(_StructureData data, double distance) {
+    final world = _walkWorld ?? WalkWorld(data.blocks);
+    final pose = _walkPose ?? initialObserverPose(data.blocks);
+    _commitWalkPose(world, world.stepStrafe(pose, distance));
+  }
+
+  void _commitWalkPose(WalkWorld world, ObserverPose next) {
     setState(() {
       _walkWorld = world;
       _walkPose = next;
@@ -1344,6 +1365,36 @@ class _StructureScreenState extends State<StructureScreen> {
     if (!mounted) return;
     _reload();
   }
+  Future<void> _rotateSelectedBy(
+    _StructureData data,
+    StructureBlock block,
+    double delta,
+  ) async {
+    if (block.id == null) return;
+    var next = block.rotY + delta;
+    while (next > 180) {
+      next -= 360;
+    }
+    while (next < -180) {
+      next += 360;
+    }
+    final rotated = block.copyWith(rotY: next);
+    final others = data.blocks.where((b) => b.id != block.id).toList();
+    if (overlapsAny(rotated, others, ignoreId: block.id)) {
+      showIsekaiMessage(context, '[Espaço ocupado]');
+      return;
+    }
+    final before = block.copyWith();
+    final after = rotated.copyWith();
+    await DatabaseHelper.instance.updateStructureBlock(after);
+    _pushUndo(_UndoEntry(
+      label: 'girar',
+      undo: () async => DatabaseHelper.instance.updateStructureBlock(before),
+      redo: () async => DatabaseHelper.instance.updateStructureBlock(after),
+    ));
+    if (!mounted) return;
+    _reload();
+  }
   Future<void> _duplicateBlock(StructureBlock origin) async {
     final blocks = await DatabaseHelper.instance.getBlocksForStructure(widget.structureId);
     final size = (w: origin.sizeW, d: origin.sizeD, h: origin.sizeH);
@@ -1738,6 +1789,9 @@ class _StructureScreenState extends State<StructureScreen> {
                                     },
                                     walkMode: walkMode,
                                     walkPose: _walkPose,
+                                    walkLookSensitivity: _walkHighSensitivity
+                                        ? walkHighSensitivityFactor
+                                        : 1.0,
                                     onWalkPoseChanged: (pose) {
                                       setState(() {
                                         _walkPose = pose;
@@ -1813,7 +1867,7 @@ class _StructureScreenState extends State<StructureScreen> {
                                 if (walkMode && nearDoor != null)
                                   Positioned(
                                     right: 12,
-                                    bottom: 12,
+                                    bottom: 152,
                                     child: SizedBox(
                                       height: 48,
                                       child: FilledButton.icon(
@@ -1832,6 +1886,29 @@ class _StructureScreenState extends State<StructureScreen> {
                                               IsekaiColors.background,
                                         ),
                                       ),
+                                    ),
+                                  ),
+                                if (walkMode)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: _StructureWalkBar(
+                                      pose: _walkPose!,
+                                      onBack: () => _stepWalk(data, false),
+                                      onForward: () => _stepWalk(data, true),
+                                      onTurnLeft: () =>
+                                          _turnWalk(data, -walkDefaultTurn),
+                                      onTurnRight: () =>
+                                          _turnWalk(data, walkDefaultTurn),
+                                      onStrafeLeft: () =>
+                                          _strafeWalk(data, -walkDefaultStep),
+                                      onStrafeRight: () =>
+                                          _strafeWalk(data, walkDefaultStep),
+                                      onReset: () => _resetWalk(data),
+                                      sensitivityHigh: _walkHighSensitivity,
+                                      onToggleSensitivity:
+                                          _toggleWalkSensitivity,
                                     ),
                                   ),
                                 Positioned.fill(
@@ -1877,6 +1954,12 @@ class _StructureScreenState extends State<StructureScreen> {
                               onRemove: () {
                                 final block = _selectedBlock(data);
                                 if (block != null) _removeBlock(block);
+                              },
+                              onRotate: () {
+                                final block = _selectedBlock(data);
+                                if (block != null) {
+                                  _rotateSelectedBy(data, block, 15);
+                                }
                               },
                               onMove: ({double dx = 0, double dy = 0, double dz = 0}) =>
                                   _moveSelectedBy(data, dx: dx, dy: dy, dz: dz),
@@ -1963,13 +2046,6 @@ class _StructureScreenState extends State<StructureScreen> {
                         ],
                       ),
               ),
-              if (walkMode)
-                _StructureWalkBar(
-                  pose: _walkPose!,
-                  onBack: () => _stepWalk(data, false),
-                  onForward: () => _stepWalk(data, true),
-                  onReset: () => _resetWalk(data),
-                ),
             ],
           ),
         );
@@ -2202,7 +2278,7 @@ class _BuildGridMenu extends StatelessWidget {
       height: 44,
       child: PopupMenuButton<double>(
         key: const Key('build_grid_button'),
-        tooltip: 'Grade de encaixe',
+        tooltip: 'Grade',
         initialValue: value,
         onSelected: onChanged,
         itemBuilder: (menuContext) => [
@@ -2414,58 +2490,160 @@ class _StructureWalkBar extends StatelessWidget {
     required this.pose,
     required this.onBack,
     required this.onForward,
+    required this.onTurnLeft,
+    required this.onTurnRight,
+    required this.onStrafeLeft,
+    required this.onStrafeRight,
     required this.onReset,
+    required this.sensitivityHigh,
+    required this.onToggleSensitivity,
   });
 
   final ObserverPose pose;
   final VoidCallback onBack;
   final VoidCallback onForward;
+  final VoidCallback onTurnLeft;
+  final VoidCallback onTurnRight;
+  final VoidCallback onStrafeLeft;
+  final VoidCallback onStrafeRight;
   final VoidCallback onReset;
+  final bool sensitivityHigh;
+  final VoidCallback onToggleSensitivity;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       key: const Key('structure_walk_bar'),
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: IsekaiColors.surface,
-        border: Border(
-          top: BorderSide(color: IsekaiColors.cyanDim.withValues(alpha: 0.5)),
+      height: 142,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            _WalkDpad(
+              onForward: onForward,
+              onBack: onBack,
+              onStrafeLeft: onStrafeLeft,
+              onStrafeRight: onStrafeRight,
+            ),
+            Expanded(
+              child: Center(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Semantics(
+                      key: const Key('structure_walk_pose'),
+                      label: pose.debugLabel,
+                      child: const SizedBox(width: 1, height: 1),
+                    ),
+                    _WalkPadButton(
+                      buttonKey: const Key('structure_walk_sensitivity'),
+                      icon: Icons.speed,
+                      tooltip: sensitivityHigh
+                          ? 'Sensibilidade alta'
+                          : 'Sensibilidade normal',
+                      active: sensitivityHigh,
+                      onPressed: onToggleSensitivity,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            _WalkFaceButtons(
+              onReset: onReset,
+              onTurnLeft: onTurnLeft,
+              onTurnRight: onTurnRight,
+              onForward: onForward,
+            ),
+          ],
         ),
       ),
-      child: Row(
+    );
+  }
+}
+
+class _WalkDpad extends StatelessWidget {
+  const _WalkDpad({
+    required this.onForward,
+    required this.onBack,
+    required this.onStrafeLeft,
+    required this.onStrafeRight,
+  });
+
+  final VoidCallback onForward;
+  final VoidCallback onBack;
+  final VoidCallback onStrafeLeft;
+  final VoidCallback onStrafeRight;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('structure_walk_dpad'),
+      width: 132,
+      height: 132,
+      child: Stack(
         children: [
-          Expanded(
-            child: _HoldRepeatButton(
-              buttonKey: const Key('structure_walk_step_back'),
-              label: '◀ Passo',
-              onPressed: onBack,
+          Positioned(
+            left: 44,
+            top: 44,
+            child: IgnorePointer(
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: IsekaiColors.surface.withValues(alpha: 0.78),
+                  border: Border.all(
+                    color: IsekaiColors.cyanDim.withValues(alpha: 0.8),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.gamepad_outlined,
+                  size: 17,
+                  color: IsekaiColors.cyanDim,
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _HoldRepeatButton(
+          Positioned(
+            left: 44,
+            top: 0,
+            child: _WalkPadButton(
               buttonKey: const Key('structure_walk_step_forward'),
-              label: 'Passo ▶',
+              icon: Icons.keyboard_arrow_up,
+              tooltip: 'Avançar',
               onPressed: onForward,
             ),
           ),
-          const SizedBox(width: 6),
-          Semantics(
-            key: const Key('structure_walk_pose'),
-            label: pose.debugLabel,
-            child: const SizedBox(width: 1, height: 1),
-          ),
-          const SizedBox(width: 2),
-          TextButton(
-            key: const Key('structure_walk_reset'),
-            onPressed: onReset,
-            style: TextButton.styleFrom(
-              foregroundColor: IsekaiColors.goldSoft,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+          Positioned(
+            left: 44,
+            top: 88,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_step_back'),
+              icon: Icons.keyboard_arrow_down,
+              tooltip: 'Recuar',
+              onPressed: onBack,
             ),
-            child: const Text('Reposicionar'),
+          ),
+          Positioned(
+            left: 0,
+            top: 44,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_strafe_left'),
+              icon: Icons.keyboard_arrow_left,
+              tooltip: 'Deslocar para a esquerda',
+              onPressed: onStrafeLeft,
+            ),
+          ),
+          Positioned(
+            left: 88,
+            top: 44,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_strafe_right'),
+              icon: Icons.keyboard_arrow_right,
+              tooltip: 'Deslocar para a direita',
+              onPressed: onStrafeRight,
+            ),
           ),
         ],
       ),
@@ -2473,22 +2651,95 @@ class _StructureWalkBar extends StatelessWidget {
   }
 }
 
-class _HoldRepeatButton extends StatefulWidget {
-  const _HoldRepeatButton({
-    required this.buttonKey,
-    required this.label,
-    required this.onPressed,
+class _WalkFaceButtons extends StatelessWidget {
+  const _WalkFaceButtons({
+    required this.onReset,
+    required this.onTurnLeft,
+    required this.onTurnRight,
+    required this.onForward,
   });
 
-  final Key buttonKey;
-  final String label;
-  final VoidCallback onPressed;
+  final VoidCallback onReset;
+  final VoidCallback onTurnLeft;
+  final VoidCallback onTurnRight;
+  final VoidCallback onForward;
 
   @override
-  State<_HoldRepeatButton> createState() => _HoldRepeatButtonState();
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('structure_walk_actions'),
+      width: 132,
+      height: 132,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 44,
+            top: 0,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_reset'),
+              label: '△',
+              tooltip: 'Reposicionar',
+              onPressed: onReset,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 44,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_turn_left'),
+              icon: Icons.rotate_left,
+              tooltip: 'Virar à esquerda',
+              onPressed: onTurnLeft,
+            ),
+          ),
+          Positioned(
+            left: 88,
+            top: 44,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_turn_right'),
+              icon: Icons.rotate_right,
+              tooltip: 'Virar à direita',
+              onPressed: onTurnRight,
+            ),
+          ),
+          Positioned(
+            left: 44,
+            top: 88,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_face_forward'),
+              label: '✕',
+              tooltip: 'Avançar',
+              onPressed: onForward,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _HoldRepeatButtonState extends State<_HoldRepeatButton> {
+class _WalkPadButton extends StatefulWidget {
+  const _WalkPadButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.onPressed,
+    this.icon,
+    this.label,
+    this.active = false,
+  }) : assert(icon != null || label != null);
+
+  final Key buttonKey;
+  final IconData? icon;
+  final String? label;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool active;
+
+  @override
+  State<_WalkPadButton> createState() => _WalkPadButtonState();
+}
+
+class _WalkPadButtonState extends State<_WalkPadButton> {
   Timer? _timer;
 
   void _startRepeat() {
@@ -2513,32 +2764,50 @@ class _HoldRepeatButtonState extends State<_HoldRepeatButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      key: widget.buttonKey,
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onPressed,
-      onLongPressStart: (_) => _startRepeat(),
-      onLongPressEnd: (_) => _stopRepeat(),
-      onLongPressCancel: _stopRepeat,
-      child: Container(
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: IsekaiColors.surfaceHigh,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: IsekaiColors.cyan.withValues(alpha: 0.55)),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            widget.label,
-            style: const TextStyle(
-              fontFamily: isekaiSerif,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: IsekaiColors.cyan,
+    final icon = widget.icon;
+    final label = widget.label;
+    return Semantics(
+      button: true,
+      label: widget.tooltip,
+      child: GestureDetector(
+        key: widget.buttonKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPressed,
+        onLongPressStart: (_) => _startRepeat(),
+        onLongPressEnd: (_) => _stopRepeat(),
+        onLongPressCancel: _stopRepeat,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: widget.active
+                ? IsekaiColors.cyan
+                : IsekaiColors.surfaceHigh.withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: IsekaiColors.cyan.withValues(alpha: 0.7),
             ),
           ),
+          child: icon != null
+              ? Icon(
+                  icon,
+                  size: 22,
+                  color: widget.active
+                      ? IsekaiColors.background
+                      : IsekaiColors.cyan,
+                )
+              : Text(
+                  label!,
+                  style: TextStyle(
+                    fontFamily: isekaiSerif,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: widget.active
+                        ? IsekaiColors.background
+                        : IsekaiColors.goldSoft,
+                  ),
+                ),
         ),
       ),
     );
@@ -2714,6 +2983,7 @@ class _StructureBuildDrawer extends StatelessWidget {
     required this.onDuplicate,
     required this.onEdit,
     required this.onRemove,
+    required this.onRotate,
     required this.onMove,
   });
 
@@ -2727,38 +2997,24 @@ class _StructureBuildDrawer extends StatelessWidget {
   final VoidCallback onDuplicate;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
+  final VoidCallback onRotate;
   final _MoveStepCallback onMove;
 
   @override
   Widget build(BuildContext context) {
     final selected = selectedBlock;
-    final addButton = SizedBox(
-      height: 44,
-      child: FilledButton.icon(
-        key: const Key('drawer_add_button'),
-        onPressed: onAdd,
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text('Adicionar'),
-        style: FilledButton.styleFrom(
-          backgroundColor: IsekaiColors.cyan,
-          foregroundColor: IsekaiColors.background,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-      ),
+    final addButton = _IconActionButton(
+      keyValue: const Key('drawer_add_button'),
+      icon: Icons.add,
+      tooltip: 'Adicionar',
+      filled: true,
+      onPressed: onAdd,
     );
-    final prefabButton = SizedBox(
-      height: 44,
-      child: OutlinedButton.icon(
-        key: const Key('drawer_prefab_button'),
-        onPressed: onPrefab,
-        icon: const Icon(Icons.widgets_outlined, size: 18),
-        label: const Text('Prefab'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: IsekaiColors.cyan,
-          side: const BorderSide(color: IsekaiColors.cyanDim),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-        ),
-      ),
+    final prefabButton = _IconActionButton(
+      keyValue: const Key('drawer_prefab_button'),
+      icon: Icons.widgets_outlined,
+      tooltip: 'Prefab',
+      onPressed: onPrefab,
     );
     return SizedBox(
       height: collapsed ? 80 : 176,
@@ -2786,9 +3042,9 @@ class _StructureBuildDrawer extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(width: 116, child: addButton),
+                        addButton,
                         const SizedBox(width: 8),
-                        SizedBox(width: 100, child: prefabButton),
+                        prefabButton,
                       ],
                     ),
                   ),
@@ -2808,9 +3064,9 @@ class _StructureBuildDrawer extends StatelessWidget {
                     height: 44,
                     child: Row(
                       children: [
-                        SizedBox(width: 116, child: addButton),
+                        addButton,
                         const SizedBox(width: 8),
-                        SizedBox(width: 100, child: prefabButton),
+                        prefabButton,
                         if (selected != null) ...[
                           const SizedBox(width: 8),
                           Expanded(
@@ -2818,6 +3074,7 @@ class _StructureBuildDrawer extends StatelessWidget {
                               block: selected,
                               onEdit: onEdit,
                               onRemove: onRemove,
+                              onRotate: onRotate,
                             ),
                           ),
                         ],
@@ -2843,21 +3100,23 @@ class _SelectedBlockCard extends StatelessWidget {
     required this.block,
     required this.onEdit,
     required this.onRemove,
+    required this.onRotate,
   });
 
   final StructureBlock block;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
+  final VoidCallback onRotate;
 
   @override
   Widget build(BuildContext context) {
     final title = block.label ?? _shapeName(block.shape);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: IsekaiColors.surfaceHigh,
               borderRadius: BorderRadius.circular(10),
@@ -2865,39 +3124,113 @@ class _SelectedBlockCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(_shapeIcons[block.shape] ?? Icons.category,
-                    size: 18, color: IsekaiColors.cyan),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontFamily: isekaiSerif,
-                    fontSize: 13,
-                    color: IsekaiColors.text,
-                  ),
+                Icon(
+                  _shapeIcons[block.shape] ?? Icons.category,
+                  size: 18,
+                  color: IsekaiColors.cyan,
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  height: 44,
-                  child: TextButton(
-                    key: const Key('drawer_edit_selected_button'),
-                    onPressed: onEdit,
-                    child: const Text('Editar'),
-                  ),
-                ),
-                SizedBox(
-                  height: 44,
-                  child: TextButton(
-                    key: const Key('drawer_remove_selected_button'),
-                    onPressed: onRemove,
-                    child: const Text('Remover',
-                        style: TextStyle(color: IsekaiColors.danger)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: isekaiSerif,
+                      fontSize: 13,
+                      color: IsekaiColors.text,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
+        const SizedBox(width: 4),
+        _IconActionButton(
+          keyValue: const Key('drawer_rotate_selected_button'),
+          icon: Icons.rotate_right,
+          tooltip: 'Girar',
+          onPressed: onRotate,
+        ),
+        const SizedBox(width: 4),
+        _IconActionButton(
+          keyValue: const Key('drawer_edit_selected_button'),
+          icon: Icons.tune,
+          tooltip: 'Tamanho',
+          onPressed: onEdit,
+        ),
+        const SizedBox(width: 4),
+        _IconActionButton(
+          keyValue: const Key('drawer_remove_selected_button'),
+          icon: Icons.delete_outline,
+          tooltip: 'Remover',
+          danger: true,
+          onPressed: onRemove,
+        ),
+      ],
+    );
+  }
+}
+
+class _IconActionButton extends StatelessWidget {
+  const _IconActionButton({
+    required this.keyValue,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.filled = false,
+    this.danger = false,
+  });
+
+  final Key keyValue;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final bool filled;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final foreground = !enabled
+        ? IsekaiColors.textMuted
+        : filled
+        ? IsekaiColors.background
+        : danger
+        ? IsekaiColors.danger
+        : IsekaiColors.cyan;
+    final background = filled
+        ? (enabled ? IsekaiColors.cyan : IsekaiColors.surfaceHigh)
+        : IsekaiColors.surfaceHigh;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Material(
+            color: background,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              key: keyValue,
+              borderRadius: BorderRadius.circular(10),
+              onTap: onPressed,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: filled
+                      ? null
+                      : Border.all(color: IsekaiColors.cyanDim),
+                ),
+                child: Icon(icon, size: 20, color: foreground),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2929,11 +3262,28 @@ class _MovePad extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Text(
-            '[Mover ${_formatMeasure(step)} m]',
-            style: const TextStyle(
-              fontSize: 11,
-              color: IsekaiColors.textMuted,
+          Tooltip(
+            message: 'Mover',
+            child: Semantics(
+              label: 'Mover',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.open_with,
+                    size: 14,
+                    color: IsekaiColors.textMuted,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '[Mover ${_formatMeasure(step)} m]',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: IsekaiColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           Positioned(
@@ -3496,7 +3846,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                       const SizedBox(height: 8),
                       if (widget.structures.isEmpty)
                         const Text(
-                          'Crie outra estrutura para vincular.',
+                          'Crie outra estrutura primeiro.',
                           style: TextStyle(
                             fontSize: 12,
                             color: IsekaiColors.textMuted,
@@ -3512,7 +3862,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                               : null,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Estrutura alvo',
+                            labelText: 'Alvo',
                           ),
                           items: [
                             for (final structure in widget.structures)
@@ -3568,6 +3918,10 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                     controller: _width,
                     onMinus: () => _step(_width, -0.5),
                     onPlus: () => _step(_width, 0.5),
+                    onFineMinus: () => _step(_width, -0.1),
+                    onFinePlus: () => _step(_width, 0.1),
+                    minusTooltip: 'Diminuir 0,5 m',
+                    plusTooltip: 'Aumentar 0,5 m',
                   ),
                   _StepperField(
                     keyBase: 'shape_size_d',
@@ -3577,6 +3931,10 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                     controller: _depth,
                     onMinus: () => _step(_depth, -0.5),
                     onPlus: () => _step(_depth, 0.5),
+                    onFineMinus: () => _step(_depth, -0.1),
+                    onFinePlus: () => _step(_depth, 0.1),
+                    minusTooltip: 'Diminuir 0,5 m',
+                    plusTooltip: 'Aumentar 0,5 m',
                   ),
                   _StepperField(
                     keyBase: 'shape_size_h',
@@ -3584,6 +3942,10 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                     controller: _height,
                     onMinus: () => _step(_height, -0.5),
                     onPlus: () => _step(_height, 0.5),
+                    onFineMinus: () => _step(_height, -0.1),
+                    onFinePlus: () => _step(_height, 0.1),
+                    minusTooltip: 'Diminuir 0,5 m',
+                    plusTooltip: 'Aumentar 0,5 m',
                   ),
                   _StepperField(
                     keyBase: 'shape_rot_y',
@@ -3591,6 +3953,8 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                     controller: _rotation,
                     onMinus: () => _step(_rotation, -15, min: -180, max: 180),
                     onPlus: () => _step(_rotation, 15, min: -180, max: 180),
+                    minusTooltip: 'Diminuir 15°',
+                    plusTooltip: 'Aumentar 15°',
                   ),
                 ],
               ),
@@ -3667,7 +4031,7 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                       ]
                     : const [
                         Text(
-                          '[A aparência do ambiente vem do cômodo]',
+                          '[Aparência vem do cômodo]',
                           style: TextStyle(
                             fontSize: 12,
                             color: IsekaiColors.textMuted,
@@ -3723,8 +4087,8 @@ class _FormSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       decoration: BoxDecoration(
         color: IsekaiColors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -3757,6 +4121,10 @@ class _StepperField extends StatelessWidget {
     required this.controller,
     required this.onMinus,
     required this.onPlus,
+    this.onFineMinus,
+    this.onFinePlus,
+    this.minusTooltip = 'Diminuir',
+    this.plusTooltip = 'Aumentar',
   });
 
   final String keyBase;
@@ -3764,44 +4132,97 @@ class _StepperField extends StatelessWidget {
   final TextEditingController controller;
   final VoidCallback onMinus;
   final VoidCallback onPlus;
+  final VoidCallback? onFineMinus;
+  final VoidCallback? onFinePlus;
+  final String minusTooltip;
+  final String plusTooltip;
 
   @override
   Widget build(BuildContext context) {
+    final hasFine = onFineMinus != null && onFinePlus != null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: 74,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          IconButton(
-            key: Key('${keyBase}_minus'),
-            tooltip: 'Diminuir',
-            icon: const Icon(Icons.remove_circle_outline),
-            onPressed: onMinus,
-          ),
-          Expanded(
-            child: TextField(
-              key: Key('${keyBase}_field'),
-              controller: controller,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-                signed: true,
+          Row(
+            children: [
+              SizedBox(
+                width: 74,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              decoration: const InputDecoration(isDense: true),
+              IconButton(
+                key: Key('${keyBase}_minus'),
+                tooltip: minusTooltip,
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: onMinus,
+              ),
+              Expanded(
+                child: TextField(
+                  key: Key('${keyBase}_field'),
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(isDense: true),
+                ),
+              ),
+              IconButton(
+                key: Key('${keyBase}_plus'),
+                tooltip: plusTooltip,
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: onPlus,
+              ),
+            ],
+          ),
+          if (hasFine)
+            Padding(
+              padding: const EdgeInsets.only(left: 74),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: OutlinedButton(
+                        key: Key('${keyBase}_minus_01'),
+                        onPressed: onFineMinus,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: const Size(0, 44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        child: const Text('−0,1 m'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: OutlinedButton(
+                        key: Key('${keyBase}_plus_01'),
+                        onPressed: onFinePlus,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: const Size(0, 44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        child: const Text('+0,1 m'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            key: Key('${keyBase}_plus'),
-            tooltip: 'Aumentar',
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: onPlus,
-          ),
         ],
       ),
     );

@@ -113,6 +113,7 @@ class Structure3DView extends StatefulWidget {
     this.onDragSelectedCancel,
     this.walkMode = false,
     this.walkPose,
+    this.walkLookSensitivity = 1.0,
     this.onWalkPoseChanged,
     this.highlightedBlockId,
     this.highlightedFacePartType,
@@ -136,6 +137,7 @@ class Structure3DView extends StatefulWidget {
   final VoidCallback? onDragSelectedCancel;
   final bool walkMode;
   final ObserverPose? walkPose;
+  final double walkLookSensitivity;
   final ValueChanged<ObserverPose>? onWalkPoseChanged;
   final int? highlightedBlockId;
   final String? highlightedFacePartType;
@@ -471,10 +473,18 @@ class _Structure3DViewState extends State<Structure3DView> {
                 final delta = details.focalPoint - focalStart;
                 widget.onWalkPoseChanged?.call(
                   start.copyWith(
-                    yaw: start.yaw + delta.dx * 0.35,
-                    pitch: (start.pitch - delta.dy * 0.25)
-                        .clamp(walkMinPitch, walkMaxPitch)
-                        .toDouble(),
+                    yaw:
+                        start.yaw +
+                        delta.dx *
+                            walkLookYawSpeed *
+                            widget.walkLookSensitivity,
+                    pitch:
+                        (start.pitch -
+                                delta.dy *
+                                    walkLookPitchSpeed *
+                                    widget.walkLookSensitivity)
+                            .clamp(walkMinPitch, walkMaxPitch)
+                            .toDouble(),
                   ),
                 );
                 return;
