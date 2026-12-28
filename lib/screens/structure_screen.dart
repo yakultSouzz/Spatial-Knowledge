@@ -21,8 +21,24 @@ import 'package:ske/widgets/structure_3d_view.dart';
 
 String _formatMeasure(double value) {
   if (value == value.roundToDouble()) return '${value.round()}';
-  return value.toStringAsFixed(1).replaceAll('.', ',');
+  final oneDecimal = value.toStringAsFixed(1);
+  if ((value - double.parse(oneDecimal)).abs() < 1e-6) {
+    return oneDecimal.replaceAll('.', ',');
+  }
+  return value.toStringAsFixed(2).replaceAll('.', ',');
 }
+
+String _formatSignedMeasure(double value) {
+  if (value.abs() < 0.0005) return '0';
+  final formatted = _formatMeasure(value.abs());
+  return value > 0 ? '+$formatted' : '-$formatted';
+}
+
+String _gridKey(double value) => value == 0.25
+    ? '025'
+    : value == 0.5
+    ? '05'
+    : '10';
 
 String _andarLabel(int count) => count == 1 ? '1 andar' : '$count andares';
 
@@ -104,6 +120,11 @@ class _StructureScreenState extends State<StructureScreen> {
   bool _cameraMovedManually = false;
   bool _drawerCollapsed = false;
   bool _buildMode = false;
+  double _buildGrid = 0.5;
+  bool _directDragEnabled = false;
+  StructureBlock? _dragOriginBlock;
+  StructureBlock? _dragPreviewBlock;
+  bool _dragBlocked = false;
   bool _doorPreloading = false;
   int? _highlightedBlockId;
   String? _highlightedFacePartType;
@@ -227,6 +248,7 @@ class _StructureScreenState extends State<StructureScreen> {
     await entry.undo();
     _redoStack.add(entry);
     if (!mounted) return;
+    setState(_clearDragState);
     _reload();
   }
 
@@ -235,6 +257,104 @@ class _StructureScreenState extends State<StructureScreen> {
     final entry = _redoStack.removeLast();
     await entry.redo();
     _undoStack.add(entry);
+    if (!mounted) return;
+    setState(_clearDragState);
+    _reload();
+  }
+
+  void _clearDragState() {
+    _dragOriginBlock = null;
+    _dragPreviewBlock = null;
+    _dragBlocked = false;
+  }
+
+  double _snapToBuildGrid(double value) {
+    if (_buildGrid <= 0) return value;
+    final snapped = (value / _buildGrid).roundToDouble() * _buildGrid;
+    return snapped.abs() < 1e-9 ? 0 : snapped;
+  }
+
+  void _setBuildGrid(double grid) {
+    if (grid == _buildGrid) return;
+    setState(() {
+      _buildGrid = grid;
+    });
+  }
+
+  void _toggleDirectDrag() {
+    setState(() {
+      _directDragEnabled = !_directDragEnabled;
+      if (!_directDragEnabled) _clearDragState();
+    });
+  }
+
+  void _beginSelectedDrag(_StructureData data) {
+    final block = _selectedBlock(data);
+    if (block == null || block.id == null) return;
+    if (!_buildMode || !_directDragEnabled) return;
+    setState(() {
+      _dragOriginBlock = block;
+      _dragPreviewBlock = block;
+      _dragBlocked = false;
+    });
+  }
+
+  void _updateSelectedDrag(Vec3 target, _StructureData data) {
+    final origin = _dragOriginBlock;
+    if (origin == null || origin.id == null) return;
+    final x = _snapToBuildGrid(target.x);
+    final z = _snapToBuildGrid(target.z);
+    if (!x.isFinite || !z.isFinite) return;
+    final candidate = origin.copyWith(posX: x, posZ: z);
+    if (overlapsAny(candidate, data.blocks, ignoreId: origin.id)) {
+      if (!_dragBlocked) {
+        setState(() {
+          _dragBlocked = true;
+        });
+      }
+      return;
+    }
+    final current = _dragPreviewBlock;
+    if (current != null &&
+        current.posX == candidate.posX &&
+        current.posZ == candidate.posZ) {
+      if (_dragBlocked) {
+        setState(() {
+          _dragBlocked = false;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _dragPreviewBlock = candidate;
+      _dragBlocked = false;
+    });
+  }
+
+  Future<void> _finishSelectedDrag(_StructureData data) async {
+    final origin = _dragOriginBlock;
+    final moved = _dragPreviewBlock;
+    if (origin == null || origin.id == null || moved == null) {
+      if (mounted) setState(_clearDragState);
+      return;
+    }
+    final before = origin.copyWith();
+    final after = moved.copyWith();
+    final changed =
+        (before.posX - after.posX).abs() > 1e-6 ||
+        (before.posY - after.posY).abs() > 1e-6 ||
+        (before.posZ - after.posZ).abs() > 1e-6;
+    if (!changed || overlapsAny(after, data.blocks, ignoreId: origin.id)) {
+      if (mounted) setState(_clearDragState);
+      return;
+    }
+    if (mounted) setState(_clearDragState);
+    await DatabaseHelper.instance.updateStructureBlock(after);
+    _pushUndo(_UndoEntry(
+      label: 'arrastar',
+      undo: () async => DatabaseHelper.instance.updateStructureBlock(before),
+      redo: () async => DatabaseHelper.instance.updateStructureBlock(after),
+    ));
     if (!mounted) return;
     _reload();
   }
@@ -253,6 +373,8 @@ class _StructureScreenState extends State<StructureScreen> {
       _selectedBlockId = null;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
+      _directDragEnabled = false;
+      _clearDragState();
     });
   }
 
@@ -261,6 +383,10 @@ class _StructureScreenState extends State<StructureScreen> {
       _buildMode = enabled;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
+      if (!enabled) {
+        _directDragEnabled = false;
+        _clearDragState();
+      }
       if (enabled) {
         _viewMode = StructureViewMode.outside;
         _cameraMode = _StructureCameraMode.orbit;
@@ -274,6 +400,8 @@ class _StructureScreenState extends State<StructureScreen> {
       _selectedBlockId = null;
       _highlightedBlockId = null;
       _highlightedFacePartType = null;
+      _directDragEnabled = false;
+      _clearDragState();
       if (mode == _StructureCameraMode.walk) {
         _buildMode = false;
         _walkWorld = WalkWorld(data.blocks);
@@ -1228,7 +1356,11 @@ class _StructureScreenState extends State<StructureScreen> {
     ];
     SnapResult? chosen;
     for (final face in tryFaces) {
-      final snap = snapNewBlock(ofBlock: origin, face: face, newSize: size);
+      final snap = snapNewBlock(
+        ofBlock: origin,
+        face: face,
+        newSize: size,
+      );
       if (snap == null) continue;
       final cand = candidateBlock(
         structureId: widget.structureId,
@@ -1538,6 +1670,7 @@ class _StructureScreenState extends State<StructureScreen> {
         final nearDoor = walkMode
             ? _nearestDoorBlock(data, _walkPose!)
             : null;
+        final selectedBlock = _selectedBlock(data);
         final totalHeight = ascending.fold<double>(
           0,
           (sum, block) => sum + block.sizeH,
@@ -1559,9 +1692,15 @@ class _StructureScreenState extends State<StructureScreen> {
               _StructureCommandBar(
                 outside: _viewMode == StructureViewMode.outside,
                 walkMode: walkMode,
+                buildMode: _buildMode,
+                buildGrid: _buildGrid,
+                directDragEnabled: _directDragEnabled,
+                canDirectDrag: selectedBlock != null,
                 cameraReady: _camera != null,
                 cameraMode: _cameraMode,
                 onAdd: () => _showAddSheet(data),
+                onGridChanged: _setBuildGrid,
+                onToggleDirectDrag: _toggleDirectDrag,
                 onResetCamera: () => _resetCamera(data),
                 onOrbit: () =>
                     _setCameraMode(_StructureCameraMode.orbit, data),
@@ -1583,6 +1722,20 @@ class _StructureScreenState extends State<StructureScreen> {
                                     camera: _camera!,
                                     selectedBlockId: _selectedBlockId,
                                     buildMode: _buildMode,
+                                    directDragEnabled:
+                                        _buildMode && _directDragEnabled,
+                                    dragPreviewBlock: _dragPreviewBlock,
+                                    onDragSelectedStart: () =>
+                                        _beginSelectedDrag(data),
+                                    onDragSelectedUpdate: (target) =>
+                                        _updateSelectedDrag(target, data),
+                                    onDragSelectedEnd: () =>
+                                        _finishSelectedDrag(data),
+                                    onDragSelectedCancel: () {
+                                      if (mounted) {
+                                        setState(_clearDragState);
+                                      }
+                                    },
                                     walkMode: walkMode,
                                     walkPose: _walkPose,
                                     onWalkPoseChanged: (pose) {
@@ -1591,6 +1744,8 @@ class _StructureScreenState extends State<StructureScreen> {
                                         _selectedBlockId = null;
                                         _highlightedBlockId = null;
                                         _highlightedFacePartType = null;
+                                        _directDragEnabled = false;
+                                        _clearDragState();
                                       });
                                       _saveWalkPose(pose);
                                     },
@@ -1608,6 +1763,10 @@ class _StructureScreenState extends State<StructureScreen> {
                                         _selectedBlockId = block?.id;
                                         _highlightedBlockId = null;
                                         _highlightedFacePartType = null;
+                                        _clearDragState();
+                                        if (block == null) {
+                                          _directDragEnabled = false;
+                                        }
                                       });
                                       if (block != null && !_buildMode) {
                                         _openBlockSheet(block, data);
@@ -1629,13 +1788,25 @@ class _StructureScreenState extends State<StructureScreen> {
                                     top: 8,
                                     left: 12,
                                     right: 12,
-                                    child: Align(
-                                      alignment: Alignment.topCenter,
-                                      child: IgnorePointer(
-                                        child: _StructureBuildHintChip(
-                                          selected:
-                                              _selectedBlock(data) != null,
-                                        ),
+                                    child: IgnorePointer(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          _StructureBuildHintChip(
+                                            selected: selectedBlock != null,
+                                          ),
+                                          if (selectedBlock != null) ...[
+                                            const SizedBox(height: 4),
+                                            _StructureMeasureRuler(
+                                              block:
+                                                  _dragPreviewBlock ??
+                                                  selectedBlock,
+                                              grid: _buildGrid,
+                                              origin: _dragOriginBlock,
+                                              blocked: _dragBlocked,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -1691,7 +1862,8 @@ class _StructureScreenState extends State<StructureScreen> {
                                   setState(() => _drawerCollapsed = true),
                               onExpand: () =>
                                   setState(() => _drawerCollapsed = false),
-                              selectedBlock: _selectedBlock(data),
+                              selectedBlock: selectedBlock,
+                              step: _buildGrid,
                               onAdd: () => _showAddSheet(data),
                               onPrefab: _showPrefabSheet,
                               onDuplicate: () {
@@ -1920,9 +2092,15 @@ class _StructureCommandBar extends StatelessWidget {
   const _StructureCommandBar({
     required this.outside,
     required this.walkMode,
+    required this.buildMode,
+    required this.buildGrid,
+    required this.directDragEnabled,
+    required this.canDirectDrag,
     required this.cameraReady,
     required this.cameraMode,
     required this.onAdd,
+    required this.onGridChanged,
+    required this.onToggleDirectDrag,
     required this.onResetCamera,
     required this.onOrbit,
     required this.onWalk,
@@ -1931,9 +2109,15 @@ class _StructureCommandBar extends StatelessWidget {
 
   final bool outside;
   final bool walkMode;
+  final bool buildMode;
+  final double buildGrid;
+  final bool directDragEnabled;
+  final bool canDirectDrag;
   final bool cameraReady;
   final _StructureCameraMode cameraMode;
   final VoidCallback onAdd;
+  final ValueChanged<double> onGridChanged;
+  final VoidCallback onToggleDirectDrag;
   final VoidCallback onResetCamera;
   final VoidCallback onOrbit;
   final VoidCallback onWalk;
@@ -1958,6 +2142,21 @@ class _StructureCommandBar extends StatelessWidget {
                     icon: Icons.add,
                     label: 'Adicionar',
                     onPressed: onAdd,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (buildMode && !walkMode) ...[
+                  _BuildGridMenu(
+                    value: buildGrid,
+                    onChanged: onGridChanged,
+                  ),
+                  const SizedBox(width: 6),
+                  _CommandButton(
+                    buttonKey: const Key('build_direct_drag_toggle'),
+                    icon: Icons.pan_tool_alt_outlined,
+                    label: 'Arrastar',
+                    active: directDragEnabled,
+                    onPressed: canDirectDrag ? onToggleDirectDrag : null,
                   ),
                   const SizedBox(width: 6),
                 ],
@@ -1986,6 +2185,62 @@ class _StructureCommandBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BuildGridMenu extends StatelessWidget {
+  const _BuildGridMenu({required this.value, required this.onChanged});
+
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: PopupMenuButton<double>(
+        key: const Key('build_grid_button'),
+        tooltip: 'Grade de encaixe',
+        initialValue: value,
+        onSelected: onChanged,
+        itemBuilder: (menuContext) => [
+          for (final preset in const [0.25, 0.5, 1.0])
+            PopupMenuItem<double>(
+              key: Key('build_grid_${_gridKey(preset)}'),
+              value: preset,
+              child: Text('Grade ${_formatMeasure(preset)} m'),
+            ),
+        ],
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: IsekaiColors.surfaceHigh,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: IsekaiColors.cyanDim),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.straighten,
+                size: 16,
+                color: IsekaiColors.cyan,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                'Grade ${_formatMeasure(value)}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: IsekaiColors.cyan,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2103,12 +2358,14 @@ class _CommandButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
+    this.active = false,
   });
 
   final Key buttonKey;
   final IconData icon;
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -2119,15 +2376,34 @@ class _CommandButton extends StatelessWidget {
         onPressed: onPressed,
         icon: Icon(icon, size: 16),
         label: Text(label),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: IsekaiColors.goldSoft,
-          side: BorderSide(color: IsekaiColors.gold.withValues(alpha: 0.45)),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(0, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.compact,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        ),
+        style: active
+            ? OutlinedButton.styleFrom(
+                backgroundColor: IsekaiColors.cyan,
+                foregroundColor: IsekaiColors.background,
+                side: const BorderSide(color: IsekaiColors.cyan),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              )
+            : OutlinedButton.styleFrom(
+                foregroundColor: IsekaiColors.goldSoft,
+                side: BorderSide(
+                  color: IsekaiColors.gold.withValues(alpha: 0.45),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
       ),
     );
   }
@@ -2298,6 +2574,80 @@ class _StructureBuildHintChip extends StatelessWidget {
   }
 }
 
+class _StructureMeasureRuler extends StatelessWidget {
+  const _StructureMeasureRuler({
+    required this.block,
+    required this.grid,
+    required this.origin,
+    required this.blocked,
+  });
+
+  final StructureBlock block;
+  final double grid;
+  final StructureBlock? origin;
+  final bool blocked;
+
+  @override
+  Widget build(BuildContext context) {
+    final dimensions =
+        'L ${_formatMeasure(block.sizeW)} × '
+        'P ${_formatMeasure(block.sizeD)} × '
+        'A ${_formatMeasure(block.sizeH)} m';
+    final origin = this.origin;
+    final String detail;
+    if (origin != null) {
+      final dx = block.posX - origin.posX;
+      final dz = block.posZ - origin.posZ;
+      final distance = Offset(dx, dz).distance;
+      final movement =
+          'Desloc. ${_formatMeasure(distance)} m '
+          '• ΔX ${_formatSignedMeasure(dx)} '
+          '• ΔZ ${_formatSignedMeasure(dz)}';
+      detail = blocked ? 'Espaço ocupado • $movement' : movement;
+    } else {
+      detail =
+          'X ${_formatMeasure(block.posX)} '
+          '• Y ${_formatMeasure(block.posY)} '
+          '• Z ${_formatMeasure(block.posZ)} '
+          '• grade ${_formatMeasure(grid)} m';
+    }
+    return Container(
+      key: const Key('structure_measure_ruler'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: IsekaiColors.surfaceHigh.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: blocked ? IsekaiColors.danger : IsekaiColors.cyanDim,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            dimensions,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: IsekaiColors.goldSoft,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            detail,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              color: blocked ? IsekaiColors.danger : IsekaiColors.text,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DrawerHandle extends StatefulWidget {
   const _DrawerHandle({
     required this.collapsed,
@@ -2358,6 +2708,7 @@ class _StructureBuildDrawer extends StatelessWidget {
     required this.onCollapse,
     required this.onExpand,
     required this.selectedBlock,
+    required this.step,
     required this.onAdd,
     required this.onPrefab,
     required this.onDuplicate,
@@ -2370,6 +2721,7 @@ class _StructureBuildDrawer extends StatelessWidget {
   final VoidCallback onCollapse;
   final VoidCallback onExpand;
   final StructureBlock? selectedBlock;
+  final double step;
   final VoidCallback onAdd;
   final VoidCallback onPrefab;
   final VoidCallback onDuplicate;
@@ -2475,6 +2827,7 @@ class _StructureBuildDrawer extends StatelessWidget {
                   const SizedBox(height: 4),
                   _MovePad(
                     enabled: selected != null,
+                    step: step,
                     onDuplicate: onDuplicate,
                     onMove: onMove,
                   ),
@@ -2553,11 +2906,13 @@ class _SelectedBlockCard extends StatelessWidget {
 class _MovePad extends StatelessWidget {
   const _MovePad({
     required this.enabled,
+    required this.step,
     required this.onDuplicate,
     required this.onMove,
   });
 
   final bool enabled;
+  final double step;
   final VoidCallback onDuplicate;
   final _MoveStepCallback onMove;
 
@@ -2574,9 +2929,12 @@ class _MovePad extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          const Text(
-            '[Mover 0,5 m]',
-            style: TextStyle(fontSize: 11, color: IsekaiColors.textMuted),
+          Text(
+            '[Mover ${_formatMeasure(step)} m]',
+            style: const TextStyle(
+              fontSize: 11,
+              color: IsekaiColors.textMuted,
+            ),
           ),
           Positioned(
             top: 0,
@@ -2584,7 +2942,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_north'),
               icon: Icons.keyboard_arrow_up,
               tooltip: 'Norte',
-              onPressed: enabled ? () => onMove(dz: -0.5) : null,
+              onPressed: enabled ? () => onMove(dz: -step) : null,
             ),
           ),
           Positioned(
@@ -2593,7 +2951,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_south'),
               icon: Icons.keyboard_arrow_down,
               tooltip: 'Sul',
-              onPressed: enabled ? () => onMove(dz: 0.5) : null,
+              onPressed: enabled ? () => onMove(dz: step) : null,
             ),
           ),
           Positioned(
@@ -2602,7 +2960,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_west'),
               icon: Icons.keyboard_arrow_left,
               tooltip: 'Oeste',
-              onPressed: enabled ? () => onMove(dx: -0.5) : null,
+              onPressed: enabled ? () => onMove(dx: -step) : null,
             ),
           ),
           Positioned(
@@ -2611,7 +2969,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_east'),
               icon: Icons.keyboard_arrow_right,
               tooltip: 'Leste',
-              onPressed: enabled ? () => onMove(dx: 0.5) : null,
+              onPressed: enabled ? () => onMove(dx: step) : null,
             ),
           ),
           Positioned(
@@ -2621,7 +2979,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_down'),
               icon: Icons.vertical_align_bottom,
               tooltip: 'Descer',
-              onPressed: enabled ? () => onMove(dy: -0.5) : null,
+              onPressed: enabled ? () => onMove(dy: -step) : null,
             ),
           ),
           Positioned(
@@ -2631,7 +2989,7 @@ class _MovePad extends StatelessWidget {
               keyValue: const Key('move_step_up'),
               icon: Icons.vertical_align_top,
               tooltip: 'Subir',
-              onPressed: enabled ? () => onMove(dy: 0.5) : null,
+              onPressed: enabled ? () => onMove(dy: step) : null,
             ),
           ),
           Positioned(

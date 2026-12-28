@@ -105,6 +105,12 @@ class Structure3DView extends StatefulWidget {
     required this.onSelectBlock,
     required this.onViewportChanged,
     this.buildMode = false,
+    this.directDragEnabled = false,
+    this.dragPreviewBlock,
+    this.onDragSelectedStart,
+    this.onDragSelectedUpdate,
+    this.onDragSelectedEnd,
+    this.onDragSelectedCancel,
     this.walkMode = false,
     this.walkPose,
     this.onWalkPoseChanged,
@@ -122,6 +128,12 @@ class Structure3DView extends StatefulWidget {
   final ValueChanged<StructureBlock?> onSelectBlock;
   final ValueChanged<Size> onViewportChanged;
   final bool buildMode;
+  final bool directDragEnabled;
+  final StructureBlock? dragPreviewBlock;
+  final VoidCallback? onDragSelectedStart;
+  final ValueChanged<Vec3>? onDragSelectedUpdate;
+  final VoidCallback? onDragSelectedEnd;
+  final VoidCallback? onDragSelectedCancel;
   final bool walkMode;
   final ObserverPose? walkPose;
   final ValueChanged<ObserverPose>? onWalkPoseChanged;
@@ -140,6 +152,11 @@ class _Structure3DViewState extends State<Structure3DView> {
   Size? _reportedSize;
   Offset? _tapPoint;
   Offset? _lastFocalPoint;
+  Offset? _pointerDownPoint;
+  bool _draggingBlock = false;
+  Vec3? _dragStartHit;
+  Vec3? _dragStartPosition;
+  double? _dragPlaneY;
   ObserverPose? _walkStartPose;
   Offset? _walkStartFocalPoint;
 
@@ -155,6 +172,16 @@ class _Structure3DViewState extends State<Structure3DView> {
     if (_imagePaths().join('\n') != _images.keys.join('\n')) {
       _loadImages(_imagePaths());
     }
+    if (!widget.buildMode || !widget.directDragEnabled) {
+      _resetDrag();
+    }
+  }
+
+  void _resetDrag() {
+    _draggingBlock = false;
+    _dragStartHit = null;
+    _dragStartPosition = null;
+    _dragPlaneY = null;
   }
 
   @override
@@ -219,11 +246,29 @@ class _Structure3DViewState extends State<Structure3DView> {
 
   ViewCamera get _activeCamera => _walkCamera ?? widget.camera;
 
-  List<OuterFace> _faces(Size size) {
+  List<StructureBlock> _blocksWithPreview() {
+    final preview = widget.dragPreviewBlock;
+    if (preview == null || preview.id == null) return widget.blocks;
+    return [
+      for (final block in widget.blocks)
+        if (block.id == preview.id) preview else block,
+    ];
+  }
+
+  StructureBlock? _selectedBlock(List<StructureBlock> blocks) {
+    final id = widget.selectedBlockId;
+    if (id == null) return null;
+    for (final block in blocks) {
+      if (block.id == id) return block;
+    }
+    return null;
+  }
+
+  List<OuterFace> _faces(List<StructureBlock> blocks, Size size) {
     final camera = _activeCamera;
     Offset? project(Vec3 p) => camera.project(p, size, structureFocalFor(size));
     return sortFacesByDepth(
-      widget.blocks
+      blocks
           .expand(boxOuterFaces)
           .where(
             (face) =>
@@ -237,31 +282,36 @@ class _Structure3DViewState extends State<Structure3DView> {
 
   void _change(OrbitCamera camera) => widget.onCameraChanged(camera);
 
-  void _handleTap(Offset point, Size size) {
+  Vec3? _screenToPlane(Offset point, Size size, double planeY) {
+    final camera = widget.camera;
+    final focal = structureFocalFor(size);
+    final vx = (point.dx - size.width / 2) / focal;
+    final vy = (size.height / 2 - point.dy) / focal;
+    final direction = (camera.right * vx + camera.up * vy + camera.forward)
+        .normalized();
+    if (direction.y.abs() < 1e-5) return null;
+    final t = (planeY - camera.position.y) / direction.y;
+    if (!t.isFinite || t <= 0) return null;
+    return camera.position + direction * t;
+  }
+
+  void _handleTap(List<StructureBlock> blocks, Offset point, Size size) {
     final focal = structureFocalFor(size);
     final camera = _activeCamera;
     if (widget.buildMode && widget.selectedBlockId != null) {
-      final selected = widget.blocks
-          .where((b) => b.id == widget.selectedBlockId)
-          .toList();
-      if (selected.isNotEmpty) {
-        final face = faceHitTest(
-          selected.first,
-          point,
-          camera,
-          size,
-          focal,
-        );
+      final selected = _selectedBlock(blocks);
+      if (selected != null) {
+        final face = faceHitTest(selected, point, camera, size, focal);
         if (face != null) {
           widget.onFaceTap?.call(
-            StructureFaceHit(block: selected.first, face: face, point: point),
+            StructureFaceHit(block: selected, face: face, point: point),
           );
           return;
         }
       }
     }
     Offset? project(Vec3 p) => camera.project(p, size, focal);
-    final faces = _faces(size);
+    final faces = _faces(blocks, size);
     for (final face in faces.reversed) {
       if (faceContainsScreenPoint(face, point, project)) {
         widget.onSelectBlock(face.block);
@@ -269,7 +319,7 @@ class _Structure3DViewState extends State<Structure3DView> {
       }
     }
     final shapes = sortShapeBlocksByDepth(
-      widget.blocks.where((block) => block.shape != 'box'),
+      blocks.where((block) => block.shape != 'box'),
       camera.position,
     );
     for (final block in shapes.reversed) {
@@ -287,21 +337,20 @@ class _Structure3DViewState extends State<Structure3DView> {
     widget.onSelectBlock(null);
   }
 
-  ({StructureBlock block, Offset point})? _selectedLabel(Size size) {
+  ({StructureBlock block, Offset point})? _selectedLabel(
+    List<StructureBlock> blocks,
+    Size size,
+  ) {
     if (widget.walkMode) return null;
-    final id = widget.selectedBlockId;
-    if (id == null) return null;
-    for (final block in widget.blocks) {
-      if (block.id != id) continue;
-      final point = _activeCamera.project(
-        Vec3(block.posX, block.posY + block.sizeH, block.posZ),
-        size,
-        structureFocalFor(size),
-      );
-      if (point == null) return null;
-      return (block: block, point: point);
-    }
-    return null;
+    final block = _selectedBlock(blocks);
+    if (block == null) return null;
+    final point = _activeCamera.project(
+      Vec3(block.posX, block.posY + block.sizeH, block.posZ),
+      size,
+      structureFocalFor(size),
+    );
+    if (point == null) return null;
+    return (block: block, point: point);
   }
 
   String _blockTitle(StructureBlock block) {
@@ -323,123 +372,208 @@ class _Structure3DViewState extends State<Structure3DView> {
             if (mounted) widget.onViewportChanged(size);
           });
         }
-        final label = _selectedLabel(size);
-        return GestureDetector(
-          key: const Key('structure_3d_view'),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (details) => _tapPoint = details.localPosition,
-          onTap: () {
-            final point = _tapPoint;
-            _tapPoint = null;
-            if (point != null) _handleTap(point, size);
+        final blocks = _blocksWithPreview();
+        final label = _selectedLabel(blocks, size);
+        return Listener(
+          onPointerDown: (event) {
+            _pointerDownPoint ??= event.localPosition;
           },
-          onScaleStart: (details) {
-            if (widget.walkMode && widget.walkPose != null) {
-              _walkStartPose = widget.walkPose;
-              _walkStartFocalPoint = details.focalPoint;
-              return;
-            }
-            final camera = widget.camera;
-            _scaleStartDistance = camera.distance;
-            _lastFocalPoint = details.focalPoint;
-          },
-          onScaleUpdate: (details) {
-            if (widget.walkMode && widget.walkPose != null) {
-              final start = _walkStartPose ?? widget.walkPose!;
-              final focalStart = _walkStartFocalPoint ?? details.focalPoint;
-              final delta = details.focalPoint - focalStart;
-              widget.onWalkPoseChanged?.call(
-                start.copyWith(
-                  yaw: start.yaw + delta.dx * 0.35,
-                  pitch: (start.pitch - delta.dy * 0.25)
-                      .clamp(walkMinPitch, walkMaxPitch)
-                      .toDouble(),
+          onPointerUp: (_) => _pointerDownPoint = null,
+          onPointerCancel: (_) => _pointerDownPoint = null,
+          child: GestureDetector(
+            key: const Key('structure_3d_view'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) => _tapPoint = details.localPosition,
+            onTap: () {
+              final point = _tapPoint;
+              _tapPoint = null;
+              if (point != null) _handleTap(blocks, point, size);
+            },
+            onScaleStart: (details) {
+              if (widget.walkMode && widget.walkPose != null) {
+                _walkStartPose = widget.walkPose;
+                _walkStartFocalPoint = details.focalPoint;
+                return;
+              }
+              if (details.pointerCount <= 1 &&
+                  widget.buildMode &&
+                  widget.directDragEnabled) {
+                final selected = _selectedBlock(blocks);
+                if (selected != null) {
+                  final point = _pointerDownPoint ?? details.localFocalPoint;
+                  final hit = faceHitTest(
+                    selected,
+                    point,
+                    widget.camera,
+                    size,
+                    structureFocalFor(size),
+                  );
+                  if (hit != null) {
+                    final planeY = selected.posY + selected.sizeH / 2;
+                    final hitWorld = _screenToPlane(point, size, planeY);
+                    if (hitWorld != null) {
+                      _draggingBlock = true;
+                      _dragStartHit = hitWorld;
+                      _dragStartPosition = Vec3(
+                        selected.posX,
+                        selected.posY,
+                        selected.posZ,
+                      );
+                      _dragPlaneY = planeY;
+                      _scaleStartDistance = null;
+                      _lastFocalPoint = null;
+                      widget.onDragSelectedStart?.call();
+                      return;
+                    }
+                  }
+                }
+              }
+              final camera = widget.camera;
+              _scaleStartDistance = camera.distance;
+              _lastFocalPoint = details.focalPoint;
+            },
+            onScaleUpdate: (details) {
+              if (_draggingBlock) {
+                if (details.pointerCount > 1) {
+                  _resetDrag();
+                  widget.onDragSelectedCancel?.call();
+                  _scaleStartDistance = widget.camera.distance;
+                  _lastFocalPoint = details.localFocalPoint;
+                  return;
+                }
+                final startHit = _dragStartHit;
+                final startPosition = _dragStartPosition;
+                final planeY = _dragPlaneY;
+                if (startHit == null ||
+                    startPosition == null ||
+                    planeY == null) {
+                  return;
+                }
+                final hit = _screenToPlane(
+                  details.localFocalPoint,
+                  size,
+                  planeY,
+                );
+                if (hit == null) return;
+                final delta = hit - startHit;
+                widget.onDragSelectedUpdate?.call(
+                  Vec3(
+                    startPosition.x + delta.x,
+                    startPosition.y,
+                    startPosition.z + delta.z,
+                  ),
+                );
+                return;
+              }
+              if (widget.walkMode && widget.walkPose != null) {
+                final start = _walkStartPose ?? widget.walkPose!;
+                final focalStart = _walkStartFocalPoint ?? details.focalPoint;
+                final delta = details.focalPoint - focalStart;
+                widget.onWalkPoseChanged?.call(
+                  start.copyWith(
+                    yaw: start.yaw + delta.dx * 0.35,
+                    pitch: (start.pitch - delta.dy * 0.25)
+                        .clamp(walkMinPitch, walkMaxPitch)
+                        .toDouble(),
+                  ),
+                );
+                return;
+              }
+              final camera = widget.camera;
+              final previous = _lastFocalPoint ?? details.focalPoint;
+              final delta = details.focalPoint - previous;
+              _lastFocalPoint = details.focalPoint;
+              final start = _scaleStartDistance ?? camera.distance;
+              final scale = details.scale <= 0 ? 1.0 : details.scale;
+              _change(
+                camera.copyWith(
+                  yaw: camera.yaw + delta.dx * 0.35,
+                  pitch: camera.pitch - delta.dy * 0.25,
+                  distance: start / scale,
                 ),
               );
-              return;
-            }
-            final camera = widget.camera;
-            final previous = _lastFocalPoint ?? details.focalPoint;
-            final delta = details.focalPoint - previous;
-            _lastFocalPoint = details.focalPoint;
-            final start = _scaleStartDistance ?? camera.distance;
-            final scale = details.scale <= 0 ? 1.0 : details.scale;
-            _change(
-              camera.copyWith(
-                yaw: camera.yaw + delta.dx * 0.35,
-                pitch: camera.pitch - delta.dy * 0.25,
-                distance: start / scale,
+            },
+            onScaleEnd: (_) {
+              if (_draggingBlock) {
+                _resetDrag();
+                widget.onDragSelectedEnd?.call();
+                return;
+              }
+              _scaleStartDistance = null;
+              _lastFocalPoint = null;
+              _walkStartPose = null;
+              _walkStartFocalPoint = null;
+              _pointerDownPoint = null;
+            },
+            child: CustomPaint(
+              painter: _StructurePainter(
+                blocks: blocks,
+                scenes: widget.scenes,
+                parts: widget.parts,
+                camera: _activeCamera,
+                walkCamera: _walkCamera,
+                focal: structureFocalFor(size),
+                images: _images,
+                selectedBlockId: widget.selectedBlockId,
+                highlightedBlockId: widget.highlightedBlockId,
+                highlightedFacePartType: widget.highlightedFacePartType,
               ),
-            );
-          },
-          child: CustomPaint(
-            painter: _StructurePainter(
-              blocks: widget.blocks,
-              scenes: widget.scenes,
-              parts: widget.parts,
-              camera: _activeCamera,
-              walkCamera: _walkCamera,
-              focal: structureFocalFor(size),
-              images: _images,
-              selectedBlockId: widget.selectedBlockId,
-              highlightedBlockId: widget.highlightedBlockId,
-              highlightedFacePartType: widget.highlightedFacePartType,
-            ),
-            child: Stack(
-              children: [
-                const Positioned.fill(child: SizedBox.expand()),
-                if (widget.blocks.isEmpty)
-                  const Center(
-                    child: Text(
-                      '[ Sem andares para mostrar ]',
-                      key: Key('structure_empty_hint'),
-                      style: TextStyle(color: IsekaiColors.textMuted),
-                    ),
-                  ),
-                if (_loadingImages)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    child: IgnorePointer(
-                      child: SizedBox(
-                        height: 2,
-                        child: LinearProgressIndicator(
-                          key: const Key('structure_images_loading'),
-                          minHeight: 2,
-                          backgroundColor: Colors.transparent,
-                          color: IsekaiColors.gold.withValues(alpha: 0.7),
-                        ),
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: SizedBox.expand()),
+                  if (widget.blocks.isEmpty)
+                    const Center(
+                      child: Text(
+                        '[ Sem andares para mostrar ]',
+                        key: Key('structure_empty_hint'),
+                        style: TextStyle(color: IsekaiColors.textMuted),
                       ),
                     ),
-                  ),
-                if (label != null)
-                  Positioned(
-                    left: label.point.dx,
-                    top: label.point.dy - 30,
-                    child: IgnorePointer(
-                      key: const Key('structure_selected_label'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _blockTitle(label.block),
-                          style: const TextStyle(
-                            fontFamily: isekaiSerif,
-                            fontSize: 12,
-                            color: IsekaiColors.goldSoft,
+                  if (_loadingImages)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: IgnorePointer(
+                        child: SizedBox(
+                          height: 2,
+                          child: LinearProgressIndicator(
+                            key: const Key('structure_images_loading'),
+                            minHeight: 2,
+                            backgroundColor: Colors.transparent,
+                            color: IsekaiColors.gold.withValues(alpha: 0.7),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                  if (label != null)
+                    Positioned(
+                      left: label.point.dx,
+                      top: label.point.dy - 30,
+                      child: IgnorePointer(
+                        key: const Key('structure_selected_label'),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _blockTitle(label.block),
+                            style: const TextStyle(
+                              fontFamily: isekaiSerif,
+                              fontSize: 12,
+                              color: IsekaiColors.goldSoft,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -528,10 +662,7 @@ class _StructurePainter extends CustomPainter {
       };
       if (faceWidth <= 0) continue;
       final markerWidth = math.min(1.2, math.max(0.3, faceWidth * 0.5));
-      final markerHeight = math.min(
-        2.1,
-        math.max(0.4, block.sizeH * 0.72),
-      );
+      final markerHeight = math.min(2.1, math.max(0.4, block.sizeH * 0.72));
       final tangentLocal = switch (portal.face) {
         BlockFace.north || BlockFace.south => const Vec3(1, 0, 0),
         BlockFace.east || BlockFace.west => const Vec3(0, 0, 1),
@@ -544,12 +675,7 @@ class _StructurePainter extends CustomPainter {
       final half = tangent * (markerWidth / 2);
       final top = Vec3(base.x, block.posY + markerHeight, base.z);
       final points = <Offset>[];
-      for (final point in [
-        base - half,
-        base + half,
-        top + half,
-        top - half,
-      ]) {
+      for (final point in [base - half, base + half, top + half, top - half]) {
         final projected = project(point, size);
         if (projected == null) break;
         points.add(projected);
@@ -598,9 +724,7 @@ class _StructurePainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [Color(0xFF101322), Color(0xFF07090F)],
-          ).createShader(
-            Rect.fromLTRB(0, groundTop, size.width, size.height),
-          ),
+          ).createShader(Rect.fromLTRB(0, groundTop, size.width, size.height)),
       );
     }
     final lines = buildGroundGrid(camera.pose);

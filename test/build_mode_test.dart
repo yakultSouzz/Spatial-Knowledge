@@ -191,6 +191,13 @@ void main() {
     await _tapAt(tester, viewTopLeft + blockCenter);
     await _settle(tester);
 
+    // grade 1 m não altera o encaixe por face (continua na grade padrão 0,5 m)
+    await _tap(tester, find.byKey(const Key('build_grid_button')));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('build_grid_10')));
+    await _settle(tester);
+    expect(find.text('Grade 1'), findsOneWidget);
+
     // toca a face leste
     final eastCenter = camera.project(const Vec3(2, 1.5, 0), viewSize, focal)!;
     await _tapAt(tester, viewTopLeft + eastCenter);
@@ -946,4 +953,376 @@ void main() {
     });
   });
 
+
+
+  testWidgets('grade alterna presets e define o passo do cruzeiro', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Grade', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    expect(find.text('[Mover 0,5 m]'), findsOneWidget);
+    expect(find.text('Grade 0,5'), findsOneWidget);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final center = camera.project(
+      const Vec3(0, 1.5, 0),
+      viewSize,
+      structureFocalFor(viewSize),
+    )!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+
+    await _tap(tester, find.byKey(const Key('build_grid_button')));
+    await _settle(tester);
+    expect(find.byKey(const Key('build_grid_025')), findsOneWidget);
+    expect(find.byKey(const Key('build_grid_05')), findsOneWidget);
+    expect(find.byKey(const Key('build_grid_10')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('build_grid_10')));
+    await _settle(tester);
+    expect(find.text('Grade 1'), findsOneWidget);
+    expect(find.text('[Mover 1 m]'), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('move_step_east')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(1.0, 0.001));
+    });
+
+    await _tap(tester, find.byKey(const Key('build_grid_button')));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('build_grid_025')));
+    await _settle(tester);
+    expect(find.text('Grade 0,25'), findsOneWidget);
+    expect(find.text('[Mover 0,25 m]'), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('move_step_west')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(0.75, 0.001));
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('regua mostra dimensoes e arrasto direto tem snap e desfazer', (
+    tester,
+  ) async {
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Arrasto', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final focal = structureFocalFor(viewSize);
+    final center = camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+
+    final ruler = find.byKey(const Key('structure_measure_ruler'));
+    expect(ruler, findsOneWidget);
+    expect(
+      find.descendant(of: ruler, matching: find.text('L 4 × P 4 × A 3 m')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: ruler, matching: find.textContaining('X 0')),
+      findsOneWidget,
+    );
+
+    await _tap(tester, find.byKey(const Key('build_direct_drag_toggle')));
+    await _settle(tester);
+
+    final start =
+        viewTopLeft + camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
+    final target =
+        viewTopLeft + camera.project(const Vec3(1.6, 1.5, 0), viewSize, focal)!;
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveTo(Offset.lerp(start, target, 0.95)!);
+    await tester.pump();
+    await gesture.moveTo(target);
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: ruler,
+        matching: find.textContaining('Desloc. 1,5 m'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: ruler, matching: find.textContaining('ΔX +1,5')),
+      findsOneWidget,
+    );
+
+    await gesture.up();
+    await _settle(tester, ms: 500);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(1.5, 0.001));
+    });
+
+    await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+    await _tap(tester, find.byKey(const Key('structure_undo_button')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(0.0, 0.001));
+    });
+
+    await _tap(tester, find.byKey(const Key('structure_view_toggle')));
+    await _tap(tester, find.byKey(const Key('structure_redo_button')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(1.5, 0.001));
+    });
+
+    await _tap(tester, find.byKey(const Key('structure_reset_camera')));
+    await _settle(tester);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      expect(blocks.first.posX, closeTo(1.5, 0.001));
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('arrasto direto bloqueia sobreposicao sem alterar o banco', (
+    tester,
+  ) async {
+    late int structureId;
+    late int baseId;
+    late int blockerId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Bloqueio', createdAt: now, updatedAt: now),
+      );
+      baseId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+      blockerId = await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Bloqueio',
+          posX: 4,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 1,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final focal = structureFocalFor(viewSize);
+    final center = camera.project(const Vec3(0, 1.5, 0), viewSize, focal)!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('build_direct_drag_toggle')));
+    await _settle(tester);
+
+    final start = viewTopLeft + center;
+    final target =
+        viewTopLeft + camera.project(const Vec3(4, 1.5, 0), viewSize, focal)!;
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveTo(Offset.lerp(start, target, 0.35)!);
+    await tester.pump();
+    await gesture.moveTo(target);
+    await tester.pump();
+
+    final ruler = find.byKey(const Key('structure_measure_ruler'));
+    expect(
+      find.descendant(
+        of: ruler,
+        matching: find.textContaining('Espaço ocupado'),
+      ),
+      findsOneWidget,
+    );
+
+    await gesture.up();
+    await _settle(tester, ms: 500);
+    await tester.runAsync(() async {
+      final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+        structureId,
+      );
+      final base = blocks.firstWhere((b) => b.id == baseId);
+      final blocker = blocks.firstWhere((b) => b.id == blockerId);
+      expect(base.posX, closeTo(0.0, 0.001));
+      expect(blocker.posX, closeTo(4.0, 0.001));
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('regua e controles de grade cabem em 360x640', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late int structureId;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(name: 'Regua 360', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureId,
+          shape: 'box',
+          label: 'Base',
+          posX: 0,
+          posY: 0,
+          posZ: 0,
+          sizeW: 4,
+          sizeD: 4,
+          sizeH: 3,
+          sortOrder: 0,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+        home: StructureScreen(structureId: structureId),
+      ),
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('structure_build_toggle')));
+    await _settle(tester);
+
+    final viewFinder = find.byKey(const Key('structure_3d_view'));
+    final viewTopLeft = tester.getTopLeft(viewFinder);
+    final viewSize = tester.getSize(viewFinder);
+    final camera = tester
+        .widget<Structure3DView>(find.byType(Structure3DView))
+        .camera;
+    final center = camera.project(
+      const Vec3(0, 1.5, 0),
+      viewSize,
+      structureFocalFor(viewSize),
+    )!;
+    await _tapAt(tester, viewTopLeft + center);
+    await _settle(tester);
+
+    expect(find.byKey(const Key('structure_measure_ruler')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('build_grid_button'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('build_direct_drag_toggle'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
