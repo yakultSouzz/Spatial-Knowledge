@@ -416,29 +416,11 @@ class _StructureScreenState extends State<StructureScreen> {
     setState(() => _walkHighSensitivity = !_walkHighSensitivity);
   }
 
-  void _resetWalk(_StructureData data) {
-    final pose = initialObserverPose(data.blocks);
-    setState(() {
-      _walkWorld = WalkWorld(data.blocks);
-      _walkPose = pose;
-      _selectedBlockId = null;
-      _highlightedBlockId = null;
-      _highlightedFacePartType = null;
-    });
-    _saveWalkPose(pose);
-  }
-
   void _stepWalk(_StructureData data, bool forward) {
     final world = _walkWorld ?? WalkWorld(data.blocks);
     final pose = _walkPose ?? initialObserverPose(data.blocks);
     final next = forward ? world.stepForward(pose) : world.stepBack(pose);
     _commitWalkPose(world, next);
-  }
-
-  void _turnWalk(_StructureData data, double yawDelta) {
-    final world = _walkWorld ?? WalkWorld(data.blocks);
-    final pose = _walkPose ?? initialObserverPose(data.blocks);
-    _commitWalkPose(world, world.turn(pose, yawDelta));
   }
 
   void _strafeWalk(_StructureData data, double distance) {
@@ -1897,15 +1879,10 @@ class _StructureScreenState extends State<StructureScreen> {
                                       pose: _walkPose!,
                                       onBack: () => _stepWalk(data, false),
                                       onForward: () => _stepWalk(data, true),
-                                      onTurnLeft: () =>
-                                          _turnWalk(data, -walkDefaultTurn),
-                                      onTurnRight: () =>
-                                          _turnWalk(data, walkDefaultTurn),
                                       onStrafeLeft: () =>
                                           _strafeWalk(data, -walkDefaultStep),
                                       onStrafeRight: () =>
                                           _strafeWalk(data, walkDefaultStep),
-                                      onReset: () => _resetWalk(data),
                                       sensitivityHigh: _walkHighSensitivity,
                                       onToggleSensitivity:
                                           _toggleWalkSensitivity,
@@ -2490,11 +2467,8 @@ class _StructureWalkBar extends StatelessWidget {
     required this.pose,
     required this.onBack,
     required this.onForward,
-    required this.onTurnLeft,
-    required this.onTurnRight,
     required this.onStrafeLeft,
     required this.onStrafeRight,
-    required this.onReset,
     required this.sensitivityHigh,
     required this.onToggleSensitivity,
   });
@@ -2502,11 +2476,8 @@ class _StructureWalkBar extends StatelessWidget {
   final ObserverPose pose;
   final VoidCallback onBack;
   final VoidCallback onForward;
-  final VoidCallback onTurnLeft;
-  final VoidCallback onTurnRight;
   final VoidCallback onStrafeLeft;
   final VoidCallback onStrafeRight;
-  final VoidCallback onReset;
   final bool sensitivityHigh;
   final VoidCallback onToggleSensitivity;
 
@@ -2514,49 +2485,44 @@ class _StructureWalkBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       key: const Key('structure_walk_bar'),
-      height: 142,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            _WalkDpad(
+      height: 140,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 12,
+            bottom: 8,
+            child: _WalkDpad(
               onForward: onForward,
               onBack: onBack,
               onStrafeLeft: onStrafeLeft,
               onStrafeRight: onStrafeRight,
             ),
-            Expanded(
+          ),
+          Positioned(
+            right: 12,
+            bottom: 8,
+            child: _WalkPadButton(
+              buttonKey: const Key('structure_walk_sensitivity'),
+              icon: Icons.speed,
+              tooltip: sensitivityHigh
+                  ? 'Sensibilidade alta'
+                  : 'Sensibilidade normal',
+              active: sensitivityHigh,
+              onPressed: onToggleSensitivity,
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
               child: Center(
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Semantics(
-                      key: const Key('structure_walk_pose'),
-                      label: pose.debugLabel,
-                      child: const SizedBox(width: 1, height: 1),
-                    ),
-                    _WalkPadButton(
-                      buttonKey: const Key('structure_walk_sensitivity'),
-                      icon: Icons.speed,
-                      tooltip: sensitivityHigh
-                          ? 'Sensibilidade alta'
-                          : 'Sensibilidade normal',
-                      active: sensitivityHigh,
-                      onPressed: onToggleSensitivity,
-                    ),
-                  ],
+                child: Semantics(
+                  key: const Key('structure_walk_pose'),
+                  label: pose.debugLabel,
+                  child: const SizedBox(width: 1, height: 1),
                 ),
               ),
             ),
-            _WalkFaceButtons(
-              onReset: onReset,
-              onTurnLeft: onTurnLeft,
-              onTurnRight: onTurnRight,
-              onForward: onForward,
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2583,28 +2549,6 @@ class _WalkDpad extends StatelessWidget {
       height: 132,
       child: Stack(
         children: [
-          Positioned(
-            left: 44,
-            top: 44,
-            child: IgnorePointer(
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: IsekaiColors.surface.withValues(alpha: 0.78),
-                  border: Border.all(
-                    color: IsekaiColors.cyanDim.withValues(alpha: 0.8),
-                  ),
-                ),
-                child: const Icon(
-                  Icons.gamepad_outlined,
-                  size: 17,
-                  color: IsekaiColors.cyanDim,
-                ),
-              ),
-            ),
-          ),
           Positioned(
             left: 44,
             top: 0,
@@ -2643,73 +2587,6 @@ class _WalkDpad extends StatelessWidget {
               icon: Icons.keyboard_arrow_right,
               tooltip: 'Deslocar para a direita',
               onPressed: onStrafeRight,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WalkFaceButtons extends StatelessWidget {
-  const _WalkFaceButtons({
-    required this.onReset,
-    required this.onTurnLeft,
-    required this.onTurnRight,
-    required this.onForward,
-  });
-
-  final VoidCallback onReset;
-  final VoidCallback onTurnLeft;
-  final VoidCallback onTurnRight;
-  final VoidCallback onForward;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      key: const Key('structure_walk_actions'),
-      width: 132,
-      height: 132,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 44,
-            top: 0,
-            child: _WalkPadButton(
-              buttonKey: const Key('structure_walk_reset'),
-              label: '△',
-              tooltip: 'Reposicionar',
-              onPressed: onReset,
-            ),
-          ),
-          Positioned(
-            left: 0,
-            top: 44,
-            child: _WalkPadButton(
-              buttonKey: const Key('structure_walk_turn_left'),
-              icon: Icons.rotate_left,
-              tooltip: 'Virar à esquerda',
-              onPressed: onTurnLeft,
-            ),
-          ),
-          Positioned(
-            left: 88,
-            top: 44,
-            child: _WalkPadButton(
-              buttonKey: const Key('structure_walk_turn_right'),
-              icon: Icons.rotate_right,
-              tooltip: 'Virar à direita',
-              onPressed: onTurnRight,
-            ),
-          ),
-          Positioned(
-            left: 44,
-            top: 88,
-            child: _WalkPadButton(
-              buttonKey: const Key('structure_walk_face_forward'),
-              label: '✕',
-              tooltip: 'Avançar',
-              onPressed: onForward,
             ),
           ),
         ],
@@ -2782,20 +2659,22 @@ class _WalkPadButtonState extends State<_WalkPadButton> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: widget.active
-                ? IsekaiColors.cyan
-                : IsekaiColors.surfaceHigh.withValues(alpha: 0.9),
+                ? IsekaiColors.cyan.withValues(alpha: 0.35)
+                : IsekaiColors.surface.withValues(alpha: 0.38),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: IsekaiColors.cyan.withValues(alpha: 0.7),
+              color: IsekaiColors.cyanDim.withValues(
+                alpha: widget.active ? 0.8 : 0.35,
+              ),
             ),
           ),
           child: icon != null
               ? Icon(
                   icon,
-                  size: 22,
+                  size: widget.active ? 19 : 22,
                   color: widget.active
-                      ? IsekaiColors.background
-                      : IsekaiColors.cyan,
+                      ? IsekaiColors.goldSoft
+                      : IsekaiColors.cyan.withValues(alpha: 0.85),
                 )
               : Text(
                   label!,
@@ -2804,8 +2683,8 @@ class _WalkPadButtonState extends State<_WalkPadButton> {
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
                     color: widget.active
-                        ? IsekaiColors.background
-                        : IsekaiColors.goldSoft,
+                        ? IsekaiColors.goldSoft
+                        : IsekaiColors.goldSoft.withValues(alpha: 0.85),
                   ),
                 ),
         ),
