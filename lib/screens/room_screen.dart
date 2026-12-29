@@ -10,6 +10,7 @@ import 'package:ske/geometry/face_texture.dart';
 import 'package:ske/geometry/locus_pins.dart';
 import 'package:ske/geometry/room_objects.dart';
 import 'package:ske/models/cutout.dart';
+import 'package:ske/models/image_uv_adjustment.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
@@ -318,6 +319,7 @@ class _RoomLoadData {
     required this.pieceMemories,
     required this.pieceImagePaths,
     required this.pieceTargets,
+    required this.pieceAdjustments,
     required this.pieceImages,
     required this.cutouts,
     required this.roomObjects,
@@ -333,6 +335,7 @@ class _RoomLoadData {
   final Map<String, int> pieceMemories;
   final Map<String, String> pieceImagePaths;
   final Map<String, int> pieceTargets;
+  final Map<String, ImageUvAdjustment> pieceAdjustments;
   final Map<String, ui.Image> pieceImages;
   final List<Cutout> cutouts;
   final List<RoomObject> roomObjects;
@@ -382,6 +385,7 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
   final pieceMemories = <String, int>{};
   final pieceImagePaths = <String, String>{};
   final pieceTargets = <String, int>{};
+  final pieceAdjustments = <String, ImageUvAdjustment>{};
   var nextLocalId = 1;
   for (final p in parts) {
     if (p.partType == 'column') {
@@ -400,6 +404,7 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
       if (p.memoryId != null) {
         pieceMemories[name] = p.memoryId!;
       }
+      pieceAdjustments[p.partType] = p.imageAdjustment;
       final path = p.imagePath?.trim();
       if (path != null && path.isNotEmpty) {
         pieceImagePaths[p.partType] = path;
@@ -460,6 +465,7 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
     pieceMemories: pieceMemories,
     pieceImagePaths: pieceImagePaths,
     pieceTargets: pieceTargets,
+    pieceAdjustments: pieceAdjustments,
     pieceImages: pieceImages,
     cutouts: cutouts,
     roomObjects: roomObjects,
@@ -484,6 +490,7 @@ class _RoomScreenState extends State<RoomScreen> {
   Map<String, int> _pieceMemories = {};
   Map<String, String> _pieceImagePaths = {};
   Map<String, int> _pieceTargets = {};
+  Map<String, ImageUvAdjustment> _pieceAdjustments = {};
   Map<String, ui.Image> _pieceImages = {};
   String _hint = _idle;
   bool _plan = false;
@@ -573,6 +580,7 @@ class _RoomScreenState extends State<RoomScreen> {
     _pieceMemories = data.pieceMemories;
     _pieceImagePaths = data.pieceImagePaths;
     _pieceTargets = data.pieceTargets;
+    _pieceAdjustments = data.pieceAdjustments;
     _pieceImages = data.pieceImages;
     _cutouts = data.cutouts;
     _roomObjects = data.roomObjects;
@@ -1745,11 +1753,17 @@ class _RoomScreenState extends State<RoomScreen> {
     if (!mounted) return;
     final action = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
-          key: const Key('dress_sheet'),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: Column(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.88,
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
+              key: const Key('dress_sheet'),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1771,6 +1785,13 @@ class _RoomScreenState extends State<RoomScreen> {
                 label: const Text('Escolher imagem'),
               ),
               if (hasImage) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('dress_adjust_button'),
+                  onPressed: () => Navigator.of(sheetContext).pop('adjust'),
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Ajustar imagem'),
+                ),
                 const SizedBox(height: 8),
                 TextButton.icon(
                   key: const Key('dress_remove_button'),
@@ -1800,12 +1821,18 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ],
           ),
+            ),
+          ),
         ),
       ),
     );
     if (!mounted || action == null) return;
     if (action == 'portal') {
       await _openPortalPicker(pieceName, slug);
+      return;
+    }
+    if (action == 'adjust') {
+      await _openImageAdjustSheet(pieceName, slug);
       return;
     }
     if (action == 'remove') {
@@ -1815,6 +1842,47 @@ class _RoomScreenState extends State<RoomScreen> {
     final path = await _pickImagePath();
     if (!mounted || path == null) return;
     await _setPieceImage(slug, path);
+  }
+
+  Future<void> _openImageAdjustSheet(String pieceName, String slug) async {
+    final initial = _pieceAdjustments[slug] ?? const ImageUvAdjustment();
+    final result = await showModalBottomSheet<ImageUvAdjustment>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) =>
+          _ImageAdjustSheet(title: pieceName, initial: initial),
+    );
+    if (!mounted || result == null) return;
+    await _setPieceImageAdjustment(slug, result);
+  }
+
+  Future<void> _setPieceImageAdjustment(
+    String slug,
+    ImageUvAdjustment adjustment,
+  ) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
+    ScenePart? existing;
+    for (final part in parts) {
+      if (part.partType == slug) {
+        existing = part;
+        break;
+      }
+    }
+    if (existing == null || existing.id == null) return;
+    await DatabaseHelper.instance.updateScenePart(
+      _piecePart(
+        existing,
+        imagePath: existing.imagePath,
+        imageAdjustment: adjustment,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _pieceAdjustments[slug] = adjustment;
+      _hint = 'Ajuste de imagem salvo.';
+    });
   }
 
   String _portalPlaceDetail(Scene scene) {
@@ -2001,6 +2069,8 @@ class _RoomScreenState extends State<RoomScreen> {
         _hint = 'Imagem removida de: $pieceName.';
       } else {
         _pieceImagePaths[slug] = normalized;
+        _pieceAdjustments[slug] =
+            existing?.imageAdjustment ?? const ImageUvAdjustment();
         if (newImage != null) {
           _pieceImages[slug] = newImage;
         } else {
@@ -2016,6 +2086,7 @@ class _RoomScreenState extends State<RoomScreen> {
     ScenePart existing, {
     required String? imagePath,
     int? memoryId,
+    ImageUvAdjustment? imageAdjustment,
   }) {
     return ScenePart(
       id: existing.id,
@@ -2033,6 +2104,7 @@ class _RoomScreenState extends State<RoomScreen> {
       memoryId: memoryId ?? existing.memoryId,
       targetSceneId: existing.targetSceneId,
       zOrder: existing.zOrder,
+      imageAdjustment: imageAdjustment ?? existing.imageAdjustment,
     );
   }
 
@@ -2529,6 +2601,7 @@ class _RoomScreenState extends State<RoomScreen> {
                               _cam,
                               _pieceImages,
                               _pieceTargets.keys.toSet(),
+                              _pieceAdjustments,
                               _roomObjects,
                               _roomObjectImages,
                               {
@@ -2977,6 +3050,7 @@ class _RoomPainter extends CustomPainter {
     this.cam,
     this.images,
     this.portals,
+    this.adjustments,
     this.objects,
     this.objectImages,
     this.objectAspects,
@@ -2988,6 +3062,7 @@ class _RoomPainter extends CustomPainter {
   final _Camera cam;
   final Map<String, ui.Image> images;
   final Set<String> portals;
+  final Map<String, ImageUvAdjustment> adjustments;
   final List<RoomObject> objects;
   final Map<int, ui.Image> objectImages;
   final Map<int, double> objectAspects;
@@ -3069,10 +3144,13 @@ class _RoomPainter extends CustomPainter {
       p.at(0, p.h),
     ], Paint()..color = p.color);
 
-    final uvRect = ImageUvRect.cover(
-      faceAspectWOverH: p.w / p.h,
+    final adjustment = adjustments[slug] ?? const ImageUvAdjustment();
+    final faceAspect = p.w / p.h;
+    final uvRect = fitImageUvRect(
+      faceAspectWOverH: faceAspect,
       imageWidth: image.width.toDouble(),
       imageHeight: image.height.toDouble(),
+      fitMode: adjustment.fitMode,
     );
     final origin = _view(p.origin);
     final du = _viewDirection(_V(p.du.x * p.w, p.du.y * p.w, p.du.z * p.w));
@@ -3101,16 +3179,24 @@ class _RoomPainter extends CustomPainter {
         for (final vertex in [tri.a, tri.b, tri.c]) {
           positions.add(_project(_V(vertex.x, vertex.y, vertex.z), size, f));
           textureCoordinates.add(
-            vertexUvPixels(vertex, uvRect, roomFaceUvMapping),
+            adjustedVertexUvPixels(
+              vertex,
+              faceAspectWOverH: faceAspect,
+              imageWidth: image.width.toDouble(),
+              imageHeight: image.height.toDouble(),
+              mapping: roomFaceUvMapping,
+              adjustment: adjustment,
+            ),
           );
         }
         indices.addAll([base, base + 1, base + 2]);
       }
+      final tileMode = imageUvTileMode(adjustment.fitMode);
       final paint = Paint()
         ..shader = ui.ImageShader(
           image,
-          ui.TileMode.clamp,
-          ui.TileMode.clamp,
+          tileMode,
+          tileMode,
           Matrix4.identity().storage,
           filterQuality: ui.FilterQuality.medium,
         );
@@ -3634,4 +3720,256 @@ class _PlanPainter extends CustomPainter {
       oldDelegate.aspects != aspects ||
       oldDelegate.selectedObject != selectedObject ||
       oldDelegate.images != images;
+}
+
+
+class _ImageAdjustSheet extends StatefulWidget {
+  const _ImageAdjustSheet({required this.title, required this.initial});
+
+  final String title;
+  final ImageUvAdjustment initial;
+
+  @override
+  State<_ImageAdjustSheet> createState() => _ImageAdjustSheetState();
+}
+
+class _ImageAdjustSheetState extends State<_ImageAdjustSheet> {
+  late final TextEditingController _offsetX;
+  late final TextEditingController _offsetY;
+  late final TextEditingController _scale;
+  late final TextEditingController _rotation;
+  late String _fitMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _offsetX = TextEditingController(
+      text: _formatNumber(widget.initial.offsetX),
+    );
+    _offsetY = TextEditingController(
+      text: _formatNumber(widget.initial.offsetY),
+    );
+    _scale = TextEditingController(text: _formatNumber(widget.initial.scale));
+    _rotation = TextEditingController(
+      text: _formatNumber(widget.initial.rotationDeg),
+    );
+    _fitMode = normalizeImageFitMode(widget.initial.fitMode);
+  }
+
+  @override
+  void dispose() {
+    _offsetX.dispose();
+    _offsetY.dispose();
+    _scale.dispose();
+    _rotation.dispose();
+    super.dispose();
+  }
+
+  String _formatNumber(double value) {
+    final fixed = value.toStringAsFixed(2);
+    return fixed.endsWith('.00') ? fixed.substring(0, fixed.length - 3) : fixed;
+  }
+
+  double _parse(TextEditingController controller, double fallback) {
+    final text = controller.text.trim().replaceAll(',', '.');
+    return double.tryParse(text) ?? fallback;
+  }
+
+  void _nudge(
+    TextEditingController controller,
+    double delta,
+    double min,
+    double max, {
+    double fallback = 0,
+  }) {
+    final current = _parse(controller, fallback);
+    final next = (current + delta).clamp(min, max).toDouble();
+    setState(() {
+      controller.text = _formatNumber(next);
+    });
+  }
+
+  ImageUvAdjustment _value() {
+    return ImageUvAdjustment(
+      offsetX: _parse(_offsetX, 0).clamp(-2, 2).toDouble(),
+      offsetY: _parse(_offsetY, 0).clamp(-2, 2).toDouble(),
+      scale: _parse(_scale, 1).clamp(0.1, 4).toDouble(),
+      rotationDeg: _parse(_rotation, 0).clamp(-180, 180).toDouble(),
+      fitMode: _fitMode,
+    );
+  }
+
+  void _reset() {
+    setState(() {
+      _offsetX.text = '0';
+      _offsetY.text = '0';
+      _scale.text = '1';
+      _rotation.text = '0';
+      _fitMode = defaultImageFitMode;
+    });
+  }
+
+  Widget _fitChip(String mode, String label) {
+    return ChoiceChip(
+      key: Key('dress_uv_fit_$mode'),
+      label: Text(label),
+      selected: _fitMode == mode,
+      onSelected: (_) => setState(() => _fitMode = mode),
+    );
+  }
+
+  Widget _adjustRow({
+    required String keyBase,
+    required String label,
+    required TextEditingController controller,
+    required double step,
+    required double min,
+    required double max,
+    required double fallback,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 74,
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        IconButton(
+          key: Key('${keyBase}_minus'),
+          tooltip: 'Diminuir',
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: () => _nudge(
+            controller,
+            -step,
+            min,
+            max,
+            fallback: fallback,
+          ),
+        ),
+        Expanded(
+          child: TextField(
+            key: Key('${keyBase}_field'),
+            controller: controller,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            decoration: const InputDecoration(isDense: true),
+          ),
+        ),
+        IconButton(
+          key: Key('${keyBase}_plus'),
+          tooltip: 'Aumentar',
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: () => _nudge(
+            controller,
+            step,
+            min,
+            max,
+            fallback: fallback,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+          child: Column(
+            key: const Key('dress_uv_sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Ajustar imagem · ${widget.title}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  _fitChip('cover', 'Cobrir'),
+                  _fitChip('contain', 'Conter'),
+                  _fitChip('stretch', 'Esticar'),
+                  _fitChip('tile', 'Repetir'),
+                ],
+              ),
+              const SizedBox(height: 6),
+              _adjustRow(
+                keyBase: 'dress_uv_offset_x',
+                label: 'Desloc. X',
+                controller: _offsetX,
+                step: 0.05,
+                min: -2,
+                max: 2,
+                fallback: 0,
+              ),
+              _adjustRow(
+                keyBase: 'dress_uv_offset_y',
+                label: 'Desloc. Y',
+                controller: _offsetY,
+                step: 0.05,
+                min: -2,
+                max: 2,
+                fallback: 0,
+              ),
+              _adjustRow(
+                keyBase: 'dress_uv_scale',
+                label: 'Escala',
+                controller: _scale,
+                step: 0.1,
+                min: 0.1,
+                max: 4,
+                fallback: 1,
+              ),
+              _adjustRow(
+                keyBase: 'dress_uv_rotation',
+                label: 'Giro (°)',
+                controller: _rotation,
+                step: 15,
+                min: -180,
+                max: 180,
+                fallback: 0,
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const Key('dress_uv_reset'),
+                      onPressed: _reset,
+                      child: const Text('Padrão'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      key: const Key('dress_uv_apply'),
+                      onPressed: () => Navigator.of(context).pop(_value()),
+                      child: const Text('Aplicar ajuste'),
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                key: const Key('dress_uv_cancel'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

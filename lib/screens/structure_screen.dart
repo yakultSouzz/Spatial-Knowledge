@@ -10,6 +10,7 @@ import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/geometry/prefabs.dart';
 import 'package:ske/geometry/walk_world.dart';
+import 'package:ske/models/image_uv_adjustment.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
@@ -690,6 +691,7 @@ class _StructureScreenState extends State<StructureScreen> {
       color: result.color,
       linkKind: result.linkKind,
       linkedStructureId: result.linkedStructureId,
+      imageAdjustment: result.imageAdjustment,
       sortOrder: blocks.length,
     );
     final newId = await DatabaseHelper.instance.insertStructureBlock(created);
@@ -1468,6 +1470,7 @@ class _StructureScreenState extends State<StructureScreen> {
       color: result.color,
       linkKind: result.linkKind,
       linkedStructureId: result.linkedStructureId,
+      imageAdjustment: result.imageAdjustment,
       sortOrder: before.length,
     );
     final newId = await DatabaseHelper.instance.insertStructureBlock(created);
@@ -1509,6 +1512,9 @@ class _StructureScreenState extends State<StructureScreen> {
       linkKind: result.linkKind,
       linkedStructureId: result.linkedStructureId,
       clearLink: result.linkKind == null || result.linkedStructureId == null,
+      imageAdjustment: decorative
+          ? result.imageAdjustment
+          : block.imageAdjustment,
     );
     await DatabaseHelper.instance.updateStructureBlock(updated);
     _pushUndo(_UndoEntry(
@@ -3446,6 +3452,7 @@ class _ShapeFormResult {
     required this.doorFace,
     required this.linkKind,
     required this.linkedStructureId,
+    required this.imageAdjustment,
   });
 
   final String? label;
@@ -3463,6 +3470,7 @@ class _ShapeFormResult {
   final String? doorFace;
   final String? linkKind;
   final int? linkedStructureId;
+  final ImageUvAdjustment imageAdjustment;
 }
 
 class _ShapeFormSheet extends StatefulWidget {
@@ -3495,6 +3503,11 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
   late final TextEditingController _depth;
   late final TextEditingController _height;
   late final TextEditingController _rotation;
+  late final TextEditingController _uvOffsetX;
+  late final TextEditingController _uvOffsetY;
+  late final TextEditingController _uvScale;
+  late final TextEditingController _uvRotation;
+  late String _fitMode;
   String? _imagePath;
   int? _color;
   String? _doorFace;
@@ -3515,6 +3528,18 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
     _depth = TextEditingController(text: _formatMeasure(block?.sizeD ?? 3));
     _height = TextEditingController(text: _formatMeasure(block?.sizeH ?? 3));
     _rotation = TextEditingController(text: _formatMeasure(block?.rotY ?? 0));
+    final adjustment = block?.imageAdjustment ?? const ImageUvAdjustment();
+    _uvOffsetX = TextEditingController(
+      text: _formatMeasure(adjustment.offsetX),
+    );
+    _uvOffsetY = TextEditingController(
+      text: _formatMeasure(adjustment.offsetY),
+    );
+    _uvScale = TextEditingController(text: _formatMeasure(adjustment.scale));
+    _uvRotation = TextEditingController(
+      text: _formatMeasure(adjustment.rotationDeg),
+    );
+    _fitMode = normalizeImageFitMode(adjustment.fitMode);
     _imagePath = block?.imagePath;
     _color = block?.color;
     _doorFace = block?.doorFace;
@@ -3544,6 +3569,10 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
     _depth.dispose();
     _height.dispose();
     _rotation.dispose();
+    _uvOffsetX.dispose();
+    _uvOffsetY.dispose();
+    _uvScale.dispose();
+    _uvRotation.dispose();
     super.dispose();
   }
 
@@ -3566,6 +3595,43 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
     final value = _number(controller, min, min: min, max: max);
     final next = (value + delta).clamp(min, max).toDouble();
     setState(() => controller.text = _formatMeasure(next));
+  }
+
+  double _adjustNumber(
+    TextEditingController controller,
+    double fallback, {
+    required double min,
+    required double max,
+  }) {
+    final value = double.tryParse(controller.text.replaceAll(',', '.'));
+    return (value ?? fallback).clamp(min, max).toDouble();
+  }
+
+  void _adjustStep(
+    TextEditingController controller,
+    double delta, {
+    required double fallback,
+    required double min,
+    required double max,
+  }) {
+    final value = _adjustNumber(
+      controller,
+      fallback,
+      min: min,
+      max: max,
+    );
+    final next = (value + delta).clamp(min, max).toDouble();
+    setState(() => controller.text = _formatMeasure(next));
+  }
+
+  ImageUvAdjustment _imageAdjustmentValue() {
+    return ImageUvAdjustment(
+      offsetX: _adjustNumber(_uvOffsetX, 0, min: -2, max: 2),
+      offsetY: _adjustNumber(_uvOffsetY, 0, min: -2, max: 2),
+      scale: _adjustNumber(_uvScale, 1, min: 0.1, max: 4),
+      rotationDeg: _adjustNumber(_uvRotation, 0, min: -180, max: 180),
+      fitMode: _fitMode,
+    );
   }
 
   Future<void> _pickImage() async {
@@ -3604,6 +3670,9 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
         doorFace: widget.decorative ? null : _doorFace,
         linkKind: hasLink ? _linkKind : null,
         linkedStructureId: hasLink ? _linkedStructureId : null,
+        imageAdjustment: widget.decorative
+            ? _imageAdjustmentValue()
+            : (widget.block?.imageAdjustment ?? const ImageUvAdjustment()),
       ),
     );
   }
@@ -3918,6 +3987,117 @@ class _ShapeFormSheetState extends State<_ShapeFormSheet> {
                         ),
                       ],
               ),
+              if (widget.decorative)
+                _FormSection(
+                  title: 'Ajuste da imagem',
+                  children: [
+                    Wrap(
+                      key: const Key('shape_uv_fit_selector'),
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final entry in const {
+                          'cover': 'Cobrir',
+                          'contain': 'Conter',
+                          'stretch': 'Esticar',
+                          'tile': 'Repetir',
+                        }.entries)
+                          ChoiceChip(
+                            key: Key('shape_uv_fit_${entry.key}'),
+                            label: Text(entry.value),
+                            selected: _fitMode == entry.key,
+                            onSelected: (_) =>
+                                setState(() => _fitMode = entry.key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _StepperField(
+                      keyBase: 'shape_uv_offset_x',
+                      label: 'Desloc. X',
+                      controller: _uvOffsetX,
+                      onMinus: () => _adjustStep(
+                        _uvOffsetX,
+                        -0.05,
+                        fallback: 0,
+                        min: -2,
+                        max: 2,
+                      ),
+                      onPlus: () => _adjustStep(
+                        _uvOffsetX,
+                        0.05,
+                        fallback: 0,
+                        min: -2,
+                        max: 2,
+                      ),
+                      minusTooltip: 'Mover imagem para esquerda',
+                      plusTooltip: 'Mover imagem para direita',
+                    ),
+                    _StepperField(
+                      keyBase: 'shape_uv_offset_y',
+                      label: 'Desloc. Y',
+                      controller: _uvOffsetY,
+                      onMinus: () => _adjustStep(
+                        _uvOffsetY,
+                        -0.05,
+                        fallback: 0,
+                        min: -2,
+                        max: 2,
+                      ),
+                      onPlus: () => _adjustStep(
+                        _uvOffsetY,
+                        0.05,
+                        fallback: 0,
+                        min: -2,
+                        max: 2,
+                      ),
+                      minusTooltip: 'Mover imagem para cima',
+                      plusTooltip: 'Mover imagem para baixo',
+                    ),
+                    _StepperField(
+                      keyBase: 'shape_uv_scale',
+                      label: 'Escala',
+                      controller: _uvScale,
+                      onMinus: () => _adjustStep(
+                        _uvScale,
+                        -0.1,
+                        fallback: 1,
+                        min: 0.1,
+                        max: 4,
+                      ),
+                      onPlus: () => _adjustStep(
+                        _uvScale,
+                        0.1,
+                        fallback: 1,
+                        min: 0.1,
+                        max: 4,
+                      ),
+                      minusTooltip: 'Diminuir zoom',
+                      plusTooltip: 'Aumentar zoom',
+                    ),
+                    _StepperField(
+                      keyBase: 'shape_uv_rotation',
+                      label: 'Giro img. (°)',
+                      controller: _uvRotation,
+                      onMinus: () => _adjustStep(
+                        _uvRotation,
+                        -15,
+                        fallback: 0,
+                        min: -180,
+                        max: 180,
+                      ),
+                      onPlus: () => _adjustStep(
+                        _uvRotation,
+                        15,
+                        fallback: 0,
+                        min: -180,
+                        max: 180,
+                      ),
+                      minusTooltip: 'Girar -15°',
+                      plusTooltip: 'Girar +15°',
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
               Row(
                 children: [

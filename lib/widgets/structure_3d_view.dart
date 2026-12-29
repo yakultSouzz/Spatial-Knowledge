@@ -11,6 +11,7 @@ import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/geometry/shape_meshes.dart';
 import 'package:ske/geometry/walk_world.dart';
+import 'package:ske/models/image_uv_adjustment.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure_block.dart';
@@ -55,26 +56,21 @@ FaceUvMapping _outerUvMapping(String partType) => partType == 'piece_ceiling'
 Color _shapeColor(StructureBlock block) =>
     Color(block.color ?? IsekaiMoldColors.wallFront.toARGB32());
 
-ImageUvRect _shapeUvRect(
+double _shapeFaceAspect(
   ShapeMeshTriangle triangle,
   StructureBlock block,
   ui.Image image,
 ) {
   final width = image.width.toDouble();
   final height = image.height.toDouble();
-  if (triangle.part == 'shape_cylinder_side' ||
-      triangle.part == 'shape_cone_side' ||
-      triangle.part == 'shape_sphere') {
-    return ImageUvRect(left: 0, top: 0, width: width, height: height);
+  final mode = normalizeImageFitMode(block.imageAdjustment.fitMode);
+  if (triangle.part == 'shape_plane') {
+    return block.sizeW / math.max(block.sizeH, 1e-6);
   }
-  final aspect = triangle.part == 'shape_plane'
-      ? block.sizeW / math.max(block.sizeH, 1e-6)
-      : 1.0;
-  return ImageUvRect.cover(
-    faceAspectWOverH: aspect,
-    imageWidth: width,
-    imageHeight: height,
-  );
+  if (mode == 'tile') {
+    return math.pi * block.sizeW / math.max(block.sizeH, 1e-6);
+  }
+  return width / height;
 }
 
 double structureFocalFor(Size size) =>
@@ -882,21 +878,23 @@ class _StructurePainter extends CustomPainter {
       positions.addAll([a, b, c]);
       indices.addAll([base, base + 1, base + 2]);
       if (image != null) {
-        final rect = _shapeUvRect(triangle, block, image);
-        uvs.addAll([
-          Offset(
-            rect.left + triangle.a.uv.dx * rect.width,
-            rect.top + triangle.a.uv.dy * rect.height,
-          ),
-          Offset(
-            rect.left + triangle.b.uv.dx * rect.width,
-            rect.top + triangle.b.uv.dy * rect.height,
-          ),
-          Offset(
-            rect.left + triangle.c.uv.dx * rect.width,
-            rect.top + triangle.c.uv.dy * rect.height,
-          ),
-        ]);
+        for (final vertex in [triangle.a, triangle.b, triangle.c]) {
+          uvs.add(
+            adjustedVertexUvPixels(
+              FaceVertex3(
+                x: 0,
+                y: 0,
+                z: 0,
+                u: vertex.uv.dx,
+                v: vertex.uv.dy,
+              ),
+              faceAspectWOverH: _shapeFaceAspect(triangle, block, image),
+              imageWidth: image.width.toDouble(),
+              imageHeight: image.height.toDouble(),
+              adjustment: block.imageAdjustment,
+            ),
+          );
+        }
       }
       polygons.add([a, b, c]);
       shades.add(_shapeShade[triangle.part] ?? 0.1);
@@ -910,14 +908,15 @@ class _StructurePainter extends CustomPainter {
         textureCoordinates: uvs,
         indices: indices,
       );
+      final tileMode = imageUvTileMode(block.imageAdjustment.fitMode);
       canvas.drawVertices(
         vertices,
         ui.BlendMode.srcOver,
         Paint()
           ..shader = ui.ImageShader(
             image,
-            ui.TileMode.clamp,
-            ui.TileMode.clamp,
+            tileMode,
+            tileMode,
             Matrix4.identity().storage,
             filterQuality: ui.FilterQuality.medium,
           ),
@@ -1012,10 +1011,12 @@ class _StructurePainter extends CustomPainter {
     ScenePart part,
     ui.Image image,
   ) {
-    final uvRect = ImageUvRect.cover(
+    final adjustment = part.imageAdjustment;
+    final uvRect = fitImageUvRect(
       faceAspectWOverH: face.width / face.height,
       imageWidth: image.width.toDouble(),
       imageHeight: image.height.toDouble(),
+      fitMode: adjustment.fitMode,
     );
     final origin = camera.viewPoint(face.origin);
     final du = camera.viewDirection(face.du);
@@ -1047,7 +1048,16 @@ class _StructurePainter extends CustomPainter {
             size.height / 2 - vertex.y / vertex.z * focal,
           ),
         );
-        uvs.add(vertexUvPixels(vertex, uvRect, mapping));
+        uvs.add(
+          adjustedVertexUvPixels(
+            vertex,
+            faceAspectWOverH: face.width / face.height,
+            imageWidth: image.width.toDouble(),
+            imageHeight: image.height.toDouble(),
+            mapping: mapping,
+            adjustment: adjustment,
+          ),
+        );
       }
       final base = positions.length - 3;
       indices.addAll([base, base + 1, base + 2]);
@@ -1059,14 +1069,15 @@ class _StructurePainter extends CustomPainter {
         textureCoordinates: uvs,
         indices: indices,
       );
+      final tileMode = imageUvTileMode(adjustment.fitMode);
       canvas.drawVertices(
         vertices,
         ui.BlendMode.srcOver,
         Paint()
           ..shader = ui.ImageShader(
             image,
-            ui.TileMode.clamp,
-            ui.TileMode.clamp,
+            tileMode,
+            tileMode,
             Matrix4.identity().storage,
             filterQuality: ui.FilterQuality.medium,
           ),

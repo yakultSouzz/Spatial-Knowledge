@@ -13,7 +13,11 @@
 /// - Triangles are in order (a,b,c) in param space; clipped outputs preserve winding.
 library;
 
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:ske/models/image_uv_adjustment.dart';
 
 const double faceTextureEpsilon = 1e-9;
 
@@ -100,6 +104,127 @@ class ImageUvRect {
     final top = (imageHeight - drawH) / 2;
     return ImageUvRect(left: 0, top: top, width: imageWidth, height: drawH);
   }
+}
+
+ImageUvRect fitImageUvRect({
+  required double faceAspectWOverH,
+  required double imageWidth,
+  required double imageHeight,
+  String fitMode = defaultImageFitMode,
+}) {
+  if (imageWidth <= 0 ||
+      imageHeight <= 0 ||
+      faceAspectWOverH.isNaN ||
+      faceAspectWOverH.isInfinite ||
+      faceAspectWOverH <= 0) {
+    return const ImageUvRect(left: 0, top: 0, width: 0, height: 0);
+  }
+  final mode = normalizeImageFitMode(fitMode);
+  if (mode == 'stretch') {
+    return ImageUvRect(
+      left: 0,
+      top: 0,
+      width: imageWidth,
+      height: imageHeight,
+    );
+  }
+  if (mode == 'cover') {
+    return ImageUvRect.cover(
+      faceAspectWOverH: faceAspectWOverH,
+      imageWidth: imageWidth,
+      imageHeight: imageHeight,
+    );
+  }
+  if (mode == 'contain') {
+    final imageAspect = imageWidth / imageHeight;
+    if ((imageAspect - faceAspectWOverH).abs() < faceTextureEpsilon) {
+      return ImageUvRect(
+        left: 0,
+        top: 0,
+        width: imageWidth,
+        height: imageHeight,
+      );
+    }
+    if (faceAspectWOverH > imageAspect) {
+      final spanW = imageHeight * faceAspectWOverH;
+      return ImageUvRect(
+        left: (imageWidth - spanW) / 2,
+        top: 0,
+        width: spanW,
+        height: imageHeight,
+      );
+    }
+    final spanH = imageWidth / faceAspectWOverH;
+    return ImageUvRect(
+      left: 0,
+      top: (imageHeight - spanH) / 2,
+      width: imageWidth,
+      height: spanH,
+    );
+  }
+  final imageAspect = imageWidth / imageHeight;
+  final int tilesX;
+  final int tilesY;
+  if ((imageAspect - faceAspectWOverH).abs() < faceTextureEpsilon) {
+    tilesX = 1;
+    tilesY = 1;
+  } else if (faceAspectWOverH > imageAspect) {
+    tilesX = math.max(1, (faceAspectWOverH / imageAspect).round());
+    tilesY = 1;
+  } else {
+    tilesX = 1;
+    tilesY = math.max(1, (imageAspect / faceAspectWOverH).round());
+  }
+  return ImageUvRect(
+    left: 0,
+    top: 0,
+    width: imageWidth * tilesX,
+    height: imageHeight * tilesY,
+  );
+}
+
+ui.TileMode imageUvTileMode(String fitMode) {
+  return switch (normalizeImageFitMode(fitMode)) {
+    'tile' => ui.TileMode.repeated,
+    'contain' => ui.TileMode.decal,
+    _ => ui.TileMode.clamp,
+  };
+}
+
+Offset adjustedVertexUvPixels(
+  FaceVertex3 vertex, {
+  required double faceAspectWOverH,
+  required double imageWidth,
+  required double imageHeight,
+  FaceUvMapping mapping = const FaceUvMapping(),
+  ImageUvAdjustment adjustment = const ImageUvAdjustment(),
+}) {
+  final rect = fitImageUvRect(
+    faceAspectWOverH: faceAspectWOverH,
+    imageWidth: imageWidth,
+    imageHeight: imageHeight,
+    fitMode: adjustment.fitMode,
+  );
+  if (rect.width == 0 || rect.height == 0) {
+    return Offset.zero;
+  }
+  final cx = rect.left + rect.width / 2;
+  final cy = rect.top + rect.height / 2;
+  final px = rect.left + mapping.imageU(vertex.u) * rect.width;
+  final py = rect.top + mapping.imageV(vertex.v) * rect.height;
+  var dx = px - cx - adjustment.offsetX * rect.width;
+  var dy = py - cy - adjustment.offsetY * rect.height;
+  final radians = adjustment.rotationDeg * math.pi / 180;
+  if (radians != 0) {
+    final cosA = math.cos(radians);
+    final sinA = math.sin(radians);
+    final rx = dx * cosA + dy * sinA;
+    final ry = -dx * sinA + dy * cosA;
+    dx = rx;
+    dy = ry;
+  }
+  final scale = adjustment.scale > 0 ? adjustment.scale : 1.0;
+  return Offset(cx + dx / scale, cy + dy / scale);
 }
 
 List<FaceUvTriangle> subdivideFaceQuad({
