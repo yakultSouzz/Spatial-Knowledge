@@ -27,6 +27,22 @@ class BackupService {
 
     try {
       encoder.create(zipPath);
+      String? prepareImageValue(String? value) {
+        if (value == null || value.isEmpty || _isAssetOrUri(value)) {
+          return null;
+        }
+        final file = File(value);
+        if (!file.existsSync()) return null;
+        var archiveName = imageNames[value];
+        if (archiveName == null) {
+          imageIndex++;
+          archiveName =
+              'images/${imageIndex}_${_safeFileName(p.basename(value))}';
+          imageNames[value] = archiveName;
+        }
+        return archiveName;
+      }
+
       void prepareList(String key, String field) {
         final rows = backup[key];
         if (rows is! List) {
@@ -37,21 +53,9 @@ class BackupService {
             continue;
           }
           final value = row[field];
-          if (value is! String || value.isEmpty || _isAssetOrUri(value)) {
-            continue;
-          }
-          final file = File(value);
-          if (!file.existsSync()) {
-            continue;
-          }
-          var archiveName = imageNames[value];
-          if (archiveName == null) {
-            imageIndex++;
-            archiveName =
-                'images/${imageIndex}_${_safeFileName(p.basename(value))}';
-            imageNames[value] = archiveName;
-          }
-          row[field] = archiveName;
+          if (value is! String) continue;
+          final archiveName = prepareImageValue(value);
+          if (archiveName != null) row[field] = archiveName;
         }
       }
 
@@ -62,6 +66,30 @@ class BackupService {
       prepareList('cutouts', 'image_path');
       prepareList('roomObjects', 'image_path');
       prepareList('objectMemories', 'image_path');
+      final customPrefabs = backup['customPrefabs'];
+      if (customPrefabs is List) {
+        for (final row in customPrefabs) {
+          if (row is! Map) continue;
+          final raw = row['blocks_json'];
+          if (raw is! String || raw.isEmpty) continue;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is! List) continue;
+            var changed = false;
+            for (final entry in decoded) {
+              if (entry is! Map) continue;
+              final value = entry['image_path'];
+              if (value is! String) continue;
+              final archiveName = prepareImageValue(value);
+              if (archiveName != null) {
+                entry['image_path'] = archiveName;
+                changed = true;
+              }
+            }
+            if (changed) row['blocks_json'] = jsonEncode(decoded);
+          } catch (_) {}
+        }
+      }
 
       for (final entry in imageNames.entries) {
         await encoder.addFile(File(entry.key), entry.value);
@@ -203,6 +231,23 @@ class BackupService {
       collect('cutouts', 'image_path');
       collect('roomObjects', 'image_path');
       collect('objectMemories', 'image_path');
+      final customPrefabs = decoded['customPrefabs'];
+      if (customPrefabs is List) {
+        for (final row in customPrefabs) {
+          if (row is! Map) continue;
+          final raw = row['blocks_json'];
+          if (raw is! String || raw.isEmpty) continue;
+          try {
+            final blocks = jsonDecode(raw);
+            if (blocks is! List) continue;
+            for (final block in blocks) {
+              if (block is Map && block['image_path'] is String) {
+                result.add(block['image_path'] as String);
+              }
+            }
+          } catch (_) {}
+        }
+      }
       return result;
     } catch (_) {
       throw const ImportException('backup.json inválido');
@@ -236,6 +281,28 @@ class BackupService {
     rewrite('cutouts', 'image_path');
     rewrite('roomObjects', 'image_path');
     rewrite('objectMemories', 'image_path');
+    final customPrefabs = backup['customPrefabs'];
+    if (customPrefabs is List) {
+      for (final row in customPrefabs) {
+        if (row is! Map) continue;
+        final raw = row['blocks_json'];
+        if (raw is! String || raw.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is! List) continue;
+          var changed = false;
+          for (final entry in decoded) {
+            if (entry is! Map) continue;
+            final value = entry['image_path'];
+            if (value is String && imageMap.containsKey(value)) {
+              entry['image_path'] = imageMap[value];
+              changed = true;
+            }
+          }
+          if (changed) row['blocks_json'] = jsonEncode(decoded);
+        } catch (_) {}
+      }
+    }
   }
 
   String _safeArchiveName(String name) {

@@ -9,6 +9,7 @@ import 'package:ske/models/cutout.dart';
 import 'package:ske/models/folder.dart';
 import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
+import 'package:ske/models/custom_prefab.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/memory.dart';
 import 'package:ske/models/note.dart';
@@ -40,7 +41,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 18,
+        version: 19,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -51,7 +52,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 18,
+        version: 19,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -62,7 +63,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 18,
+      version: 19,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -231,6 +232,27 @@ class DatabaseHelper {
       await _addImageAdjustmentColumns(db, 'scene_parts');
       await _addImageAdjustmentColumns(db, 'structure_blocks');
     }
+    if (oldVersion < 19) {
+      await _createCustomPrefabTable(db);
+    }
+  }
+
+  Future<void> _createCustomPrefabTable(Database db) async {
+    final exists = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      ['custom_prefabs'],
+    );
+    if (exists.isNotEmpty) return;
+    await db.execute('''
+      CREATE TABLE custom_prefabs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'medium',
+        blocks_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> _addImageAdjustmentColumns(Database db, String table) async {
@@ -941,6 +963,7 @@ class DatabaseHelper {
     await _createCutoutTables(db);
     await _createObjectMemoryTable(db);
     await _createNoteRouteTables(db);
+    await _createCustomPrefabTable(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -2114,6 +2137,46 @@ class DatabaseHelper {
     });
   }
 
+  Future<List<CustomPrefab>> getCustomPrefabs() async {
+    final db = await database;
+    final rows = await db.query('custom_prefabs', orderBy: 'id ASC');
+    return rows.map((row) => CustomPrefab.fromMap(row)).toList();
+  }
+
+  Future<CustomPrefab?> getCustomPrefabById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'custom_prefabs',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return CustomPrefab.fromMap(rows.first);
+  }
+
+  Future<int> insertCustomPrefab(CustomPrefab prefab) async {
+    final db = await database;
+    return db.insert('custom_prefabs', prefab.toMap());
+  }
+
+  Future<int> updateCustomPrefab(CustomPrefab prefab) async {
+    final id = prefab.id;
+    if (id == null) return 0;
+    final db = await database;
+    return db.update(
+      'custom_prefabs',
+      prefab.toMap(),
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteCustomPrefab(int id) async {
+    final db = await database;
+    return db.delete('custom_prefabs', where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<int> updateStructureBlock(StructureBlock block) async {
     final id = block.id;
     if (id == null) return 0;
@@ -2358,9 +2421,11 @@ class DatabaseHelper {
     List<Map<String, dynamic>> notes = const [],
     List<Map<String, dynamic>> routes = const [],
     List<Map<String, dynamic>> routeStops = const [],
+    List<Map<String, dynamic>> customPrefabs = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete('custom_prefabs');
       await txn.delete('route_stops');
       await txn.delete('routes');
       await txn.delete('notes');
@@ -2473,6 +2538,17 @@ class DatabaseHelper {
         row['updated_at'] ??= now;
         await txn.insert('route_stops', row);
       }
+      for (final prefab in customPrefabs) {
+        final row = Map<String, dynamic>.from(prefab);
+        row['name'] ??= 'Prefab';
+        row['category'] = normalizeCustomPrefabCategory(
+          row['category'] as String?,
+        );
+        row['blocks_json'] ??= '[]';
+        row['created_at'] ??= now;
+        row['updated_at'] ??= now;
+        await txn.insert('custom_prefabs', row);
+      }
     });
   }
 
@@ -2560,9 +2636,10 @@ class DatabaseHelper {
       'route_stops',
       orderBy: 'route_id ASC, position ASC, id ASC',
     );
+    final customPrefabs = await db.query('custom_prefabs', orderBy: 'id ASC');
 
     final backup = <String, dynamic>{
-      'version': 14,
+      'version': 15,
       'exportedAt': DateTime.now().toIso8601String(),
       'worlds': worlds,
       'folders': folders,
@@ -2579,6 +2656,7 @@ class DatabaseHelper {
       'notes': notes,
       'routes': routes,
       'routeStops': routeStops,
+      'customPrefabs': customPrefabs,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

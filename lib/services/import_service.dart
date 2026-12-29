@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/custom_prefab.dart';
 import 'package:ske/models/image_uv_adjustment.dart';
 
 class ImportException implements Exception {
@@ -32,6 +33,7 @@ class BackupPreview {
   final int noteCount;
   final int routeCount;
   final int routeStopCount;
+  final int customPrefabCount;
   final List<String> warnings;
 
   const BackupPreview({
@@ -54,6 +56,7 @@ class BackupPreview {
     this.noteCount = 0,
     this.routeCount = 0,
     this.routeStopCount = 0,
+    this.customPrefabCount = 0,
     required this.warnings,
   });
 }
@@ -75,6 +78,7 @@ class ParsedBackup {
   final List<Map<String, dynamic>> notes;
   final List<Map<String, dynamic>> routes;
   final List<Map<String, dynamic>> routeStops;
+  final List<Map<String, dynamic>> customPrefabs;
 
   const ParsedBackup({
     required this.preview,
@@ -93,6 +97,7 @@ class ParsedBackup {
     this.notes = const [],
     this.routes = const [],
     this.routeStops = const [],
+    this.customPrefabs = const [],
   });
 }
 
@@ -251,6 +256,15 @@ class ImportService {
     'fit_mode',
   };
 
+  static const Set<String> _customPrefabColumns = {
+    'id',
+    'name',
+    'category',
+    'blocks_json',
+    'created_at',
+    'updated_at',
+  };
+
   static const Set<String> _cutoutColumns = {
     'id',
     'name',
@@ -376,7 +390,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 14) {
+    if (version < 1 || version > 15) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -396,6 +410,9 @@ class ImportService {
         : <Map<String, dynamic>>[];
     final rawRouteStops = version >= 13
         ? _readOptionalList(decoded, 'routeStops', _routeStopColumns)
+        : <Map<String, dynamic>>[];
+    final rawCustomPrefabs = version >= 15
+        ? _readOptionalList(decoded, 'customPrefabs', _customPrefabColumns)
         : <Map<String, dynamic>>[];
 
     final rawScenes = _readList(decoded, 'scenes', _sceneColumns);
@@ -464,6 +481,11 @@ class ImportService {
       _objectMemoryColumns,
     );
     _validateObjectMemories(objectMemories);
+    final customPrefabData = _prepareCustomPrefabs(
+      rawCustomPrefabs,
+      sceneIds: scenes.map((row) => row['id'] as int).toSet(),
+    );
+    final customPrefabs = customPrefabData.prefabs;
 
     _validatePkUniqueness(scenes, 'id', 'scenes');
     _validatePkUniqueness(hotspots, 'id', 'hotspots');
@@ -740,6 +762,36 @@ class ImportService {
         'inválido(s) — usando padrão.',
       );
     }
+    if (customPrefabData.dropped > 0) {
+      warnings.add(
+        '${customPrefabData.dropped} prefab(s) customizado(s) inválido(s) — '
+        'ignorado(s).',
+      );
+    }
+    if (customPrefabData.invalidCategories > 0) {
+      warnings.add(
+        '${customPrefabData.invalidCategories} categoria(s) de prefab '
+        'inválida(s) — usando médio.',
+      );
+    }
+    if (customPrefabData.invalidBlocks > 0) {
+      warnings.add(
+        '${customPrefabData.invalidBlocks} bloco(s) de prefab customizado '
+        'inválido(s) — ajustado(s).',
+      );
+    }
+    if (customPrefabData.missingImages > 0) {
+      warnings.add(
+        '${customPrefabData.missingImages} imagem(ns) de prefab customizado '
+        'ausente(s) — campo limpo.',
+      );
+    }
+    if (customPrefabData.invalidAdjustments > 0) {
+      warnings.add(
+        '${customPrefabData.invalidAdjustments} ajuste(s) de imagem de prefab '
+        'customizado inválido(s) — usando padrão.',
+      );
+    }
     if (organization.invalidWorldFolders > 0) {
       warnings.add(
         '${organization.invalidWorldFolders} pasta(s) com mundo inexistente — '
@@ -823,6 +875,7 @@ class ImportService {
         noteCount: noteRouteData.notes.length,
         routeCount: noteRouteData.routes.length,
         routeStopCount: noteRouteData.routeStops.length,
+        customPrefabCount: customPrefabData.prefabs.length,
         warnings: warnings,
       ),
       scenes: preparedScenes,
@@ -840,6 +893,7 @@ class ImportService {
       notes: noteRouteData.notes,
       routes: noteRouteData.routes,
       routeStops: noteRouteData.routeStops,
+      customPrefabs: customPrefabs,
     );
   }
 
@@ -1246,6 +1300,7 @@ class ImportService {
       notes: backup.notes,
       routes: backup.routes,
       routeStops: backup.routeStops,
+      customPrefabs: backup.customPrefabs,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -1256,6 +1311,195 @@ class ImportService {
       importedRoutes: backup.routes.length,
       importedRouteStops: backup.routeStops.length,
     );
+  }
+
+  _CustomPrefabData _prepareCustomPrefabs(
+    List<Map<String, dynamic>> raw, {
+    required Set<int> sceneIds,
+  }) {
+    final prepared = <Map<String, dynamic>>[];
+    var dropped = 0;
+    var invalidCategories = 0;
+    var invalidBlocks = 0;
+    var missingImages = 0;
+    var invalidAdjustments = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final row = Map<String, dynamic>.from(raw[i]);
+      final id = row['id'];
+      if (id is! int) {
+        throw ImportException('customPrefabs[$i].id inválido: $id');
+      }
+      final name = row['name'];
+      if (name is! String || name.trim().isEmpty) {
+        throw ImportException('customPrefabs[$i].name inválido: $name');
+      }
+      final created = row['created_at'];
+      final updated = row['updated_at'];
+      if (created is! String ||
+          DateTime.tryParse(created) == null ||
+          updated is! String ||
+          DateTime.tryParse(updated) == null) {
+        throw ImportException('customPrefabs[$i] tem datas inválidas');
+      }
+      final rawCategory = row['category'];
+      if (rawCategory is String &&
+          customPrefabCategories.contains(rawCategory.trim().toLowerCase())) {
+        row['category'] = rawCategory.trim().toLowerCase();
+      } else {
+        row['category'] = defaultCustomPrefabCategory;
+        if (rawCategory != null) invalidCategories++;
+      }
+      final rawBlocks = row['blocks_json'];
+      Object? decoded;
+      if (rawBlocks is String) {
+        try {
+          decoded = jsonDecode(rawBlocks);
+        } catch (_) {
+          decoded = null;
+        }
+      }
+      if (decoded is! List || decoded.isEmpty) {
+        dropped++;
+        continue;
+      }
+      final blocks = <Map<String, dynamic>>[];
+      for (var j = 0; j < decoded.length; j++) {
+        final entry = decoded[j];
+        if (entry is! Map) {
+          invalidBlocks++;
+          continue;
+        }
+        final block = _sanitizeCustomPrefabBlock(
+          Map<String, dynamic>.from(entry),
+          label: 'customPrefabs[$i].blocks[$j]',
+          sceneIds: sceneIds,
+          onInvalidBlock: () => invalidBlocks++,
+          onMissingImage: () => missingImages++,
+          onInvalidAdjustment: () => invalidAdjustments++,
+        );
+        if (block != null) blocks.add(block);
+      }
+      if (blocks.isEmpty) {
+        dropped++;
+        continue;
+      }
+      row['name'] = name.trim();
+      row['blocks_json'] = jsonEncode(blocks);
+      prepared.add(row);
+    }
+    _validatePkUniqueness(prepared, 'id', 'custom_prefabs');
+    return _CustomPrefabData(
+      prefabs: prepared,
+      dropped: dropped,
+      invalidCategories: invalidCategories,
+      invalidBlocks: invalidBlocks,
+      missingImages: missingImages,
+      invalidAdjustments: invalidAdjustments,
+    );
+  }
+
+  Map<String, dynamic>? _sanitizeCustomPrefabBlock(
+    Map<String, dynamic> source, {
+    required String label,
+    required Set<int> sceneIds,
+    required void Function() onInvalidBlock,
+    required void Function() onMissingImage,
+    required void Function() onInvalidAdjustment,
+  }) {
+    void number(
+      String key,
+      double fallback, {
+      double min = double.negativeInfinity,
+      double max = double.infinity,
+    }) {
+      final value = source[key];
+      if (value == null) {
+        source[key] = fallback;
+        return;
+      }
+      if (value is! num || !value.toDouble().isFinite) {
+        source[key] = fallback;
+        onInvalidBlock();
+        return;
+      }
+      final clamped = value.toDouble().clamp(min, max).toDouble();
+      if (clamped != value.toDouble()) onInvalidBlock();
+      source[key] = clamped;
+    }
+
+    number('pos_x', 0);
+    number('pos_y', 0);
+    number('pos_z', 0);
+    number('rot_y', 0, min: -180, max: 180);
+    number('size_w', 1, min: 0.01, max: 1000);
+    number('size_d', 1, min: 0.01, max: 1000);
+    number('size_h', 1, min: 0.01, max: 1000);
+    final rawShape = source['shape'];
+    if (rawShape is String &&
+        (rawShape == 'box' || _structureBlockShapes.contains(rawShape))) {
+      source['shape'] = rawShape;
+    } else {
+      source['shape'] = 'box';
+      if (rawShape != null) onInvalidBlock();
+    }
+    if (source['label'] != null && source['label'] is! String) {
+      source['label'] = null;
+      onInvalidBlock();
+    }
+    if (source['color'] != null && source['color'] is! int) {
+      source['color'] = null;
+      onInvalidBlock();
+    }
+    final imagePath = source['image_path'];
+    if (imagePath is String && imagePath.isNotEmpty) {
+      final path = imagePath.replaceAll('\\', '/');
+      if (path.split('/').any((part) => part == '..') ||
+          !_isAssetOrUri(imagePath) && !File(imagePath).existsSync()) {
+        source['image_path'] = null;
+        onMissingImage();
+      }
+    } else if (imagePath != null && imagePath is! String) {
+      source['image_path'] = null;
+      onInvalidBlock();
+    }
+    // Non-numeric UV fields become defaults instead of rejecting the prefab.
+    for (final key in const ['offset_x', 'offset_y', 'scale', 'rotation_deg']) {
+      final value = source[key];
+      if (value != null &&
+          (value is! num || !value.toDouble().isFinite)) {
+        source[key] = null;
+        onInvalidAdjustment();
+      }
+    }
+    final rawFit = source['fit_mode'];
+    if (rawFit != null && rawFit is! String) {
+      source['fit_mode'] = null;
+      onInvalidAdjustment();
+    }
+    _normalizeImageAdjustment(
+      source,
+      label: label,
+      index: 0,
+      onSanitized: onInvalidAdjustment,
+    );
+    return {
+      'shape': source['shape'],
+      'label': source['label'],
+      'pos_x': source['pos_x'],
+      'pos_y': source['pos_y'],
+      'pos_z': source['pos_z'],
+      'rot_y': source['rot_y'],
+      'size_w': source['size_w'],
+      'size_d': source['size_d'],
+      'size_h': source['size_h'],
+      'image_path': source['image_path'],
+      'color': source['color'],
+      'offset_x': source['offset_x'],
+      'offset_y': source['offset_y'],
+      'scale': source['scale'],
+      'rotation_deg': source['rotation_deg'],
+      'fit_mode': source['fit_mode'],
+    };
   }
 
   List<Map<String, dynamic>> _readOptionalList(
@@ -1697,5 +1941,24 @@ class _NoteRouteData {
     required this.invalidNoteFolders,
     required this.invalidRouteWorlds,
     required this.orphanRouteStops,
+  });
+}
+
+
+class _CustomPrefabData {
+  final List<Map<String, dynamic>> prefabs;
+  final int dropped;
+  final int invalidCategories;
+  final int invalidBlocks;
+  final int missingImages;
+  final int invalidAdjustments;
+
+  const _CustomPrefabData({
+    required this.prefabs,
+    required this.dropped,
+    required this.invalidCategories,
+    required this.invalidBlocks,
+    required this.missingImages,
+    required this.invalidAdjustments,
   });
 }
