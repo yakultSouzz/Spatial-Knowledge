@@ -10,6 +10,7 @@ import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/geometry/outer_faces.dart';
 import 'package:ske/geometry/prefabs.dart';
 import 'package:ske/geometry/walk_world.dart';
+import 'package:ske/models/custom_prefab.dart';
 import 'package:ske/models/image_uv_adjustment.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
@@ -1150,54 +1151,302 @@ class _StructureScreenState extends State<StructureScreen> {
   }
 
   Future<void> _showPrefabSheet() async {
+    var customPrefabs = await DatabaseHelper.instance.getCustomPrefabs();
+    if (!mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.8,
       ),
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          key: const Key('prefab_sheet'),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Prefabs',
-                style: TextStyle(
-                  fontFamily: isekaiSerif,
-                  fontSize: 18,
-                  color: IsekaiColors.goldSoft,
-                ),
-              ),
-              const SizedBox(height: 8),
-              for (final prefab in prefabCatalog)
-                ListTile(
-                  key: Key('prefab_option_${prefab.key}'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  leading: Icon(_prefabIcon(prefab.key)),
-                  title: Text(prefab.name),
-                  subtitle: Text(
-                    '${prefab.blocks.length} blocos • ${prefab.description}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          Future<void> saveFromSheet(bool selectedOnly) async {
+            final saved = await _saveCustomPrefab(
+              sheetContext,
+              selectedOnly: selectedOnly,
+            );
+            if (saved != null && mounted) {
+              setSheetState(() {
+                customPrefabs = <CustomPrefab>[...customPrefabs, saved];
+              });
+            }
+          }
+
+          Future<void> renameFromSheet(CustomPrefab prefab) async {
+            final updated = await _renameCustomPrefab(sheetContext, prefab);
+            if (updated != null && mounted) {
+              setSheetState(() {
+                customPrefabs = [
+                  for (final item in customPrefabs)
+                    if (item.id == updated.id) updated else item,
+                ];
+              });
+            }
+          }
+
+          Future<void> deleteFromSheet(CustomPrefab prefab) async {
+            final deleted = await _deleteCustomPrefab(sheetContext, prefab);
+            if (deleted && mounted) {
+              setSheetState(() {
+                customPrefabs = [
+                  for (final item in customPrefabs)
+                    if (item.id != prefab.id) item,
+                ];
+              });
+            }
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              key: const Key('prefab_sheet'),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Prefabs',
+                    style: TextStyle(
+                      fontFamily: isekaiSerif,
+                      fontSize: 18,
+                      color: IsekaiColors.goldSoft,
+                    ),
                   ),
-                  onTap: () => Navigator.of(sheetContext).pop(prefab.key),
-                ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      key: const Key('prefab_save_selected_button'),
+                      onPressed: _selectedBlockId == null
+                          ? null
+                          : () => saveFromSheet(true),
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Salvar seleção como prefab'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      key: const Key('prefab_save_structure_button'),
+                      onPressed: () => saveFromSheet(false),
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: const Text('Salvar estrutura como prefab'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (customPrefabs.isNotEmpty) ...[
+                    const Text(
+                      'Meus prefabs',
+                      style: TextStyle(
+                        fontFamily: isekaiSerif,
+                        fontSize: 15,
+                        color: IsekaiColors.goldSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final prefab in customPrefabs)
+                      ListTile(
+                        key: Key('prefab_option_custom_${prefab.id ?? 0}'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                        ),
+                        leading: const Icon(Icons.bookmark_outline),
+                        title: Text(prefab.name),
+                        subtitle: Text(
+                          '${customPrefabCategoryLabel(prefab.category)} • '
+                          '${prefab.blocks.length} blocos',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: Key(
+                                'prefab_rename_${prefab.id ?? 0}',
+                              ),
+                              tooltip: 'Renomear prefab',
+                              onPressed: () => renameFromSheet(prefab),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              key: Key(
+                                'prefab_delete_${prefab.id ?? 0}',
+                              ),
+                              tooltip: 'Excluir prefab',
+                              onPressed: () => deleteFromSheet(prefab),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                        onTap: () => Navigator.of(
+                          sheetContext,
+                        ).pop('custom_${prefab.id ?? 0}'),
+                      ),
+                    Divider(color: IsekaiColors.gold.withValues(alpha: 0.3)),
+                  ],
+                  const Text(
+                    'Nativos',
+                    style: TextStyle(
+                      fontFamily: isekaiSerif,
+                      fontSize: 15,
+                      color: IsekaiColors.goldSoft,
+                    ),
+                  ),
+                  for (final prefab in prefabCatalog)
+                    ListTile(
+                      key: Key('prefab_option_${prefab.key}'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: Icon(_prefabIcon(prefab.key)),
+                      title: Text(prefab.name),
+                      subtitle: Text(
+                        '${prefab.blocks.length} blocos • ${prefab.description}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () =>
+                          Navigator.of(sheetContext).pop(prefab.key),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
     if (!mounted || choice == null) return;
+    if (choice.startsWith('custom_')) {
+      final id = int.tryParse(choice.substring('custom_'.length));
+      if (id != null) await _addCustomPrefab(id);
+      return;
+    }
     await _addPrefab(choice);
+  }
+
+  Future<({String name, String category})?> _showCustomPrefabDialog(
+    BuildContext dialogContext, {
+    required String title,
+    String initialName = '',
+    String initialCategory = defaultCustomPrefabCategory,
+  }) {
+    return showDialog<({String name, String category})>(
+      context: dialogContext,
+      builder: (_) => _CustomPrefabDialog(
+        title: title,
+        initialName: initialName,
+        initialCategory: initialCategory,
+      ),
+    );
+  }
+
+  Future<CustomPrefab?> _saveCustomPrefab(
+    BuildContext dialogContext, {
+    required bool selectedOnly,
+  }) async {
+    final blocks = await DatabaseHelper.instance.getBlocksForStructure(
+      widget.structureId,
+    );
+    final source = selectedOnly
+        ? blocks.where((block) => block.id == _selectedBlockId).toList()
+        : blocks.where((block) => block.sceneId == null).toList();
+    if (source.isEmpty) {
+      if (mounted) {
+        showIsekaiMessage(
+          context,
+          selectedOnly
+              ? 'Selecione um bloco para salvar.'
+              : 'Adicione formas antes de salvar um prefab.',
+        );
+      }
+      return null;
+    }
+    if (!mounted || !dialogContext.mounted) return null;
+    final details = await _showCustomPrefabDialog(
+      dialogContext,
+      title: selectedOnly
+          ? 'Salvar seleção como prefab'
+          : 'Salvar estrutura como prefab',
+    );
+    if (details == null || !mounted) return null;
+    final now = DateTime.now();
+    final prefab = CustomPrefab(
+      name: details.name,
+      category: details.category,
+      blocks: normalizePrefabBlocks(source),
+      createdAt: now,
+      updatedAt: now,
+    );
+    final id = await DatabaseHelper.instance.insertCustomPrefab(prefab);
+    if (mounted) showIsekaiMessage(context, 'Prefab salvo');
+    return prefab.copyWith(id: id);
+  }
+
+  Future<CustomPrefab?> _renameCustomPrefab(
+    BuildContext dialogContext,
+    CustomPrefab prefab,
+  ) async {
+    final details = await _showCustomPrefabDialog(
+      dialogContext,
+      title: 'Renomear prefab',
+      initialName: prefab.name,
+      initialCategory: prefab.category,
+    );
+    if (details == null || !mounted) return null;
+    final updated = prefab.copyWith(
+      name: details.name,
+      category: details.category,
+      updatedAt: DateTime.now(),
+    );
+    await DatabaseHelper.instance.updateCustomPrefab(updated);
+    if (mounted) showIsekaiMessage(context, 'Prefab atualizado');
+    return updated;
+  }
+
+  Future<bool> _deleteCustomPrefab(
+    BuildContext dialogContext,
+    CustomPrefab prefab,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: dialogContext,
+      builder: (context) => AlertDialog(
+        key: const Key('prefab_delete_dialog'),
+        title: const Text('Excluir prefab'),
+        content: Text('Excluir "${prefab.name}" da biblioteca?'),
+        actions: [
+          TextButton(
+            key: const Key('prefab_delete_cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('prefab_delete_confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || prefab.id == null || !mounted) return false;
+    await DatabaseHelper.instance.deleteCustomPrefab(prefab.id!);
+    if (mounted) showIsekaiMessage(context, 'Prefab excluído');
+    return true;
+  }
+
+  Future<void> _addCustomPrefab(int id) async {
+    final prefab = await DatabaseHelper.instance.getCustomPrefabById(id);
+    if (prefab == null || prefab.blocks.isEmpty) return;
+    await _addPrefabTemplate(customPrefabTemplate(prefab));
   }
 
   Future<void> _addPrefab(String key) async {
     final prefab = prefabByKey(key);
     if (prefab == null) return;
+    await _addPrefabTemplate(prefab);
+  }
+
+  Future<void> _addPrefabTemplate(PrefabTemplate prefab) async {
     final blocks = await DatabaseHelper.instance.getBlocksForStructure(
       widget.structureId,
     );
@@ -4302,4 +4551,98 @@ class _StructureData {
     required this.parts,
     required this.structures,
   });
+}
+
+
+class _CustomPrefabDialog extends StatefulWidget {
+  final String title;
+  final String initialName;
+  final String initialCategory;
+
+  const _CustomPrefabDialog({
+    required this.title,
+    required this.initialName,
+    required this.initialCategory,
+  });
+
+  @override
+  State<_CustomPrefabDialog> createState() => _CustomPrefabDialogState();
+}
+
+class _CustomPrefabDialogState extends State<_CustomPrefabDialog> {
+  late final TextEditingController _controller;
+  late String _category;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+    _category = normalizeCustomPrefabCategory(widget.initialCategory);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('prefab_name_dialog'),
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const Key('prefab_name_field'),
+              controller: _controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(labelText: 'Nome'),
+            ),
+            const SizedBox(height: 12),
+            const Text('Escala'),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final entry in const [
+                  ('small', 'Pequeno'),
+                  ('medium', 'Médio'),
+                  ('large', 'Grande'),
+                ])
+                  ChoiceChip(
+                    key: Key('prefab_scale_${entry.$1}'),
+                    label: Text(entry.$2),
+                    selected: _category == entry.$1,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    onSelected: (_) => setState(() => _category = entry.$1),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('prefab_name_cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('prefab_name_save'),
+          onPressed: () {
+            final name = _controller.text.trim();
+            if (name.isEmpty) return;
+            Navigator.of(context).pop((name: name, category: _category));
+          },
+          child: const Text('Salvar'),
+        ),
+      ],
+    );
+  }
 }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:ske/geometry/block_snap.dart';
+import 'package:ske/models/custom_prefab.dart';
 import 'package:ske/models/structure_block.dart';
 
 const int _kStone = 0xFF6B6F76;
@@ -391,14 +392,56 @@ PrefabTemplate? prefabByKey(String key) {
   return null;
 }
 
-PrefabBounds prefabBoundsOf(PrefabTemplate prefab) {
+PrefabTemplate customPrefabTemplate(CustomPrefab prefab) {
+  return PrefabTemplate(
+    key: 'custom_${prefab.id ?? 0}',
+    name: prefab.name,
+    description:
+        '${customPrefabCategoryLabel(prefab.category)} • ${prefab.blocks.length} blocos',
+    blocks: prefab.blocks,
+  );
+}
+
+List<StructureBlock> normalizePrefabBlocks(
+  Iterable<StructureBlock> source,
+) {
+  final blocks = source.toList();
+  if (blocks.isEmpty) return const <StructureBlock>[];
+  final bounds = prefabBoundsForBlocks(blocks);
+  final centerX = (bounds.minX + bounds.maxX) / 2;
+  final centerZ = (bounds.minZ + bounds.maxZ) / 2;
+  return <StructureBlock>[
+    for (var i = 0; i < blocks.length; i++)
+      StructureBlock(
+        structureId: 0,
+        shape: blocks[i].shape,
+        label: blocks[i].label,
+        posX: blocks[i].posX - centerX,
+        posY: blocks[i].posY - bounds.minY,
+        posZ: blocks[i].posZ - centerZ,
+        rotY: blocks[i].rotY,
+        sizeW: blocks[i].sizeW,
+        sizeD: blocks[i].sizeD,
+        sizeH: blocks[i].sizeH,
+        sortOrder: i,
+        imagePath: blocks[i].imagePath,
+        color: blocks[i].color,
+        imageAdjustment: blocks[i].imageAdjustment,
+      ),
+  ];
+}
+
+PrefabBounds prefabBoundsOf(PrefabTemplate prefab) =>
+    prefabBoundsForBlocks(prefab.blocks);
+
+PrefabBounds prefabBoundsForBlocks(Iterable<StructureBlock> source) {
   var minX = double.infinity;
   var minY = double.infinity;
   var minZ = double.infinity;
   var maxX = double.negativeInfinity;
   var maxY = double.negativeInfinity;
   var maxZ = double.negativeInfinity;
-  for (final block in prefab.blocks) {
+  for (final block in source) {
     final hx = block.sizeW / 2;
     final hz = block.sizeD / 2;
     final rad = block.rotY * math.pi / 180;
