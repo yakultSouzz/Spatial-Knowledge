@@ -50,7 +50,7 @@ void main() {
       await DatabaseHelper.instance.initDb(databasePath: path);
       final db = await DatabaseHelper.instance.database;
       final version = await db.rawQuery('PRAGMA user_version');
-      expect(version.first.values.first, 18);
+      expect(version.first.values.first, 19);
 
       final tables = await db.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",

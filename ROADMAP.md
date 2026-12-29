@@ -39,6 +39,7 @@ Ordem por dependência técnica:
 - [x] **C3.2 — Controles PS no Explorar e UI de Construção mobile** (D-pad/estilo gamepad no Andar com frente/trás/strafe, girar/avançar/reposicionar, arraste para olhar, toggle de sensibilidade em memória e 360×640 sem overflow; ações rápidas por ícone Mover/Girar/Tamanho/Grade/Arrastar/Prefab e atalhos ±0,1 m/±0,5 m/±15° no formulário mantendo encaixe por face em 0,5 m e grade em memória restrita a passo/arrasto direto; sem schema/backup/dependências novos)
 - [x] **C3.2a — Refino visual do controle Andar/Explorar** (`structure_walk_bar` com 140 dp, só o D-pad translúcido de quatro setas em 44 dp e o micro-toggle `structure_walk_sensitivity`; cluster `△/○/✕`/giro/reset removido, arraste para olhar e sensibilidade normal/alta em memória preservados; sem schema/backup/dependências novos)
 - [x] **C3.3 — Ajuste de imagem/UV e edição fácil de formas** (schema v18/backup v14: `offset_x`/`offset_y`/`scale`/`rotation_deg`/`fit_mode` em peças e blocos, modos `cover`/`contain`/`stretch`/`tile`, folha compacta na face e no formulário de forma, passos ±0,05/±0,1/±15°, persistência e sanitização na importação v1–v14)
+- [x] **C3.4 — Prefabs criáveis e armazenáveis** (schema v19/backup v15: tabela `custom_prefabs` com nome/categoria/blocos JSON relativos preservando UV, salvar seleção/estrutura, inserir com snap/sobreposição/undo-redo, renomear/excluir com confirmação e importação v1–v15 com sanitização e rejeição v16+)
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
 ## Lugar unificado e estruturas (S1–S8.2)

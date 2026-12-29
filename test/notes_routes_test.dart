@@ -444,13 +444,13 @@ void main() {
     );
     final exported =
         jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
-    expect(exported['version'], 14);
+    expect(exported['version'], 15);
     expect(exported['notes'], hasLength(2));
     expect(exported['routes'], hasLength(1));
     expect(exported['routeStops'], hasLength(2));
 
     final parsed = await ImportService().parse(jsonEncode(exported));
-    expect(parsed.preview.backupVersion, 14);
+    expect(parsed.preview.backupVersion, 15);
     expect(parsed.preview.noteCount, 2);
     expect(parsed.preview.routeCount, 1);
     expect(parsed.preview.routeStopCount, 2);

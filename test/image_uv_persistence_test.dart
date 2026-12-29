@@ -27,7 +27,7 @@ void main() {
     );
   });
 
-  test('backup v14 preserva ajuste de imagem em peças e blocos', () async {
+  test('backup v15 preserva ajuste de imagem em peças e blocos', () async {
     final dir = await Directory.systemTemp.createTemp('ske_uv_backup_');
     addTearDown(() => dir.delete(recursive: true));
     final now = DateTime.utc(2026);
@@ -84,7 +84,7 @@ void main() {
     );
     final raw = await File(jsonPath).readAsString();
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    expect(decoded['version'], 14);
+    expect(decoded['version'], 15);
     final exportedPart =
         (decoded['sceneParts'] as List).single as Map<String, dynamic>;
     expect(exportedPart['offset_x'], 0.25);
@@ -101,7 +101,7 @@ void main() {
     expect(exportedBlock['fit_mode'], 'tile');
 
     final parsed = await ImportService().parse(raw);
-    expect(parsed.preview.backupVersion, 14);
+    expect(parsed.preview.backupVersion, 15);
     expect(parsed.sceneParts.single['fit_mode'], 'contain');
     expect(parsed.structureBlocks.single['offset_x'], -0.2);
     await ImportService().execute(parsed);

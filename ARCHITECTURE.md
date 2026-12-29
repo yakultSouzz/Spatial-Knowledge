@@ -2,7 +2,7 @@
 
 ## Modelo de dados (SQLite)
 
-Schema atual: versão 18 (`database_helper.dart`, migrações em `onUpgrade`).
+Schema atual: versão 19 (`database_helper.dart`, migrações em `onUpgrade`).
 
 1. `scenes`
 - `id` INTEGER PK AUTOINCREMENT
@@ -78,9 +78,16 @@ Schema atual: versão 18 (`database_helper.dart`, migrações em `onUpgrade`).
 - `linked_structure_id` INTEGER nulo (referência lógica a `structures.id`, sem FK; S10.2)
 - `offset_x`, `offset_y`, `scale`, `rotation_deg` REAL e `fit_mode` TEXT DEFAULT `'cover'` (ajuste de imagem/UV da forma; C3.3)
 
-Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path`, `room_objects.image_path` e `object_memories.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias, `floor_y`, `world_id`, `folder_id`, `favorite`, `last_opened_at`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures` (com `world_id`, `folder_id`, `favorite`, `last_opened_at`), `structureBlocks` (com `shape`, `image_path`, `color`, `door_face`, `link_kind` e `linked_structure_id`), `cutouts`, `roomObjects` (com `billboard`), `objectMemories`, `worlds`, `folders`, `notes`, `routes` e `routeStops`, além das demais tabelas. A importação aceita v1–v14; v15+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo; em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios; em v1–v8, `roomObjects.billboard` ausente vira `false` e `objectMemories` ausente importa vazio; em v1–v9, `structureBlocks.door_face` ausente vira nulo; em v1–v10, `structureBlocks.link_kind`/`linked_structure_id` ausentes viram nulos; em v1–v11, não há `worlds`/`folders`, então a importação cria "Meu mundo" e atribui a ele os lugares existentes, com `favorite = 0` e `last_opened_at` nulo; em v1–v12, `notes`/`routes`/`routeStops` ausentes importam vazios; em v1–v12, os cinco campos de ajuste de imagem ausentes recebem defaults seguros (`0`, `0`, `1`, `0`, `'cover'`). Em v12, listas ausentes de `worlds`/`folders` também geram o mundo padrão; pastas com mundo inexistente são ignoradas com aviso, `parent_id` órfão/outro mundo vira raiz com aviso e ciclos são quebrados com aviso; `world_id` inválido em ambiente/estrutura vai para o mundo padrão com aviso; `folder_id` inválido/outro mundo vira nulo com aviso; `favorite` deve ser 0/1 e `last_opened_at` deve ser ISO válido (inválidos rejeitam o arquivo). Em v13, mundo inválido de nota/rota vai para o mundo padrão e pasta inválida vira nula com aviso; paradas com rota ou destino inexistente são descartadas com aviso e `position` é recompactada por rota; `target_type` fora da allowlist, `position` negativa/repetida e tipos/datas inválidos rejeitam o arquivo. Em v13, `notes`/`routes`/`routeStops` são preservados; em v14, o backup inclui `offset_x`/`offset_y`/`scale`/`rotation_deg`/`fit_mode` de `scene_parts` e `structureBlocks`. Ajustes inválidos em v14 são sanitizados com aviso: offsets limitados a `-2..2`, escala limitada a `0.1..4` (`<= 0` vira `1.0`), rotação limitada a `-180..180` e `fit_mode` inválido vira `cover`; `door_face` inválido em qualquer versão vira nulo com aviso; `link_kind` inválido, ausente na dupla ou `linked_structure_id` apontando para estrutura inexistente limpa os dois campos com aviso, sem falhar. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`. A migração v17→v18 é aditiva e verifica a existência da tabela antes de alterar `scene_parts`/`structure_blocks`.
+Backup: versão 15. `scene_parts.image_path`, `structure_blocks.image_path`, `cutouts.image_path`, `room_objects.image_path` e `object_memories.image_path` entram no `.zip` (`saveImagesAndRewrite`/`restoreImagesAndRewrite`). O JSON exporta `scenes` (guias, `floor_y`, `world_id`, `folder_id`, `favorite`, `last_opened_at`), `hotspots` (com `on_ground`), `scene_parts` (com `target_scene_id`), `structures` (com `world_id`, `folder_id`, `favorite`, `last_opened_at`), `structureBlocks` (com `shape`, `image_path`, `color`, `door_face`, `link_kind` e `linked_structure_id`), `cutouts`, `roomObjects` (com `billboard`), `objectMemories`, `worlds`, `folders`, `notes`, `routes`, `routeStops` e `customPrefabs`, além das demais tabelas. Os blocos de `customPrefabs` ficam em `blocks_json` e imagens locais aninhadas também entram no `.zip`. A importação aceita v1–v15; v16+ é rejeitada com `Versão de backup incompatível`. Em v1–v4, `scene_parts.target_scene_id` ausente vira nulo; em v1–v5, `structures`/`structureBlocks` ausentes importam vazios; em v6, `image_path`/`color` ausentes viram nulos; em v1–v7, `cutouts`/`roomObjects` ausentes importam vazios; em v1–v8, `roomObjects.billboard` ausente vira `false` e `objectMemories` ausente importa vazio; em v1–v9, `structureBlocks.door_face` ausente vira nulo; em v1–v10, `structureBlocks.link_kind`/`linked_structure_id` ausentes viram nulos; em v1–v11, não há `worlds`/`folders`, então a importação cria "Meu mundo" e atribui a ele os lugares existentes, com `favorite = 0` e `last_opened_at` nulo; em v1–v12, `notes`/`routes`/`routeStops` ausentes importam vazios; em v1–v12, os cinco campos de ajuste de imagem ausentes recebem defaults seguros (`0`, `0`, `1`, `0`, `'cover'`). Em v12, listas ausentes de `worlds`/`folders` também geram o mundo padrão; pastas com mundo inexistente são ignoradas com aviso, `parent_id` órfão/outro mundo vira raiz com aviso e ciclos são quebrados com aviso; `world_id` inválido em ambiente/estrutura vai para o mundo padrão com aviso; `folder_id` inválido/outro mundo vira nulo com aviso; `favorite` deve ser 0/1 e `last_opened_at` deve ser ISO válido (inválidos rejeitam o arquivo). Em v13, mundo inválido de nota/rota vai para o mundo padrão e pasta inválida vira nula com aviso; paradas com rota ou destino inexistente são descartadas com aviso e `position` é recompactada por rota; `target_type` fora da allowlist, `position` negativa/repetida e tipos/datas inválidos rejeitam o arquivo. Em v13, `notes`/`routes`/`routeStops` são preservados; em v14, o backup inclui `offset_x`/`offset_y`/`scale`/`rotation_deg`/`fit_mode` de `scene_parts` e `structureBlocks`. Ajustes inválidos em v14 são sanitizados com aviso: offsets limitados a `-2..2`, escala limitada a `0.1..4` (`<= 0` vira `1.0`), rotação limitada a `-180..180` e `fit_mode` inválido vira `cover`; `door_face` inválido em qualquer versão vira nulo com aviso; `link_kind` inválido, ausente na dupla ou `linked_structure_id` apontando para estrutura inexistente limpa os dois campos com aviso, sem falhar. Se um destino ou ambiente não existir nas cenas do próprio arquivo, a importação grava nulo e adiciona aviso, sem falhar; `shape` desconhecido vira `'box'` com aviso; imagem de forma faltando no `.zip` limpa o campo com aviso; `kind` fora da allowlist é rejeitado. A exportação principal gera `.zip` com `backup.json` + `images/` e a importação aceita `.json` ou `.zip`. A migração v17→v18 é aditiva e verifica a existência da tabela antes de alterar `scene_parts`/`structure_blocks`; a migração v18→v19 cria `custom_prefabs` somente se a tabela ainda não existir. Em v15, `customPrefabs` é importado com sanitização: prefab sem blocos válidos é ignorado com aviso, categoria inválida vira `medium`, bloco com forma/tamanho/rotação inválidos é ajustado, imagem ausente/inválida é limpa e UV inválido usa defaults seguros, tudo com avisos no preview; em v1–v14 `customPrefabs` ausente importa vazio.
 
-8. `cutouts` (S9.1)
+8. `custom_prefabs` (C3.4)
+- `id` INTEGER PK AUTOINCREMENT
+- `name` TEXT NOT NULL
+- `category` TEXT NOT NULL DEFAULT `'medium'` (`small`, `medium`, `large`)
+- `blocks_json` TEXT NOT NULL (lista JSON de blocos relativos, preservando `shape`, `label`, posição, rotação, tamanho, imagem, cor e ajuste de imagem/UV)
+- `created_at`, `updated_at` TEXT NOT NULL
+
+9. `cutouts` (S9.1)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `category` TEXT NOT NULL (`surface`, `architecture`, `prop`)
@@ -88,7 +95,7 @@ Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `aspect` REAL NOT NULL (largura/altura da imagem)
 - `created_at` TEXT NOT NULL
 
-9. `room_objects` (S9.1)
+10. `room_objects` (S9.1)
 - `id` INTEGER PK AUTOINCREMENT
 - `environment_id` INTEGER NOT NULL (**sem FK**; apagado por `deleteScene`)
 - `cutout_id` INTEGER NOT NULL (**sem FK**)
@@ -102,7 +109,7 @@ Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `billboard` INTEGER NOT NULL DEFAULT 0 (`1` = encara a câmera no eixo vertical ao andar)
 - `created_at` TEXT NOT NULL
 
-10. `object_memories` (S9.2)
+11. `object_memories` (S9.2)
 - `id` INTEGER PK AUTOINCREMENT
 - `room_object_id` INTEGER NOT NULL UNIQUE (**sem FK**; apagado em transação com o recorte)
 - `title` TEXT NOT NULL
@@ -114,13 +121,13 @@ Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `last_reviewed_at` TEXT nulo
 - `created_at`, `updated_at` TEXT NOT NULL
 
-11. `worlds` (S16 — Passo B)
+12. `worlds` (S16 — Passo B)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `created_at`, `updated_at` TEXT NOT NULL
 - Excluir mundo só é permitido se ele não tiver pastas, ambientes nem estruturas; o último mundo nunca é excluído.
 
-12. `folders` (S16 — Passo B)
+13. `folders` (S16 — Passo B)
 - `id` INTEGER PK AUTOINCREMENT
 - `world_id` INTEGER NOT NULL FK → `worlds(id)` ON DELETE CASCADE
 - `parent_id` INTEGER nulo FK → `folders(id)` ON DELETE CASCADE (autorrelação; nulo = raiz do mundo)
@@ -321,7 +328,7 @@ Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `lib/screens/room_screen.dart`: sala em primeira pessoa, planta, biblioteca de recortes/objetos soltos (S9.1), modo Explorar com pinos/cartão/edição de memória por recorte (S9.2) e entrada/saída por porta marcada (`entryFace`, `Sair`) em S9.3.2; em S9.3.2.1 ganha pré-carregamento estático com teto de 1,5 s (`RoomScreen.preload`), contorno dourado da porta interna (`room_door_outline`) e botão flutuante de saída por proximidade (`room_door_exit_near_button`); em S9.4 os controles secundários ficam em `room_secondary_controls` (Wrap compacto) e a gaveta de recortes recolhe por arrasto.
 - `lib/screens/structure_screen.dart`: estrutura empilhável (S8.1) com andares de cima para baixo, altura total, escolha/reordenação/remoção de ambientes e abertura de `RoomScreen`; em S8.2 alterna entre a lista e a vista externa orbital; em S8.5 usa alternador, barra de ferramentas, gaveta inferior, move pad e formulário em seções; em S9.3.1 alterna **Órbita | Andar** (`structure_camera_orbit`/`structure_camera_walk`), com barra Passo/Reposicionar, repetição ao segurar e culling em Andar; em S9.3.2 oferece seletor de porta no andar, botão `Entrar` perto da porta e fade até `RoomScreen` na entrada correspondente; em S9.3.2.1 a barra fica compacta/rolável e a entrada pré-carrega com scrim `structure_door_scrim` (140 ms) antes do push; em S9.3.3 restaura e grava a pose de Andar em `WalkPoseSession` (memória/sessão, sem banco); em S9.4 a gaveta de construção fica compacta (176 dp aberta/80 dp recolhida) com Adicionar e cartão do bloco na mesma linha; em S10.1 a mesma linha ganha o botão `drawer_prefab_button` e a folha `prefab_sheet` insere um dos 5 prefabs em ponto livre, com desfazer/refazer em lote; em S10.2 o formulário de forma decorativa permite vincular a estrutura/planeta/portal e a folha do bloco abre o alvo via `structure_open_link_button`; em C3.1 o modo Construir ganha grade em memória (`build_grid_button`), régua `structure_measure_ruler` e arrasto direto na vista (`build_direct_drag_toggle`) com snap, bloqueio de sobreposição, desfazer/refazer e Enquadrar; em C3.2 recebe ações rápidas por ícone (`Mover`/`Girar`/`Tamanho`/`Grade`/`Arrastar`/`Prefab`), barra de Andar estilo gamepad com sensibilidade em memória e atalhos ±0,1 m/±0,5 m/±15° no formulário; em C3.2a a barra de Andar fica só com o D-pad translúcido e o micro-toggle de sensibilidade (cluster `△/○/✕`/giro/reset removido).
 - `lib/database/database_helper.dart`: CRUD de cenas/estruturas/blocos/recortes/objetos/memórias de objeto, `insertStructureBlocks` em transação (S10.1), limpeza de vínculos ao excluir estrutura (S10.2), seed, schema v17 (`worlds`, `folders`; `world_id`/`folder_id`/`favorite`/`last_opened_at` em cenas e estruturas; `door_face`, `link_kind`, `linked_structure_id`; `notes`, `routes`, `route_stops`), CRUD de mundos/pastas, movimentação, favoritos/recentes, CRUD de notas/rotas/paradas com validação e limpeza transacional, exportação JSON v13, `replaceAllData` com notas/rotas, `getAllSceneParts()` para texturas da vista externa e `getRoomObjectsWithMemoriesForEnvironment` em consulta única.
-- `lib/services/import_service.dart`: parse/validação/preview/execução de importação; no Passo C aceita v1–v13 (v14+ rejeitada), prepara mundo padrão para legados, sanitiza mundos/pastas/referências e valida/sanitiza notas, rotas e paradas com avisos (`BackupPreview.worldCount`/`folderCount`/`noteCount`/`routeCount`/`routeStopCount`).
+- `lib/services/import_service.dart`: parse/validação/preview/execução de importação; aceita v1–v15 (v16+ rejeitada), prepara mundo padrão para legados, sanitiza mundos/pastas/referências, valida/sanitiza notas, rotas e paradas e prepara `customPrefabs` com sanitização de blocos/imagens/UV e avisos (`BackupPreview.worldCount`/`folderCount`/`noteCount`/`routeCount`/`routeStopCount`/`customPrefabCount`).
 - `lib/services/backup_service.dart`: exportação `.zip` com imagens e preparação segura de importação `.zip`/`.json` (zip slip, limites, imagens para a pasta de documentos).
 - `lib/services/file_service.dart`: cópia de imagens para armazenamento local do app.
 
@@ -357,6 +364,13 @@ Backup: versão 14. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - `RoomScreen` mantém os ajustes por face em memória de carga e os grava em `scene_parts`; a folha compacta `dress_uv_sheet` abre por `dress_adjust_button` na `dress_sheet` (rolável e limitada a 88% da altura), com encaixes, passos de ±0,05/±0,1/±15°, reset, aplicar e cancelar.
 - `StructureScreen` edita os mesmos campos no formulário de forma (`shape_uv_fit_selector` e steppers de offset/escala/giro), persiste em `structure_blocks` e preserva o ajuste em formas decorativas e andares; a renderização externa usa a mesma matemática de UV, com aspecto próprio para plano/laterais/tile.
 - Testes novos: `database_v17_migration_test.dart`, `image_uv_adjustment_test.dart`, `image_uv_persistence_test.dart` e `image_uv_ui_test.dart`; importação/backup antigos continuam compatíveis.
+
+## Prefabs criáveis (C3.4)
+
+- `lib/models/custom_prefab.dart` define `CustomPrefab` (`id`, `name`, `category`, `blocks`, `createdAt`, `updatedAt`), categorias `small`/`medium`/`large`, normalização para `medium`, serialização de `blocks_json` e decodificação segura de blocos com ajustes de UV.
+- `custom_prefabs` é persistido em SQLite v19 (migração aditiva v18→v19 com verificação de existência da tabela); o backup v15 exporta/importa a tabela e inclui imagens referenciadas dentro de `blocks_json` no `.zip`.
+- `StructureScreen` ganha na folha `prefab_sheet` os botões `prefab_save_selected_button` (44 dp, exige bloco selecionado) e `prefab_save_structure_button` (44 dp), seção “Meus prefabs” e ações de renomear/excluir com confirmação. Salvar normaliza os blocos (`normalizePrefabBlocks`: centro X/Z relativo, Y no chão, sem vínculos de cena/porta) e preserva imagem, cor e UV.
+- Inserir um prefab customizado usa `customPrefabTemplate` e o mesmo fluxo de `placePrefabAtFreePoint`/checagem de sobreposição/snap dos nativos, grava os blocos em `structure_blocks`, registra undo/redo em lote (limite 30) e atualiza a UI; o catálogo nativo e suas chaves foram preservados.
 
 ## Overlay de perspectiva
 
