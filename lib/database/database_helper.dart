@@ -40,7 +40,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 17,
+        version: 18,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -51,7 +51,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 17,
+        version: 18,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -62,7 +62,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 17,
+      version: 18,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -226,6 +226,34 @@ class DatabaseHelper {
     }
     if (oldVersion < 17) {
       await _createNoteRouteTables(db);
+    }
+    if (oldVersion < 18) {
+      await _addImageAdjustmentColumns(db, 'scene_parts');
+      await _addImageAdjustmentColumns(db, 'structure_blocks');
+    }
+  }
+
+  Future<void> _addImageAdjustmentColumns(Database db, String table) async {
+    final exists = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [table],
+    );
+    if (exists.isEmpty) return;
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    final names = columns.map((row) => row['name']).toSet();
+    final additions = <String, String>{
+      'offset_x': 'REAL NOT NULL DEFAULT 0.0',
+      'offset_y': 'REAL NOT NULL DEFAULT 0.0',
+      'scale': 'REAL NOT NULL DEFAULT 1.0',
+      'rotation_deg': 'REAL NOT NULL DEFAULT 0.0',
+      'fit_mode': "TEXT NOT NULL DEFAULT 'cover'",
+    };
+    for (final entry in additions.entries) {
+      if (!names.contains(entry.key)) {
+        await db.execute(
+          'ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value}',
+        );
+      }
     }
   }
 
@@ -759,7 +787,12 @@ class DatabaseHelper {
         color INTEGER,
         door_face TEXT,
         link_kind TEXT,
-        linked_structure_id INTEGER
+        linked_structure_id INTEGER,
+        offset_x REAL NOT NULL DEFAULT 0.0,
+        offset_y REAL NOT NULL DEFAULT 0.0,
+        scale REAL NOT NULL DEFAULT 1.0,
+        rotation_deg REAL NOT NULL DEFAULT 0.0,
+        fit_mode TEXT NOT NULL DEFAULT 'cover'
       )
     ''');
   }
@@ -893,6 +926,11 @@ class DatabaseHelper {
         memory_id INTEGER,
         target_scene_id INTEGER,
         z_order INTEGER NOT NULL DEFAULT 0,
+        offset_x REAL NOT NULL DEFAULT 0.0,
+        offset_y REAL NOT NULL DEFAULT 0.0,
+        scale REAL NOT NULL DEFAULT 1.0,
+        rotation_deg REAL NOT NULL DEFAULT 0.0,
+        fit_mode TEXT NOT NULL DEFAULT 'cover',
         FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
         FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE SET NULL
       )
@@ -2524,7 +2562,7 @@ class DatabaseHelper {
     );
 
     final backup = <String, dynamic>{
-      'version': 13,
+      'version': 14,
       'exportedAt': DateTime.now().toIso8601String(),
       'worlds': worlds,
       'folders': folders,

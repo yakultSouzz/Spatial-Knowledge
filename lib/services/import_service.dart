@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/image_uv_adjustment.dart';
 
 class ImportException implements Exception {
   final String message;
@@ -188,6 +189,11 @@ class ImportService {
     'memory_id',
     'target_scene_id',
     'z_order',
+    'offset_x',
+    'offset_y',
+    'scale',
+    'rotation_deg',
+    'fit_mode',
   };
 
   static const Set<String> _structureColumns = {
@@ -238,6 +244,11 @@ class ImportService {
     'door_face',
     'link_kind',
     'linked_structure_id',
+    'offset_x',
+    'offset_y',
+    'scale',
+    'rotation_deg',
+    'fit_mode',
   };
 
   static const Set<String> _cutoutColumns = {
@@ -365,7 +376,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 13) {
+    if (version < 1 || version > 14) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -524,6 +535,15 @@ class ImportService {
       }
     }
     _validatePkUniqueness(sceneParts, 'id', 'scene_parts');
+    var invalidScenePartImageAdjustments = 0;
+    for (var i = 0; i < sceneParts.length; i++) {
+      _normalizeImageAdjustment(
+        sceneParts[i],
+        label: 'sceneParts',
+        index: i,
+        onSanitized: () => invalidScenePartImageAdjustments++,
+      );
+    }
 
     final structureIds = structures.map((r) => r['id'] as int).toSet();
     var missingBlockScenes = 0;
@@ -531,7 +551,15 @@ class ImportService {
     var missingBlockImages = 0;
     var invalidBlockDoors = 0;
     var invalidBlockLinks = 0;
-    for (final block in structureBlocks) {
+    var invalidBlockImageAdjustments = 0;
+    for (var i = 0; i < structureBlocks.length; i++) {
+      final block = structureBlocks[i];
+      _normalizeImageAdjustment(
+        block,
+        label: 'structureBlocks',
+        index: i,
+        onSanitized: () => invalidBlockImageAdjustments++,
+      );
       final structureId = block['structure_id'];
       if (structureId is! int || !structureIds.contains(structureId)) {
         throw ImportException(
@@ -698,6 +726,18 @@ class ImportService {
     if (invalidBlockLinks > 0) {
       warnings.add(
         '$invalidBlockLinks vínculo(s) de bloco inválido(s) — vínculo limpo.',
+      );
+    }
+    if (invalidScenePartImageAdjustments > 0) {
+      warnings.add(
+        '$invalidScenePartImageAdjustments ajuste(s) de imagem de face '
+        'inválido(s) — usando padrão.',
+      );
+    }
+    if (invalidBlockImageAdjustments > 0) {
+      warnings.add(
+        '$invalidBlockImageAdjustments ajuste(s) de imagem de bloco '
+        'inválido(s) — usando padrão.',
       );
     }
     if (organization.invalidWorldFolders > 0) {
@@ -1407,6 +1447,63 @@ class ImportService {
         throw ImportException('structures[$i] tem datas inválidas');
       }
     }
+  }
+
+  void _normalizeImageAdjustment(
+    Map<String, dynamic> row, {
+    required String label,
+    required int index,
+    required void Function() onSanitized,
+  }) {
+    var sanitized = false;
+    double readNumber(String key, double fallback, double min, double max) {
+      final value = row[key];
+      if (value == null) {
+        row[key] = fallback;
+        return fallback;
+      }
+      if (value is! num || !value.toDouble().isFinite) {
+        throw ImportException('$label[$index].$key deve ser número: $value');
+      }
+      final number = value.toDouble();
+      final clamped = number.clamp(min, max).toDouble();
+      if (clamped != number) sanitized = true;
+      row[key] = clamped;
+      return clamped;
+    }
+
+    readNumber('offset_x', 0.0, -2.0, 2.0);
+    readNumber('offset_y', 0.0, -2.0, 2.0);
+    final rawScale = row['scale'];
+    if (rawScale == null) {
+      row['scale'] = 1.0;
+    } else if (rawScale is! num || !rawScale.toDouble().isFinite) {
+      throw ImportException(
+        '$label[$index].scale deve ser número: $rawScale',
+      );
+    } else if (rawScale <= 0) {
+      row['scale'] = 1.0;
+      sanitized = true;
+    } else {
+      final clamped = rawScale.toDouble().clamp(0.1, 4.0).toDouble();
+      if (clamped != rawScale.toDouble()) sanitized = true;
+      row['scale'] = clamped;
+    }
+    readNumber('rotation_deg', 0.0, -180.0, 180.0);
+    final rawFit = row['fit_mode'];
+    if (rawFit == null) {
+      row['fit_mode'] = defaultImageFitMode;
+    } else if (rawFit is! String) {
+      row['fit_mode'] = defaultImageFitMode;
+      sanitized = true;
+    } else {
+      final normalized = normalizeImageFitMode(rawFit);
+      if (!imageFitModes.contains(rawFit.trim().toLowerCase())) {
+        sanitized = true;
+      }
+      row['fit_mode'] = normalized;
+    }
+    if (sanitized) onSanitized();
   }
 
   void _validateStructureBlocks(List<Map<String, dynamic>> blocks) {

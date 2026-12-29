@@ -1,3 +1,5 @@
+import 'package:ske/models/image_uv_adjustment.dart';
+
 class ScenePart {
   final int? id;
   final int sceneId;
@@ -14,6 +16,7 @@ class ScenePart {
   final int? memoryId; // 1:1 com memories (nullable)
   final int? targetSceneId; // portal da face para outra cena (nullable)
   final int zOrder;
+  final ImageUvAdjustment imageAdjustment;
 
   ScenePart({
     this.id,
@@ -31,6 +34,7 @@ class ScenePart {
     this.memoryId,
     this.targetSceneId,
     this.zOrder = 0,
+    this.imageAdjustment = const ImageUvAdjustment(),
   });
 
   factory ScenePart.fromMap(Map<String, dynamic> map) {
@@ -50,6 +54,7 @@ class ScenePart {
       memoryId: map['memory_id'] as int?,
       targetSceneId: map['target_scene_id'] as int?,
       zOrder: map['z_order'] as int,
+      imageAdjustment: ImageUvAdjustment.fromColumns(map),
     );
   }
 
@@ -70,6 +75,7 @@ class ScenePart {
       'memory_id': memoryId,
       'target_scene_id': targetSceneId,
       'z_order': zOrder,
+      ...imageAdjustment.toColumns(),
     };
   }
 
@@ -89,6 +95,7 @@ class ScenePart {
     int? memoryId,
     int? targetSceneId,
     int? zOrder,
+    ImageUvAdjustment? imageAdjustment,
     bool clearImage = false,
     bool clearMemory = false,
     bool clearTargetScene = false,
@@ -111,6 +118,7 @@ class ScenePart {
           ? null
           : (targetSceneId ?? this.targetSceneId),
       zOrder: zOrder ?? this.zOrder,
+      imageAdjustment: imageAdjustment ?? this.imageAdjustment,
     );
   }
 }

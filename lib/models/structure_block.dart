@@ -1,3 +1,5 @@
+import 'package:ske/models/image_uv_adjustment.dart';
+
 const Set<String> structureDoorFaces = {
   'north',
   'east',
@@ -38,6 +40,7 @@ class StructureBlock {
   final String? doorFace;
   final String? linkKind;
   final int? linkedStructureId;
+  final ImageUvAdjustment imageAdjustment;
 
   StructureBlock({
     this.id,
@@ -58,6 +61,7 @@ class StructureBlock {
     this.doorFace,
     this.linkKind,
     this.linkedStructureId,
+    this.imageAdjustment = const ImageUvAdjustment(),
   });
 
   factory StructureBlock.fromMap(Map<String, dynamic> map) {
@@ -80,6 +84,7 @@ class StructureBlock {
       doorFace: map['door_face'] as String?,
       linkKind: map['link_kind'] as String?,
       linkedStructureId: map['linked_structure_id'] as int?,
+      imageAdjustment: ImageUvAdjustment.fromColumns(map),
     );
   }
 
@@ -103,6 +108,7 @@ class StructureBlock {
       'door_face': doorFace,
       'link_kind': linkKind,
       'linked_structure_id': linkedStructureId,
+      ...imageAdjustment.toColumns(),
     };
   }
 
@@ -125,6 +131,7 @@ class StructureBlock {
     String? doorFace,
     String? linkKind,
     int? linkedStructureId,
+    ImageUvAdjustment? imageAdjustment,
     bool clearScene = false,
     bool clearLabel = false,
     bool clearImage = false,
@@ -153,6 +160,7 @@ class StructureBlock {
       linkedStructureId: clearLink
           ? null
           : (linkedStructureId ?? this.linkedStructureId),
+      imageAdjustment: imageAdjustment ?? this.imageAdjustment,
     );
   }
 }
