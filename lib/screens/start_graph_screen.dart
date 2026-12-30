@@ -16,9 +16,10 @@ import 'package:ske/screens/universe_map_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
 import 'package:ske/utils/note_links.dart';
 
-const Color _startBackground = Color(0xFF050912);
-const Color _startPanel = Color(0xFF0C1426);
+const Color _startBackground = Color(0xFF040710);
 const Color _startPanelHigh = Color(0xFF121D35);
+const Color _startNote = Color(0xFFC792FF);
+const Color _startViolet = Color(0xFF7C4DFF);
 
 class StartGraphScreen extends StatefulWidget {
   const StartGraphScreen({super.key});
@@ -192,9 +193,9 @@ class _StartGraphScreenState extends State<StartGraphScreen>
         continue;
       }
       final angle = i * 2.399963229728653 - math.pi / 2;
-      final radius = math.sqrt((i + 0.5) / count) * 0.78;
+      final radius = math.sqrt((i + 0.5) / count) * 0.84;
       nodes[i].nx = (math.cos(angle) * radius).clamp(-0.9, 0.9);
-      nodes[i].ny = (math.sin(angle) * radius * 0.78).clamp(-0.72, 0.72);
+      nodes[i].ny = (math.sin(angle) * radius * 0.76).clamp(-0.72, 0.72);
     }
     final latestScene = _latestOpenedScene(allScenes);
     return _StartGraphData(
@@ -331,65 +332,49 @@ class _StartGraphScreenState extends State<StartGraphScreen>
     final focused = _focusedKey != null && _focusedKey == _selectedKey;
     return Scaffold(
       backgroundColor: _startBackground,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Universo Mental',
-                      key: Key('start_graph_title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: isekaiSerif,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.6,
-                        color: IsekaiColors.goldSoft,
+      body: Stack(
+        children: [
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: _StartBackdropPainter()),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 8, 0),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Universo Mental',
+                          key: Key('start_graph_title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: isekaiSerif,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.2,
+                            color: IsekaiColors.goldSoft,
+                          ),
+                        ),
                       ),
-                    ),
+                      IconButton(
+                        key: const Key('start_graph_refresh'),
+                        tooltip: 'Atualizar grafo',
+                        onPressed: _reload,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.refresh, size: 18),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    key: const Key('start_graph_refresh'),
-                    tooltip: 'Atualizar grafo',
-                    onPressed: _reload,
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    icon: const Icon(Icons.refresh, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-              child: _SummaryRow(
-                structures: data?.structures ?? 0,
-                environments: data?.environments ?? 0,
-                connected: data?.neighbors.length ?? 0,
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: _startPanel,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: IsekaiColors.cyan.withValues(alpha: 0.16),
-                    ),
-                    gradient: const RadialGradient(
-                      colors: [Color(0xFF0D1930), _startPanel],
-                      radius: 0.9,
-                    ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
+                ),
+                Expanded(
                   child: _loading
                       ? const Center(
                           child: CircularProgressIndicator(
@@ -405,98 +390,114 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                           },
                         ),
                 ),
-              ),
-            ),
-            if (selected != null)
-              _MiniCard(
-                node: selected,
-                connections: selectedConnections,
-                focused: focused,
-                onClose: () => setState(() {
-                  _selectedKey = null;
-                  _focusedKey = null;
-                }),
-                onOpen: () => _openNode(selected),
-                onFocus: _focusConnections,
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: FilledButton(
-                  key: const Key('start_graph_enter_button'),
-                  onPressed: _openStart,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: IsekaiColors.goldSoft,
-                    foregroundColor: _startBackground,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.4,
-                    ),
+                if (selected != null)
+                  _MiniCard(
+                    node: selected,
+                    connections: selectedConnections,
+                    focused: focused,
+                    onClose: () => setState(() {
+                      _selectedKey = null;
+                      _focusedKey = null;
+                    }),
+                    onOpen: () => _openNode(selected),
+                    onFocus: _focusConnections,
                   ),
-                  child: const Text(
-                    'ENTRAR / START',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                  child: _SummaryRow(
+                    structures: data?.structures ?? 0,
+                    environments: data?.environments ?? 0,
+                    connected: data?.neighbors.length ?? 0,
                   ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 44,
-                      child: OutlinedButton(
-                        key: const Key('start_graph_open_hub'),
-                        onPressed: _openHub,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          side: BorderSide(
-                            color: IsekaiColors.gold.withValues(alpha: 0.55),
-                          ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: FilledButton(
+                      key: const Key('start_graph_enter_button'),
+                      onPressed: _openStart,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: IsekaiColors.goldSoft,
+                        foregroundColor: _startBackground,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Text(
-                          'Abrir Hub',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        textStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
                         ),
+                      ),
+                      child: const Text(
+                        'ENTRAR / START',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SizedBox(
-                      height: 44,
-                      child: OutlinedButton(
-                        key: const Key('start_graph_open_map'),
-                        onPressed: _openMap,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          side: BorderSide(
-                            color: IsekaiColors.cyan.withValues(alpha: 0.55),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: OutlinedButton(
+                            key: const Key('start_graph_open_hub'),
+                            onPressed: _openHub,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              side: BorderSide(
+                                color: IsekaiColors.gold.withValues(
+                                  alpha: 0.55,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'Abrir Hub',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                        child: const Text(
-                          'Mapa Livre',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: OutlinedButton(
+                            key: const Key('start_graph_open_map'),
+                            onPressed: _openMap,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              side: BorderSide(
+                                color: IsekaiColors.cyan.withValues(
+                                  alpha: 0.55,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'Mapa Livre',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -506,6 +507,14 @@ class _StartGraphScreenState extends State<StartGraphScreen>
       for (final node in data.nodes)
         node.key: _graphPoint(viewport, node.nx, node.ny, _scale, _offset),
     };
+    final labels = _layoutNodeLabels(
+      viewport: viewport,
+      nodes: data.nodes,
+      positions: positions,
+      scale: _scale,
+      selectedKey: _selectedKey,
+      focusedKey: _focusedKey,
+    );
     return GestureDetector(
       key: const Key('start_graph_canvas'),
       behavior: HitTestBehavior.translucent,
@@ -558,6 +567,38 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                 style: TextStyle(color: IsekaiColors.textMuted, fontSize: 13),
               ),
             ),
+          for (final entry in labels.entries)
+            Positioned(
+              left: entry.value.rect.left,
+              top: entry.value.rect.top,
+              width: entry.value.rect.width,
+              height: entry.value.rect.height,
+              child: IgnorePointer(
+                child: Container(
+                  key: Key('start_graph_label_${entry.key}'),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: _startBackground.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: entry.value.color.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    entry.value.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: entry.value.color.withValues(alpha: 0.92),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           for (final node in data.nodes)
             if (positions[node.key] != null)
               Positioned(
@@ -589,8 +630,8 @@ Offset _graphPoint(
   Offset pan,
 ) {
   final center = Offset(viewport.width / 2, viewport.height / 2);
-  final radiusX = viewport.width * 0.42 * scale;
-  final radiusY = viewport.height * 0.39 * scale;
+  final radiusX = viewport.width * 0.40 * scale;
+  final radiusY = viewport.height * 0.36 * scale;
   return Offset(
     center.dx + nx * radiusX + pan.dx,
     center.dy + ny * radiusY + pan.dy,
@@ -611,55 +652,63 @@ class _SummaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 6,
-      runSpacing: 4,
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 2,
       children: [
-        _SummaryChip(
+        Text(
+          '$structures ${structures == 1 ? 'estrutura' : 'estruturas'}',
           key: const Key('start_graph_count_structures'),
-          label: '$structures ${structures == 1 ? 'estrutura' : 'estruturas'}',
-          color: IsekaiColors.gold,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: IsekaiColors.gold,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
         ),
-        _SummaryChip(
+        const Text(
+          '  ·  ',
+          style: TextStyle(
+            color: IsekaiColors.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        Text(
+          '$environments ${environments == 1 ? 'ambiente' : 'ambientes'}',
           key: const Key('start_graph_count_environments'),
-          label:
-              '$environments ${environments == 1 ? 'ambiente' : 'ambientes'}',
-          color: IsekaiColors.cyan,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: IsekaiColors.cyan,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
         ),
-        _SummaryChip(
+        const Text(
+          '  ·  ',
+          style: TextStyle(
+            color: IsekaiColors.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        Text(
+          '$connected conectados',
           key: const Key('start_graph_count_connected'),
-          label: '$connected conectados',
-          color: IsekaiColors.goldSoft,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: IsekaiColors.goldSoft,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
         ),
       ],
-    );
-  }
-}
-
-class _SummaryChip extends StatelessWidget {
-  const _SummaryChip({super.key, required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: _startPanelHigh,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
     );
   }
 }
@@ -862,8 +911,168 @@ Color _nodeColor(String type) {
     case 'scene':
       return IsekaiColors.cyan;
     default:
-      return IsekaiColors.goldSoft;
+      return _startNote;
   }
+}
+
+class _NodeLabelLayout {
+  const _NodeLabelLayout({
+    required this.text,
+    required this.rect,
+    required this.color,
+  });
+
+  final String text;
+  final Rect rect;
+  final Color color;
+}
+
+String _shortNodeLabel(String name, {int maxChars = 13}) {
+  final normalized = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (normalized.length <= maxChars) return normalized;
+  return '${normalized.substring(0, maxChars - 1).trimRight()}…';
+}
+
+Map<String, _NodeLabelLayout> _layoutNodeLabels({
+  required Size viewport,
+  required List<_GraphNode> nodes,
+  required Map<String, Offset> positions,
+  required double scale,
+  required String? selectedKey,
+  required String? focusedKey,
+}) {
+  final result = <String, _NodeLabelLayout>{};
+  final ordered = [...nodes]
+    ..sort((a, b) {
+      int score(_GraphNode node) {
+        if (node.key == selectedKey || node.key == focusedKey) return 100;
+        if (node.highlighted) return 50;
+        return 0;
+      }
+
+      final byScore = score(b).compareTo(score(a));
+      if (byScore != 0) return byScore;
+      const typeOrder = {'structure': 0, 'scene': 1, 'note': 2};
+      return (typeOrder[a.type] ?? 3).compareTo(typeOrder[b.type] ?? 3);
+    });
+  final placed = <Rect>[];
+  for (final node in ordered) {
+    final position = positions[node.key];
+    if (position == null) continue;
+    final forced = node.key == selectedKey || node.key == focusedKey;
+    if (scale < 0.86 && !forced) continue;
+    final text = _shortNodeLabel(node.name);
+    final style = TextStyle(
+      color: _nodeColor(node.type),
+      fontSize: 9.5,
+      fontWeight: FontWeight.w600,
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout(maxWidth: 78);
+    final width = math.min(painter.width + 10, 88.0);
+    final height = 18.0;
+    var left = position.dx - width / 2;
+    left = left.clamp(4.0, math.max(4.0, viewport.width - width - 4));
+    var top = position.dy + 11;
+    if (top + height > viewport.height - 4) {
+      top = position.dy - 11 - height;
+    }
+    top = top.clamp(4.0, math.max(4.0, viewport.height - height - 4));
+    final rect = Rect.fromLTWH(left, top, width, height);
+    final collides = placed.any((other) => other.inflate(2).overlaps(rect));
+    if (collides && !forced) continue;
+    placed.add(rect);
+    result[node.key] = _NodeLabelLayout(
+      text: text,
+      rect: rect,
+      color: _nodeColor(node.type),
+    );
+  }
+  return result;
+}
+
+class _StartBackdropPainter extends CustomPainter {
+  const _StartBackdropPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF070D1A), _startBackground, Color(0xFF02040A)],
+          stops: [0, 0.55, 1],
+        ).createShader(rect),
+    );
+    final center = Offset(size.width / 2, size.height * 0.42);
+    final glowRadius = math.max(size.width, size.height) * 0.62;
+    canvas.drawCircle(
+      center,
+      glowRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            IsekaiColors.cyan.withValues(alpha: 0.10),
+            _startViolet.withValues(alpha: 0.05),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.48, 1],
+        ).createShader(Rect.fromCircle(center: center, radius: glowRadius)),
+    );
+    final vignetteRadius = math.max(size.width, size.height) * 0.86;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.transparent,
+            Colors.transparent,
+            Colors.black.withValues(alpha: 0.52),
+          ],
+          stops: const [0, 0.56, 1],
+        ).createShader(Rect.fromCircle(center: center, radius: vignetteRadius)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _StartBackdropPainter oldDelegate) => false;
+}
+
+int _stableHash(String value) {
+  var hash = 0;
+  for (final unit in value.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return hash;
+}
+
+double _edgeBend(String from, String to) {
+  final hash = _stableHash('$from|$to');
+  return ((hash % 17) - 8) / 8 * 0.10;
+}
+
+Path _curvedConnection(Offset a, Offset b, double bendFactor) {
+  final delta = b - a;
+  final length = delta.distance;
+  if (length == 0) {
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy);
+  }
+  final normal = Offset(-delta.dy / length, delta.dx / length);
+  final midpoint = Offset(
+    (a.dx + b.dx) / 2 + normal.dx * length * bendFactor,
+    (a.dy + b.dy) / 2 + normal.dy * length * bendFactor,
+  );
+  return Path()
+    ..moveTo(a.dx, a.dy)
+    ..quadraticBezierTo(midpoint.dx, midpoint.dy, b.dx, b.dy);
 }
 
 class _StartGraphPainter extends CustomPainter {
@@ -897,102 +1106,310 @@ class _StartGraphPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final pulseValue = pulse.value;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    _paintHalo(canvas, size);
+    _paintOrbitals(canvas);
     _paintBrain(canvas);
     _paintMesh(canvas);
     _paintEdges(canvas);
     _paintNodes(canvas, pulseValue);
+    canvas.restore();
+  }
+
+  void _paintHalo(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) * 0.46;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            IsekaiColors.cyan.withValues(alpha: 0.11),
+            _startViolet.withValues(alpha: 0.045),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.52, 1],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+    final coreRadius = radius * 0.54;
+    canvas.drawCircle(
+      center,
+      coreRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            IsekaiColors.goldSoft.withValues(alpha: 0.11),
+            IsekaiColors.cyan.withValues(alpha: 0.045),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.42, 1],
+        ).createShader(Rect.fromCircle(center: center, radius: coreRadius)),
+    );
+  }
+
+  void _paintOrbitals(Canvas canvas) {
+    final center = _point(0, 0);
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = IsekaiColors.cyan.withValues(alpha: 0.075);
+    for (final ring in const [
+      [0.96, 0.78],
+      [1.12, 0.90],
+      [1.28, 1.02],
+    ]) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: center,
+          width: ring[0] * 2 * viewport.width * 0.40 * scale,
+          height: ring[1] * 2 * viewport.height * 0.36 * scale,
+        ),
+        ringPaint,
+      );
+    }
+    final linkPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.6
+      ..color = IsekaiColors.cyan.withValues(alpha: 0.055);
+    for (var i = 0; i < 9; i++) {
+      final angleA = i * 2.399963229728653 + 0.7;
+      final angleB = angleA + 0.92;
+      final a = _point(math.cos(angleA) * 1.05, math.sin(angleA) * 0.87 * 0.9);
+      final b = _point(math.cos(angleB) * 1.13, math.sin(angleB) * 0.95 * 0.9);
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2 - 7 * scale);
+      final path = Path()
+        ..moveTo(a.dx, a.dy)
+        ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
+      canvas.drawPath(path, linkPaint);
+    }
+    final dotPaint = Paint();
+    final haloPaint = Paint()..style = PaintingStyle.stroke;
+    for (var i = 0; i < 26; i++) {
+      final angle = i * 2.399963229728653 + 0.7;
+      final ring = i % 3;
+      final rx = ring == 0
+          ? 0.98
+          : ring == 1
+          ? 1.10
+          : 1.22;
+      final ry = ring == 0
+          ? 0.80
+          : ring == 1
+          ? 0.92
+          : 1.04;
+      final position = _point(math.cos(angle) * rx, math.sin(angle) * ry * 0.9);
+      if (position.dx < -12 ||
+          position.dx > viewport.width + 12 ||
+          position.dy < -12 ||
+          position.dy > viewport.height + 12) {
+        continue;
+      }
+      final color = i % 5 == 0
+          ? IsekaiColors.gold
+          : i % 3 == 0
+          ? _startNote
+          : IsekaiColors.cyan;
+      final radius = 1.1 + (i % 4) * 0.35;
+      canvas.drawCircle(
+        position,
+        radius,
+        dotPaint..color = color.withValues(alpha: 0.16 + (i % 3) * 0.04),
+      );
+      if (i % 4 == 0) {
+        canvas.drawCircle(
+          position,
+          radius + 2.5,
+          haloPaint
+            ..strokeWidth = 0.6
+            ..color = color.withValues(alpha: 0.10),
+        );
+      }
+    }
   }
 
   void _paintBrain(Canvas canvas) {
-    final contour = <Offset>[
-      _point(-0.92, 0.04),
-      _point(-0.84, -0.32),
-      _point(-0.55, -0.62),
-      _point(-0.18, -0.72),
-      _point(0, -0.56),
-      _point(0.18, -0.72),
-      _point(0.55, -0.62),
-      _point(0.84, -0.32),
-      _point(0.92, 0.04),
-      _point(0.76, 0.4),
-      _point(0.48, 0.62),
-      _point(0.18, 0.66),
-      _point(0, 0.54),
-      _point(-0.18, 0.66),
-      _point(-0.48, 0.62),
-      _point(-0.76, 0.4),
-    ];
-    final path = Path()..moveTo(contour.first.dx, contour.first.dy);
-    for (var i = 1; i < contour.length; i++) {
-      final previous = contour[i - 1];
-      final current = contour[i];
-      final mid = Offset(
-        (previous.dx + current.dx) / 2,
-        (previous.dy + current.dy) / 2,
-      );
-      path.quadraticBezierTo(previous.dx, previous.dy, mid.dx, mid.dy);
-    }
-    path.close();
-    final bounds = path.getBounds();
-    final brainFill = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          IsekaiColors.cyan.withValues(alpha: 0.11),
-          IsekaiColors.gold.withValues(alpha: 0.04),
-          Colors.transparent,
-        ],
-        stops: const [0, 0.58, 1],
-      ).createShader(bounds);
-    canvas.drawPath(path, brainFill);
+    final brainstem = _smoothClosedPath(const [
+      [0.04, 0.42],
+      [0.19, 0.48],
+      [0.13, 0.64],
+      [0.03, 0.85],
+      [-0.11, 0.82],
+      [-0.07, 0.62],
+      [-0.09, 0.44],
+    ]);
     canvas.drawPath(
-      path,
+      brainstem,
+      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.035),
+    );
+    canvas.drawPath(
+      brainstem,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.16),
+    );
+    final cerebrum = _smoothClosedPath(const [
+      [-0.88, 0.00],
+      [-0.86, -0.24],
+      [-0.74, -0.45],
+      [-0.52, -0.61],
+      [-0.24, -0.68],
+      [0.06, -0.66],
+      [0.34, -0.58],
+      [0.58, -0.44],
+      [0.78, -0.24],
+      [0.88, -0.02],
+      [0.84, 0.20],
+      [0.68, 0.36],
+      [0.48, 0.44],
+      [0.28, 0.46],
+      [0.10, 0.42],
+      [-0.08, 0.46],
+      [-0.30, 0.48],
+      [-0.52, 0.44],
+      [-0.72, 0.34],
+      [-0.84, 0.18],
+    ]);
+    final bounds = cerebrum.getBounds();
+    canvas.drawPath(
+      cerebrum,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            IsekaiColors.cyan.withValues(alpha: 0.10),
+            IsekaiColors.gold.withValues(alpha: 0.035),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.56, 1],
+        ).createShader(bounds),
+    );
+    canvas.drawPath(
+      cerebrum,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.035),
+    );
+    canvas.drawPath(
+      cerebrum,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.22),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.27),
     );
-    final fissure = Path()
-      ..moveTo(_point(0, -0.55).dx, _point(0, -0.55).dy)
-      ..quadraticBezierTo(
-        _point(0.06, 0).dx,
-        _point(0.06, 0).dy,
-        _point(0, 0.53).dx,
-        _point(0, 0.53).dy,
+    final cerebellum = _smoothClosedPath(const [
+      [0.20, 0.44],
+      [0.38, 0.40],
+      [0.58, 0.44],
+      [0.68, 0.54],
+      [0.58, 0.63],
+      [0.38, 0.65],
+      [0.22, 0.57],
+    ]);
+    canvas.drawPath(
+      cerebellum,
+      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.045),
+    );
+    canvas.drawPath(
+      cerebellum,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.20),
+    );
+    final sulcusPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..strokeCap = StrokeCap.round
+      ..color = IsekaiColors.cyan.withValues(alpha: 0.13);
+    final warmSulcusPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..strokeCap = StrokeCap.round
+      ..color = IsekaiColors.goldSoft.withValues(alpha: 0.10);
+    for (var i = 0; i < _brainSulci.length; i++) {
+      final path = _smoothOpenPath(_brainSulci[i]);
+      canvas.drawPath(path, i % 4 == 0 ? warmSulcusPaint : sulcusPaint);
+    }
+    for (var i = 0; i < _cerebellumFolds.length; i++) {
+      canvas.drawPath(
+        _smoothOpenPath(_cerebellumFolds[i]),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.7
+          ..strokeCap = StrokeCap.round
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.12),
       );
+    }
+    final fissure = _smoothOpenPath(const [
+      [-0.82, 0.08],
+      [-0.58, -0.04],
+      [-0.32, 0.02],
+      [-0.08, 0.14],
+      [0.10, 0.22],
+    ]);
     canvas.drawPath(
       fissure,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = IsekaiColors.goldSoft.withValues(alpha: 0.14),
+        ..strokeWidth = 1.1
+        ..strokeCap = StrokeCap.round
+        ..color = IsekaiColors.goldSoft.withValues(alpha: 0.16),
     );
-    final foldPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.11);
-    for (final fold in const [
-      [-0.72, -0.18, -0.48, -0.42, -0.28, -0.22],
-      [-0.78, 0.14, -0.52, -0.02, -0.34, 0.2],
-      [-0.55, 0.44, -0.32, 0.3, -0.16, 0.46],
-      [0.72, -0.18, 0.48, -0.42, 0.28, -0.22],
-      [0.78, 0.14, 0.52, -0.02, 0.34, 0.2],
-      [0.55, 0.44, 0.32, 0.3, 0.16, 0.46],
-    ]) {
-      final a = _point(fold[0], fold[1]);
-      final b = _point(fold[2], fold[3]);
-      final c = _point(fold[4], fold[5]);
-      final foldPath = Path()
-        ..moveTo(a.dx, a.dy)
-        ..quadraticBezierTo(b.dx, b.dy, c.dx, c.dy);
-      canvas.drawPath(foldPath, foldPaint);
+  }
+
+  Path _smoothClosedPath(List<List<double>> points) {
+    final mapped = [for (final point in points) _point(point[0], point[1])];
+    final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
+    for (var i = 0; i < mapped.length; i++) {
+      final p0 = mapped[(i - 1 + mapped.length) % mapped.length];
+      final p1 = mapped[i];
+      final p2 = mapped[(i + 1) % mapped.length];
+      final p3 = mapped[(i + 2) % mapped.length];
+      final c1 = Offset(
+        p1.dx + (p2.dx - p0.dx) / 6,
+        p1.dy + (p2.dy - p0.dy) / 6,
+      );
+      final c2 = Offset(
+        p2.dx - (p3.dx - p1.dx) / 6,
+        p2.dy - (p3.dy - p1.dy) / 6,
+      );
+      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
     }
+    path.close();
+    return path;
+  }
+
+  Path _smoothOpenPath(List<List<double>> points) {
+    final mapped = [for (final point in points) _point(point[0], point[1])];
+    final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
+    for (var i = 0; i < mapped.length - 1; i++) {
+      final p0 = i == 0 ? mapped[0] : mapped[i - 1];
+      final p1 = mapped[i];
+      final p2 = mapped[i + 1];
+      final p3 = i + 2 < mapped.length ? mapped[i + 2] : mapped.last;
+      final c1 = Offset(
+        p1.dx + (p2.dx - p0.dx) / 6,
+        p1.dy + (p2.dy - p0.dy) / 6,
+      );
+      final c2 = Offset(
+        p2.dx - (p3.dx - p1.dx) / 6,
+        p2.dy - (p3.dy - p1.dy) / 6,
+      );
+      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
+    }
+    return path;
   }
 
   void _paintMesh(Canvas canvas) {
     if (nodes.length < 2) return;
     final meshPaint = Paint()
-      ..strokeWidth = 0.7
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.055);
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.65
+      ..strokeCap = StrokeCap.round
+      ..color = IsekaiColors.cyan.withValues(alpha: 0.07);
     for (var i = 0; i < nodes.length; i++) {
       final a = positions[nodes[i].key];
       if (a == null) continue;
@@ -1010,7 +1427,8 @@ class _StartGraphPainter extends CustomPainter {
         if (j < i) continue;
         final b = positions[nodes[j].key];
         if (b == null) continue;
-        canvas.drawLine(a, b, meshPaint);
+        final bend = ((i * 7 + j * 13) % 9 - 4) * 0.018;
+        canvas.drawPath(_curvedConnection(a, b, bend), meshPaint);
       }
     }
   }
@@ -1032,19 +1450,30 @@ class _StartGraphPainter extends CustomPainter {
       final color =
           edge.from.startsWith('structure_') || edge.to.startsWith('structure_')
           ? IsekaiColors.gold
+          : edge.from.startsWith('note_') || edge.to.startsWith('note_')
+          ? _startNote
           : IsekaiColors.cyan;
-      canvas.drawLine(
-        a,
-        b,
+      final path = _curvedConnection(a, b, _edgeBend(edge.from, edge.to));
+      final alpha = focusedKey == null
+          ? 0.34
+          : active
+          ? 0.62
+          : 0.07;
+      canvas.drawPath(
+        path,
         Paint()
-          ..strokeWidth = active ? 1.25 : 0.7
-          ..color = color.withValues(
-            alpha: focusedKey == null
-                ? 0.28
-                : active
-                ? 0.55
-                : 0.07,
-          ),
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = active ? 5.5 : 2.4
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha * 0.16),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = active ? 1.35 : 0.75
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha),
       );
     }
   }
@@ -1065,40 +1494,66 @@ class _StartGraphPainter extends CustomPainter {
       final alpha = inFocus ? 1.0 : 0.22;
       final color = _nodeColor(node.type);
       final radius = switch (node.type) {
-        'structure' => 8.0,
-        'scene' => 6.8,
-        _ => 5.8,
+        'structure' => 8.5,
+        'scene' => 7.2,
+        _ => 6.2,
       };
+      final glow = node.highlighted ? 0.18 + pulseValue * 0.08 : 0.11;
+      canvas.drawCircle(
+        position,
+        radius + (node.highlighted ? 11 + pulseValue * 4 : 9),
+        Paint()..color = color.withValues(alpha: glow * 0.55 * alpha),
+      );
+      canvas.drawCircle(
+        position,
+        radius + 4.5,
+        Paint()..color = color.withValues(alpha: glow * alpha),
+      );
       if (node.highlighted && inFocus) {
-        final glowRadius = radius + 6 + pulseValue * 4;
         canvas.drawCircle(
           position,
-          glowRadius,
-          Paint()..color = color.withValues(alpha: 0.12 + pulseValue * 0.08),
-        );
-        canvas.drawCircle(
-          position,
-          radius + 3.5 + pulseValue * 1.5,
+          radius + 4 + pulseValue * 1.6,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            ..color = color.withValues(alpha: 0.35 + pulseValue * 0.25),
+            ..color = color.withValues(alpha: 0.34 + pulseValue * 0.22),
         );
       }
       if (isSelected || isFocused) {
         canvas.drawCircle(
           position,
-          radius + 7,
+          radius + 7.5,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4
-            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.85),
+            ..strokeWidth = 1.5
+            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.88),
+        );
+        canvas.drawCircle(
+          position,
+          radius + 10.5,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.7
+            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.28),
         );
       }
       canvas.drawCircle(
         position,
+        radius + 2.2,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = color.withValues(alpha: 0.45 * alpha),
+      );
+      canvas.drawCircle(
+        position,
         radius,
         Paint()..color = color.withValues(alpha: alpha),
+      );
+      canvas.drawCircle(
+        position + Offset(-radius * 0.28, -radius * 0.28),
+        radius * 0.32,
+        Paint()..color = Colors.white.withValues(alpha: 0.45 * alpha),
       );
       canvas.drawCircle(
         position,
@@ -1106,7 +1561,7 @@ class _StartGraphPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1
-          ..color = IsekaiColors.background.withValues(alpha: 0.8 * alpha),
+          ..color = _startBackground.withValues(alpha: 0.85 * alpha),
       );
     }
   }
@@ -1124,3 +1579,96 @@ class _StartGraphPainter extends CustomPainter {
         oldDelegate.focusedKey != focusedKey;
   }
 }
+
+const List<List<List<double>>> _brainSulci = [
+  [
+    [-0.70, -0.14],
+    [-0.50, -0.34],
+    [-0.22, -0.36],
+    [-0.04, -0.18],
+  ],
+  [
+    [-0.78, 0.04],
+    [-0.54, -0.12],
+    [-0.30, -0.04],
+    [-0.16, 0.16],
+  ],
+  [
+    [-0.58, 0.24],
+    [-0.36, 0.14],
+    [-0.18, 0.26],
+    [-0.06, 0.42],
+  ],
+  [
+    [-0.42, -0.48],
+    [-0.28, -0.32],
+    [-0.06, -0.38],
+    [0.10, -0.54],
+  ],
+  [
+    [0.10, -0.52],
+    [0.22, -0.34],
+    [0.44, -0.30],
+    [0.58, -0.42],
+  ],
+  [
+    [0.50, -0.20],
+    [0.36, -0.10],
+    [0.40, 0.08],
+    [0.58, 0.18],
+  ],
+  [
+    [0.68, 0.02],
+    [0.56, 0.08],
+    [0.50, 0.24],
+    [0.54, 0.38],
+  ],
+  [
+    [0.22, 0.06],
+    [0.10, 0.16],
+    [0.06, 0.32],
+    [0.12, 0.42],
+  ],
+  [
+    [-0.66, -0.28],
+    [-0.50, -0.44],
+    [-0.32, -0.46],
+    [-0.20, -0.58],
+  ],
+  [
+    [0.24, 0.34],
+    [0.32, 0.42],
+    [0.42, 0.44],
+    [0.50, 0.40],
+  ],
+  [
+    [0.34, 0.54],
+    [0.44, 0.58],
+    [0.54, 0.54],
+    [0.60, 0.46],
+  ],
+  [
+    [-0.60, -0.02],
+    [-0.44, 0.08],
+    [-0.30, 0.06],
+    [-0.20, -0.06],
+  ],
+];
+
+const List<List<List<double>>> _cerebellumFolds = [
+  [
+    [0.26, 0.48],
+    [0.40, 0.47],
+    [0.56, 0.48],
+  ],
+  [
+    [0.24, 0.53],
+    [0.40, 0.54],
+    [0.62, 0.53],
+  ],
+  [
+    [0.28, 0.58],
+    [0.42, 0.60],
+    [0.56, 0.58],
+  ],
+];

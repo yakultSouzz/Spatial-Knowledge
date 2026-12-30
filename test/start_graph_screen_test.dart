@@ -162,9 +162,71 @@ void main() {
     expect(find.byKey(Key('start_graph_node_scene_$sceneB')), findsOneWidget);
     expect(find.byKey(Key('start_graph_node_note_$noteA')), findsOneWidget);
     expect(find.byKey(Key('start_graph_node_note_$noteB')), findsOneWidget);
+    expect(
+      find.byKey(Key('start_graph_label_structure_$structureA')),
+      findsOneWidget,
+    );
+    expect(find.byKey(Key('start_graph_label_scene_$sceneA')), findsOneWidget);
+    expect(find.byKey(Key('start_graph_label_note_$noteA')), findsOneWidget);
+    expect(find.text('Torre'), findsOneWidget);
+    expect(find.text('Sala'), findsOneWidget);
+    expect(find.text('Nota Um'), findsOneWidget);
+    final nodeSize = tester.getSize(
+      find.byKey(Key('start_graph_node_structure_$structureA')),
+    );
+    expect(nodeSize.width, greaterThanOrEqualTo(44));
+    expect(nodeSize.height, greaterThanOrEqualTo(44));
+    final summaryBottom = tester
+        .getBottomLeft(find.byKey(const Key('start_graph_count_connected')))
+        .dy;
+    final enterTop = tester
+        .getTopLeft(find.byKey(const Key('start_graph_enter_button')))
+        .dy;
+    expect(enterTop - summaryBottom, inInclusiveRange(0, 24));
     expect(find.byKey(const Key('start_graph_enter_button')), findsOneWidget);
     expect(find.byKey(const Key('start_graph_open_hub')), findsOneWidget);
     expect(find.byKey(const Key('start_graph_open_map')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rótulos somem no zoom baixo e voltam no nó selecionado', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    expect(find.byKey(Key('start_graph_label_scene_$sceneId')), findsOneWidget);
+
+    final canvas = find.byKey(const Key('start_graph_canvas'));
+    final center = tester.getCenter(canvas);
+    final first = await tester.startGesture(
+      center - const Offset(50, 0),
+      pointer: 1,
+    );
+    final second = await tester.startGesture(
+      center + const Offset(50, 0),
+      pointer: 2,
+    );
+    await tester.pump();
+    await first.moveTo(center - const Offset(12, 0));
+    await second.moveTo(center + const Offset(12, 0));
+    await tester.pump();
+    await first.up();
+    await second.up();
+    await tester.pump();
+    expect(find.byKey(Key('start_graph_label_scene_$sceneId')), findsNothing);
+
+    await tester.tap(find.byKey(Key('start_graph_node_scene_$sceneId')));
+    await tester.pump();
+    expect(find.byKey(Key('start_graph_label_scene_$sceneId')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
