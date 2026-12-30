@@ -40,6 +40,7 @@ Ordem por dependência técnica:
 - [x] **C3.2a — Refino visual do controle Andar/Explorar** (`structure_walk_bar` com 140 dp, só o D-pad translúcido de quatro setas em 44 dp e o micro-toggle `structure_walk_sensitivity`; cluster `△/○/✕`/giro/reset removido, arraste para olhar e sensibilidade normal/alta em memória preservados; sem schema/backup/dependências novos)
 - [x] **C3.3 — Ajuste de imagem/UV e edição fácil de formas** (schema v18/backup v14: `offset_x`/`offset_y`/`scale`/`rotation_deg`/`fit_mode` em peças e blocos, modos `cover`/`contain`/`stretch`/`tile`, folha compacta na face e no formulário de forma, passos ±0,05/±0,1/±15°, persistência e sanitização na importação v1–v14)
 - [x] **C3.4 — Prefabs criáveis e armazenáveis** (schema v19/backup v15: tabela `custom_prefabs` com nome/categoria/blocos JSON relativos preservando UV, salvar seleção/estrutura, inserir com snap/sobreposição/undo-redo, renomear/excluir com confirmação e importação v1–v15 com sanitização e rejeição v16+)
+- [x] **C3.5 — Colagem em camadas e fusão em objeto único** (schema v20/backup v16: `surface_layers` por peça/bloco, editor compacto com reordenar/visibilidade/duplicar/remover e ajuste de posição/escala/rotação/opacidade, fusão PNG local com fallback seguro, overlays em sala/estrutura, undo/redo no bloco e importação v1–v16 sanitizada com rejeição v17+)
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
 ## Lugar unificado e estruturas (S1–S8.2)
