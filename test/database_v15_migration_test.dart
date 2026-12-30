@@ -67,7 +67,7 @@ void main() {
       await DatabaseHelper.instance.initDb(databasePath: path);
       final db = await DatabaseHelper.instance.database;
       final version = await db.rawQuery('PRAGMA user_version');
-      expect(version.first.values.first, 19);
+      expect(version.first.values.first, 20);
 
       final sceneColumns = await db.rawQuery('PRAGMA table_info(scenes)');
       expect(

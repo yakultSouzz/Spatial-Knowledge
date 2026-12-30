@@ -69,7 +69,7 @@ void main() {
 
   setUp(_clear);
 
-  test('backup v15 exporta e importa prefabs com UV', () async {
+  test('backup v16 exporta e importa prefabs com UV', () async {
     final dir = await Directory.systemTemp.createTemp('ske_prefab_json_');
     addTearDown(() => dir.delete(recursive: true));
     final id = await DatabaseHelper.instance.insertCustomPrefab(_prefab());
@@ -78,13 +78,13 @@ void main() {
     );
     final raw = await File(path).readAsString();
     final json = jsonDecode(raw) as Map<String, dynamic>;
-    expect(json['version'], 15);
+    expect(json['version'], 16);
     final exported = json['customPrefabs'] as List;
     expect(exported, hasLength(1));
     expect((exported.single as Map)['id'], id);
 
     final parsed = await ImportService().parse(raw);
-    expect(parsed.preview.backupVersion, 15);
+    expect(parsed.preview.backupVersion, 16);
     expect(parsed.preview.customPrefabCount, 1);
     expect(parsed.customPrefabs, hasLength(1));
     await _clear();
@@ -100,7 +100,7 @@ void main() {
     expect(block.imageAdjustment, _adjustment);
   });
 
-  test('backup zip v15 preserva imagem dentro de blocks_json', () async {
+  test('backup zip v16 preserva imagem dentro de blocks_json', () async {
     final dir = await Directory.systemTemp.createTemp('ske_prefab_zip_');
     addTearDown(() => dir.delete(recursive: true));
     final image = File(p.join(dir.path, 'prefab.png'));
@@ -112,7 +112,7 @@ void main() {
     final zipPath = await BackupService().exportZip(directory: dir);
     final prepared = await BackupService().prepare(zipPath);
     addTearDown(prepared.dispose);
-    expect(prepared.parsed.preview.backupVersion, 15);
+    expect(prepared.parsed.preview.backupVersion, 16);
     expect(prepared.parsed.preview.customPrefabCount, 1);
 
     await _clear();

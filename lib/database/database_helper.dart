@@ -18,6 +18,7 @@ import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure.dart';
 import 'package:ske/models/structure_block.dart';
+import 'package:ske/models/surface_layer.dart';
 import 'package:ske/models/world.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -41,7 +42,7 @@ class DatabaseHelper {
     if (databasePath != null) {
       return openDatabase(
         databasePath,
-        version: 19,
+        version: 20,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,7 +53,7 @@ class DatabaseHelper {
       final databasesPath = await getDatabasesPath();
       return openDatabase(
         p.join(databasesPath, 'ske.db'),
-        version: 19,
+        version: 20,
         onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -63,7 +64,7 @@ class DatabaseHelper {
     databaseFactory = databaseFactoryFfi;
     return openDatabase(
       p.join(Directory.current.path, 'ske.db'),
-      version: 19,
+      version: 20,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -235,6 +236,9 @@ class DatabaseHelper {
     if (oldVersion < 19) {
       await _createCustomPrefabTable(db);
     }
+    if (oldVersion < 20) {
+      await _createSurfaceLayerTable(db);
+    }
   }
 
   Future<void> _createCustomPrefabTable(Database db) async {
@@ -251,6 +255,31 @@ class DatabaseHelper {
         blocks_json TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createSurfaceLayerTable(Database db) async {
+    final exists = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      ['surface_layers'],
+    );
+    if (exists.isNotEmpty) return;
+    await db.execute('''
+      CREATE TABLE surface_layers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        target_type TEXT NOT NULL,
+        target_id INTEGER NOT NULL,
+        image_path TEXT,
+        z_order INTEGER NOT NULL DEFAULT 0,
+        offset_x REAL NOT NULL DEFAULT 0.0,
+        offset_y REAL NOT NULL DEFAULT 0.0,
+        scale REAL NOT NULL DEFAULT 1.0,
+        rotation_deg REAL NOT NULL DEFAULT 0.0,
+        opacity REAL NOT NULL DEFAULT 1.0,
+        visible INTEGER NOT NULL DEFAULT 1,
+        crop_rect_json TEXT,
+        created_at TEXT NOT NULL
       )
     ''');
   }
@@ -964,6 +993,7 @@ class DatabaseHelper {
     await _createObjectMemoryTable(db);
     await _createNoteRouteTables(db);
     await _createCustomPrefabTable(db);
+    await _createSurfaceLayerTable(db);
   }
 
   Future<int> insertScene(Scene scene) async {
@@ -1290,6 +1320,11 @@ class DatabaseHelper {
 
   Future<int> deleteScenePart(int partId) async {
     final db = await database;
+    await db.delete(
+      'surface_layers',
+      where: 'target_type = ? AND target_id = ?',
+      whereArgs: ['scene_part', partId],
+    );
     return db.delete('scene_parts', where: 'id = ?', whereArgs: [partId]);
   }
 
@@ -1367,6 +1402,62 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query('scene_parts', orderBy: 'scene_id ASC, id ASC');
     return rows.map((row) => ScenePart.fromMap(row)).toList();
+  }
+
+  Future<List<SurfaceLayer>> getSurfaceLayersForTarget(
+    String targetType,
+    int targetId,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'surface_layers',
+      where: 'target_type = ? AND target_id = ?',
+      whereArgs: [targetType, targetId],
+      orderBy: 'z_order ASC, id ASC',
+    );
+    return rows.map((row) => SurfaceLayer.fromMap(row)).toList();
+  }
+
+  Future<List<SurfaceLayer>> getAllSurfaceLayers() async {
+    final db = await database;
+    final rows = await db.query(
+      'surface_layers',
+      orderBy: 'target_type ASC, target_id ASC, z_order ASC, id ASC',
+    );
+    return rows.map((row) => SurfaceLayer.fromMap(row)).toList();
+  }
+
+  Future<int> insertSurfaceLayer(SurfaceLayer layer) async {
+    final db = await database;
+    final row = layer.toMap();
+    row.remove('id');
+    return db.insert('surface_layers', row);
+  }
+
+  Future<int> updateSurfaceLayer(SurfaceLayer layer) async {
+    final id = layer.id;
+    if (id == null) return 0;
+    final db = await database;
+    final row = layer.toMap();
+    row.remove('id');
+    return db.update('surface_layers', row, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> deleteSurfaceLayer(int id) async {
+    final db = await database;
+    return db.delete('surface_layers', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> deleteSurfaceLayersForTarget(
+    String targetType,
+    int targetId,
+  ) async {
+    final db = await database;
+    return db.delete(
+      'surface_layers',
+      where: 'target_type = ? AND target_id = ?',
+      whereArgs: [targetType, targetId],
+    );
   }
 
   Future<int> insertCutout(Cutout cutout) async {
@@ -2422,9 +2513,11 @@ class DatabaseHelper {
     List<Map<String, dynamic>> routes = const [],
     List<Map<String, dynamic>> routeStops = const [],
     List<Map<String, dynamic>> customPrefabs = const [],
+    List<Map<String, dynamic>> surfaceLayers = const [],
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete('surface_layers');
       await txn.delete('custom_prefabs');
       await txn.delete('route_stops');
       await txn.delete('routes');
@@ -2549,6 +2642,18 @@ class DatabaseHelper {
         row['updated_at'] ??= now;
         await txn.insert('custom_prefabs', row);
       }
+      for (final layer in surfaceLayers) {
+        final row = Map<String, dynamic>.from(layer);
+        row['z_order'] ??= 0;
+        row['offset_x'] ??= 0.0;
+        row['offset_y'] ??= 0.0;
+        row['scale'] ??= 1.0;
+        row['rotation_deg'] ??= 0.0;
+        row['opacity'] ??= 1.0;
+        row['visible'] ??= 1;
+        row['created_at'] ??= now;
+        await txn.insert('surface_layers', row);
+      }
     });
   }
 
@@ -2637,9 +2742,13 @@ class DatabaseHelper {
       orderBy: 'route_id ASC, position ASC, id ASC',
     );
     final customPrefabs = await db.query('custom_prefabs', orderBy: 'id ASC');
+    final surfaceLayers = await db.query(
+      'surface_layers',
+      orderBy: 'target_type ASC, target_id ASC, z_order ASC, id ASC',
+    );
 
     final backup = <String, dynamic>{
-      'version': 15,
+      'version': 16,
       'exportedAt': DateTime.now().toIso8601String(),
       'worlds': worlds,
       'folders': folders,
@@ -2657,6 +2766,7 @@ class DatabaseHelper {
       'routes': routes,
       'routeStops': routeStops,
       'customPrefabs': customPrefabs,
+      'surfaceLayers': surfaceLayers,
     };
 
     final dir = directory ?? await getTemporaryDirectory();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ske/database/database_helper.dart';
 import 'package:ske/models/custom_prefab.dart';
 import 'package:ske/models/image_uv_adjustment.dart';
+import 'package:ske/models/surface_layer.dart';
 
 class ImportException implements Exception {
   final String message;
@@ -34,6 +35,7 @@ class BackupPreview {
   final int routeCount;
   final int routeStopCount;
   final int customPrefabCount;
+  final int surfaceLayerCount;
   final List<String> warnings;
 
   const BackupPreview({
@@ -57,6 +59,7 @@ class BackupPreview {
     this.routeCount = 0,
     this.routeStopCount = 0,
     this.customPrefabCount = 0,
+    this.surfaceLayerCount = 0,
     required this.warnings,
   });
 }
@@ -79,6 +82,7 @@ class ParsedBackup {
   final List<Map<String, dynamic>> routes;
   final List<Map<String, dynamic>> routeStops;
   final List<Map<String, dynamic>> customPrefabs;
+  final List<Map<String, dynamic>> surfaceLayers;
 
   const ParsedBackup({
     required this.preview,
@@ -98,6 +102,7 @@ class ParsedBackup {
     this.routes = const [],
     this.routeStops = const [],
     this.customPrefabs = const [],
+    this.surfaceLayers = const [],
   });
 }
 
@@ -265,6 +270,22 @@ class ImportService {
     'updated_at',
   };
 
+  static const Set<String> _surfaceLayerColumns = {
+    'id',
+    'target_type',
+    'target_id',
+    'image_path',
+    'z_order',
+    'offset_x',
+    'offset_y',
+    'scale',
+    'rotation_deg',
+    'opacity',
+    'visible',
+    'crop_rect_json',
+    'created_at',
+  };
+
   static const Set<String> _cutoutColumns = {
     'id',
     'name',
@@ -390,7 +411,7 @@ class ImportService {
     if (version is! int) {
       throw const ImportException('Campo "version" ausente ou inválido');
     }
-    if (version < 1 || version > 15) {
+    if (version < 1 || version > 16) {
       throw ImportException('Versão de backup incompatível: $version');
     }
 
@@ -413,6 +434,9 @@ class ImportService {
         : <Map<String, dynamic>>[];
     final rawCustomPrefabs = version >= 15
         ? _readOptionalList(decoded, 'customPrefabs', _customPrefabColumns)
+        : <Map<String, dynamic>>[];
+    final rawSurfaceLayers = version >= 16
+        ? _readOptionalList(decoded, 'surfaceLayers', _surfaceLayerColumns)
         : <Map<String, dynamic>>[];
 
     final rawScenes = _readList(decoded, 'scenes', _sceneColumns);
@@ -495,6 +519,12 @@ class ImportService {
     _validatePkUniqueness(cutouts, 'id', 'cutouts');
     _validatePkUniqueness(roomObjects, 'id', 'room_objects');
     _validatePkUniqueness(objectMemories, 'id', 'object_memories');
+    final surfaceLayerData = _prepareSurfaceLayers(
+      rawSurfaceLayers,
+      scenePartIds: sceneParts.map((row) => row['id'] as int).toSet(),
+      structureBlockIds: structureBlocks.map((row) => row['id'] as int).toSet(),
+    );
+    final surfaceLayers = surfaceLayerData.layers;
 
     final sceneIds = scenes.map((r) => r['id'] as int).toSet();
     final hotspotIds = hotspots.map((r) => r['id'] as int).toSet();
@@ -792,6 +822,23 @@ class ImportService {
         'customizado inválido(s) — usando padrão.',
       );
     }
+    if (surfaceLayerData.dropped > 0) {
+      warnings.add(
+        '${surfaceLayerData.dropped} camada(s) inválida(s) — ignorada(s).',
+      );
+    }
+    if (surfaceLayerData.missingImages > 0) {
+      warnings.add(
+        '${surfaceLayerData.missingImages} imagem(ns) de camada ausente(s) — '
+        'camada ignorada.',
+      );
+    }
+    if (surfaceLayerData.invalidAdjustments > 0) {
+      warnings.add(
+        '${surfaceLayerData.invalidAdjustments} ajuste(s) de camada inválido(s) '
+        '— usando padrão.',
+      );
+    }
     if (organization.invalidWorldFolders > 0) {
       warnings.add(
         '${organization.invalidWorldFolders} pasta(s) com mundo inexistente — '
@@ -876,6 +923,7 @@ class ImportService {
         routeCount: noteRouteData.routes.length,
         routeStopCount: noteRouteData.routeStops.length,
         customPrefabCount: customPrefabData.prefabs.length,
+        surfaceLayerCount: surfaceLayers.length,
         warnings: warnings,
       ),
       scenes: preparedScenes,
@@ -894,6 +942,144 @@ class ImportService {
       routes: noteRouteData.routes,
       routeStops: noteRouteData.routeStops,
       customPrefabs: customPrefabs,
+      surfaceLayers: surfaceLayers,
+    );
+  }
+
+  _SurfaceLayerData _prepareSurfaceLayers(
+    List<Map<String, dynamic>> raw, {
+    required Set<int> scenePartIds,
+    required Set<int> structureBlockIds,
+  }) {
+    final layers = <Map<String, dynamic>>[];
+    final seenIds = <int>{};
+    var dropped = 0;
+    var missingImages = 0;
+    var invalidAdjustments = 0;
+    final now = DateTime.now().toIso8601String();
+    for (var i = 0; i < raw.length; i++) {
+      final row = Map<String, dynamic>.from(raw[i]);
+      final targetType = row['target_type'];
+      final targetId = row['target_id'];
+      final validType =
+          targetType is String && surfaceLayerTargetTypes.contains(targetType);
+      final validTarget =
+          targetId is int &&
+          (validType
+              ? (targetType == 'scene_part'
+                    ? scenePartIds.contains(targetId)
+                    : structureBlockIds.contains(targetId))
+              : false);
+      if (!validType || !validTarget) {
+        dropped++;
+        continue;
+      }
+      final id = row['id'];
+      if (id != null) {
+        if (id is! int || !seenIds.add(id)) {
+          dropped++;
+          continue;
+        }
+      }
+      final rawPath = row['image_path'];
+      if (rawPath is! String || rawPath.trim().isEmpty) {
+        missingImages++;
+        dropped++;
+        continue;
+      }
+      final imagePath = rawPath.trim();
+      if (imagePath.split('/').any((part) => part == '..') ||
+          (!_isAssetOrUri(imagePath) && !File(imagePath).existsSync())) {
+        missingImages++;
+        dropped++;
+        continue;
+      }
+      row['image_path'] = imagePath;
+      _normalizeImageAdjustment(
+        row,
+        label: 'surfaceLayers',
+        index: i,
+        onSanitized: () => invalidAdjustments++,
+      );
+      row.remove('fit_mode');
+      final rawOpacity = row['opacity'];
+      if (rawOpacity == null) {
+        row['opacity'] = 1.0;
+      } else if (rawOpacity is! num || !rawOpacity.toDouble().isFinite) {
+        invalidAdjustments++;
+        row['opacity'] = 1.0;
+      } else {
+        final clamped = rawOpacity.toDouble().clamp(0.0, 1.0).toDouble();
+        if (clamped != rawOpacity.toDouble()) {
+          invalidAdjustments++;
+        }
+        row['opacity'] = clamped;
+      }
+      final rawVisible = row['visible'];
+      if (rawVisible == null) {
+        row['visible'] = 1;
+      } else if (rawVisible is bool) {
+        row['visible'] = rawVisible ? 1 : 0;
+      } else if (rawVisible is int && (rawVisible == 0 || rawVisible == 1)) {
+        row['visible'] = rawVisible;
+      } else {
+        row['visible'] = 1;
+        invalidAdjustments++;
+      }
+      final rawOrder = row['z_order'];
+      if (rawOrder == null) {
+        row['z_order'] = 0;
+      } else if (rawOrder is! int) {
+        row['z_order'] = 0;
+        invalidAdjustments++;
+      }
+      final crop = row['crop_rect_json'];
+      if (crop != null) {
+        var validCrop = false;
+        if (crop is String && crop.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(crop);
+            if (decoded is List && decoded.length == 4) {
+              final values = decoded.whereType<num>().toList();
+              validCrop =
+                  values.length == 4 &&
+                  values.every((v) => v.toDouble().isFinite) &&
+                  values[0] >= 0 &&
+                  values[1] >= 0 &&
+                  values[2] <= 1 &&
+                  values[3] <= 1 &&
+                  values[2] > values[0] &&
+                  values[3] > values[1];
+            }
+          } catch (_) {}
+        }
+        if (!validCrop) {
+          row['crop_rect_json'] = null;
+          invalidAdjustments++;
+        }
+      }
+      final created = row['created_at'];
+      if (created is! String || DateTime.tryParse(created) == null) {
+        row['created_at'] = now;
+        invalidAdjustments++;
+      }
+      if (!row.containsKey('offset_x')) row['offset_x'] = 0.0;
+      if (!row.containsKey('offset_y')) row['offset_y'] = 0.0;
+      if (!row.containsKey('scale')) row['scale'] = 1.0;
+      if (!row.containsKey('rotation_deg')) row['rotation_deg'] = 0.0;
+      if (!row.containsKey('z_order')) row['z_order'] = 0;
+      if (!row.containsKey('visible')) row['visible'] = 1;
+      if (!row.containsKey('opacity')) row['opacity'] = 1.0;
+      if (!row.containsKey('crop_rect_json')) row['crop_rect_json'] = null;
+      if (!row.containsKey('created_at')) row['created_at'] = now;
+      if (!row.containsKey('id')) row['id'] = null;
+      layers.add(row);
+    }
+    return _SurfaceLayerData(
+      layers: layers,
+      dropped: dropped,
+      missingImages: missingImages,
+      invalidAdjustments: invalidAdjustments,
     );
   }
 
@@ -1301,6 +1487,7 @@ class ImportService {
       routes: backup.routes,
       routeStops: backup.routeStops,
       customPrefabs: backup.customPrefabs,
+      surfaceLayers: backup.surfaceLayers,
     );
     return ImportResult(
       importedScenes: backup.scenes.length,
@@ -1465,8 +1652,7 @@ class ImportService {
     // Non-numeric UV fields become defaults instead of rejecting the prefab.
     for (final key in const ['offset_x', 'offset_y', 'scale', 'rotation_deg']) {
       final value = source[key];
-      if (value != null &&
-          (value is! num || !value.toDouble().isFinite)) {
+      if (value != null && (value is! num || !value.toDouble().isFinite)) {
         source[key] = null;
         onInvalidAdjustment();
       }
@@ -1722,9 +1908,7 @@ class ImportService {
     if (rawScale == null) {
       row['scale'] = 1.0;
     } else if (rawScale is! num || !rawScale.toDouble().isFinite) {
-      throw ImportException(
-        '$label[$index].scale deve ser número: $rawScale',
-      );
+      throw ImportException('$label[$index].scale deve ser número: $rawScale');
     } else if (rawScale <= 0) {
       row['scale'] = 1.0;
       sanitized = true;
@@ -1924,6 +2108,20 @@ class _OrganizationData {
   });
 }
 
+class _SurfaceLayerData {
+  const _SurfaceLayerData({
+    required this.layers,
+    required this.dropped,
+    required this.missingImages,
+    required this.invalidAdjustments,
+  });
+
+  final List<Map<String, dynamic>> layers;
+  final int dropped;
+  final int missingImages;
+  final int invalidAdjustments;
+}
+
 class _NoteRouteData {
   final List<Map<String, dynamic>> notes;
   final List<Map<String, dynamic>> routes;
@@ -1943,7 +2141,6 @@ class _NoteRouteData {
     required this.orphanRouteStops,
   });
 }
-
 
 class _CustomPrefabData {
   final List<Map<String, dynamic>> prefabs;

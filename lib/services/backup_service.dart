@@ -66,6 +66,7 @@ class BackupService {
       prepareList('cutouts', 'image_path');
       prepareList('roomObjects', 'image_path');
       prepareList('objectMemories', 'image_path');
+      prepareList('surfaceLayers', 'image_path');
       final customPrefabs = backup['customPrefabs'];
       if (customPrefabs is List) {
         for (final row in customPrefabs) {
@@ -231,6 +232,7 @@ class BackupService {
       collect('cutouts', 'image_path');
       collect('roomObjects', 'image_path');
       collect('objectMemories', 'image_path');
+      collect('surfaceLayers', 'image_path');
       final customPrefabs = decoded['customPrefabs'];
       if (customPrefabs is List) {
         for (final row in customPrefabs) {
@@ -281,6 +283,7 @@ class BackupService {
     rewrite('cutouts', 'image_path');
     rewrite('roomObjects', 'image_path');
     rewrite('objectMemories', 'image_path');
+    rewrite('surfaceLayers', 'image_path');
     final customPrefabs = backup['customPrefabs'];
     if (customPrefabs is List) {
       for (final row in customPrefabs) {

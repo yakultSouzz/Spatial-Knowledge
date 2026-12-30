@@ -300,7 +300,7 @@ void main() {
     final parsed = await ImportService().parse(json1);
     expect(parsed.preview.scenePartCount, 1);
     expect(parsed.sceneParts.length, 1);
-    expect(parsed.preview.backupVersion, 15);
+    expect(parsed.preview.backupVersion, 16);
   });
 
   test('T12: backup v1 (sem sceneParts) importa com lista vazia', () async {
@@ -343,10 +343,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 15);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 16);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 15);
+    expect(parsed.preview.backupVersion, 16);
     await ImportService().execute(parsed);
 
     final saved = await DatabaseHelper.instance.getSceneById(sceneId);
@@ -530,7 +530,7 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 15);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 16);
 
     final parsed = await ImportService().parse(json);
     await ImportService().execute(parsed);
@@ -605,10 +605,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 15);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 16);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 15);
+    expect(parsed.preview.backupVersion, 16);
     await ImportService().execute(parsed);
 
     final parts = await DatabaseHelper.instance.getScenePartsForScene(originId);
@@ -749,10 +749,10 @@ void main() {
       directory: tempDir,
     );
     final json = await File(path).readAsString();
-    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 15);
+    expect((jsonDecode(json) as Map<String, dynamic>)['version'], 16);
 
     final parsed = await ImportService().parse(json);
-    expect(parsed.preview.backupVersion, 15);
+    expect(parsed.preview.backupVersion, 16);
     expect(parsed.preview.structureCount, 1);
     expect(parsed.preview.structureBlockCount, 1);
     await ImportService().execute(parsed);
@@ -888,10 +888,10 @@ void main() {
     );
   });
 
-  test('T31: backup v16 é rejeitado', () async {
+  test('T31: backup v17 é rejeitado', () async {
     await expectLater(
       ImportService().parse(
-        '{"version": 16, "scenes": [], "hotspots": [], '
+        '{"version": 17, "scenes": [], "hotspots": [], '
         '"memories": [], "associations": []}',
       ),
       throwsA(
