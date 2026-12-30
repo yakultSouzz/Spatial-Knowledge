@@ -401,7 +401,8 @@ Backup: versão 16. `scene_parts.image_path`, `structure_blocks.image_path`, `cu
 - Layout orbital em silhueta de cérebro com malha e conexões em `CustomPainter`, pan/zoom por gesto (escala 0,65–2,4) e pulso sutil em favoritos/recentes.
 - Resumo com contagens de estruturas, ambientes e nós conectados; mini-cartão (`start_graph_mini_card`) com nome, tipo, conexões, fechar, abrir nó e focar conexões (centraliza o nó e destaca arestas/vizinhos).
 - CTA `ENTRAR / START` abre a última cena com `lastOpenedAt` (ambiente em `RoomScreen`, foto em `SceneViewer`) ou o Hub quando não há cena aberta; atalhos `Abrir Hub` e `Mapa Livre`; botão de atualização recarrega o grafo.
-- Testes: `test/start_graph_screen_test.dart` (6 widget tests em 360×640: nós/resumo, mini-cartão/foco/abertura, CTA vazio→Hub, CTA última cena→`RoomScreen`, atalho Hub e atalho Mapa Livre).
+- Testes: `test/start_graph_screen_test.dart` (7 widget tests em 360×640: nós/resumo/rótulos, ocultação de rótulo em zoom baixo, mini-cartão/foco/abertura, CTA vazio→Hub, CTA última cena→`RoomScreen`, atalho Hub e atalho Mapa Livre).
+- **C3.6a (refino visual):** removido o card retangular; fundo com gradiente/glow/vinheta e grafo de borda a borda; silhueta lateral com lobos, tronco, cerebelo, sulcos, halo central, anéis orbitais, nós decorativos e conexões curvas; nós com cores ouro/ciano/violeta, halo/anel e rótulos em pílula (`start_graph_label_*`) com truncamento, anticolisão e ocultação em zoom baixo (exceto selecionado/focado); resumo compacto em linha única acima do CTA e cabeçalho mais discreto.
 
 ## Overlay de perspectiva
 

@@ -42,6 +42,7 @@ Ordem por dependência técnica:
 - [x] **C3.4 — Prefabs criáveis e armazenáveis** (schema v19/backup v15: tabela `custom_prefabs` com nome/categoria/blocos JSON relativos preservando UV, salvar seleção/estrutura, inserir com snap/sobreposição/undo-redo, renomear/excluir com confirmação e importação v1–v15 com sanitização e rejeição v16+)
 - [x] **C3.5 — Colagem em camadas e fusão em objeto único** (schema v20/backup v16: `surface_layers` por peça/bloco, editor compacto com reordenar/visibilidade/duplicar/remover e ajuste de posição/escala/rotação/opacidade, fusão PNG local com fallback seguro, overlays em sala/estrutura, undo/redo no bloco e importação v1–v16 sanitizada com rejeição v17+)
 - [x] **C3.6 — Tela inicial Start Graph** (grafo orbital imersivo como abertura do app com nós reais de estruturas/ambientes/notas, arestas de portais/vínculos/links, resumo, pan/zoom, mini-cartão com foco de conexões, CTA `ENTRAR / START` para última cena ou Hub, atalhos `Abrir Hub`/`Mapa Livre` e atualização; sem schema/backup/dependências novos)
+- [x] **C3.6a — Refino visual da StartGraphScreen** (canvas sem moldura de card com fundo/glow/vinheta, cérebro lateral com lobos/tronco/cerebelo/sulcos/halo/órbitas e nós decorativos, conexões curvas, nós reais com halo/cores ouro-ciano-violeta e rótulos em pílula com truncamento/anticolisão/zoom baixo, resumo compacto acima do CTA e cabeçalho discreto; sem schema/backup/dependências novos)
 - [ ] Peças criáveis pelo usuário e espaço sem limites
 
 ## Lugar unificado e estruturas (S1–S8.2)
