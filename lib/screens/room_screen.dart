@@ -16,6 +16,7 @@ import 'package:ske/models/object_memory.dart';
 import 'package:ske/models/room_object.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
+import 'package:ske/models/surface_layer.dart';
 import 'package:ske/screens/memory_viewer.dart';
 import 'package:ske/screens/object_memory_card.dart';
 import 'package:ske/screens/object_memory_edit_sheet.dart';
@@ -24,7 +25,9 @@ import 'package:ske/screens/room_cutout_name.dart';
 import 'package:ske/screens/room_object_edit_sheet.dart';
 import 'package:ske/screens/scene_viewer.dart';
 import 'package:ske/services/file_service.dart';
+import 'package:ske/services/surface_layer_composer.dart';
 import 'package:ske/theme/isekai_theme.dart';
+import 'package:ske/widgets/surface_layers_sheet.dart';
 
 /// Molde de ambiente em primeira pessoa com persistência.
 /// D11=SIM, D12=A, D13=A, D14=A.
@@ -70,12 +73,14 @@ class RoomScreen extends StatefulWidget {
       _preloadedRooms.remove(sceneId)?.disposeImages();
       _preloadedRooms[sceneId] = data;
     } catch (_) {
-      load.then((data) {
-        if (data == null) return;
-        if (!identical(_preloadedRooms[sceneId], data)) {
-          data.disposeImages();
-        }
-      }).catchError((_) {});
+      load
+          .then((data) {
+            if (data == null) return;
+            if (!identical(_preloadedRooms[sceneId], data)) {
+              data.disposeImages();
+            }
+          })
+          .catchError((_) {});
     }
   }
 
@@ -321,6 +326,9 @@ class _RoomLoadData {
     required this.pieceTargets,
     required this.pieceAdjustments,
     required this.pieceImages,
+    required this.piecePartIds,
+    required this.pieceLayers,
+    required this.layerImages,
     required this.cutouts,
     required this.roomObjects,
     required this.roomObjectImages,
@@ -337,6 +345,9 @@ class _RoomLoadData {
   final Map<String, int> pieceTargets;
   final Map<String, ImageUvAdjustment> pieceAdjustments;
   final Map<String, ui.Image> pieceImages;
+  final Map<String, int> piecePartIds;
+  final Map<int, List<SurfaceLayer>> pieceLayers;
+  final Map<String, ui.Image> layerImages;
   final List<Cutout> cutouts;
   final List<RoomObject> roomObjects;
   final Map<int, ui.Image> roomObjectImages;
@@ -351,6 +362,9 @@ class _RoomLoadData {
       image.dispose();
     }
     for (final image in memoryImages.values) {
+      image.dispose();
+    }
+    for (final image in layerImages.values) {
       image.dispose();
     }
   }
@@ -386,6 +400,7 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
   final pieceImagePaths = <String, String>{};
   final pieceTargets = <String, int>{};
   final pieceAdjustments = <String, ImageUvAdjustment>{};
+  final piecePartIds = <String, int>{};
   var nextLocalId = 1;
   for (final p in parts) {
     if (p.partType == 'column') {
@@ -405,6 +420,7 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
         pieceMemories[name] = p.memoryId!;
       }
       pieceAdjustments[p.partType] = p.imageAdjustment;
+      if (p.id != null) piecePartIds[p.partType] = p.id!;
       final path = p.imagePath?.trim();
       if (path != null && path.isNotEmpty) {
         pieceImagePaths[p.partType] = path;
@@ -418,6 +434,8 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
   final pieceImages = <String, ui.Image>{};
   final roomObjectImages = <int, ui.Image>{};
   final memoryImages = <int, ui.Image>{};
+  final pieceLayers = <int, List<SurfaceLayer>>{};
+  final layerImages = <String, ui.Image>{};
   try {
     for (final entry in pieceImagePaths.entries) {
       final image = await _decodeImage(entry.value);
@@ -442,6 +460,25 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
         memoryImages[id] = image;
       }
     }
+    if (piecePartIds.isNotEmpty) {
+      final allLayers = await helper.getAllSurfaceLayers();
+      final partIds = piecePartIds.values.toSet();
+      for (final layer in allLayers) {
+        if (layer.targetType != 'scene_part' ||
+            !partIds.contains(layer.targetId)) {
+          continue;
+        }
+        pieceLayers
+            .putIfAbsent(layer.targetId, () => <SurfaceLayer>[])
+            .add(layer);
+        final path = layer.imagePath?.trim();
+        if (path == null || path.isEmpty || layerImages.containsKey(path)) {
+          continue;
+        }
+        final image = await _decodeImage(path);
+        if (image != null) layerImages[path] = image;
+      }
+    }
   } catch (_) {
     for (final image in pieceImages.values) {
       image.dispose();
@@ -450,6 +487,9 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
       image.dispose();
     }
     for (final image in memoryImages.values) {
+      image.dispose();
+    }
+    for (final image in layerImages.values) {
       image.dispose();
     }
     rethrow;
@@ -467,6 +507,9 @@ Future<_RoomLoadData?> _readRoomData(int sid) async {
     pieceTargets: pieceTargets,
     pieceAdjustments: pieceAdjustments,
     pieceImages: pieceImages,
+    piecePartIds: piecePartIds,
+    pieceLayers: pieceLayers,
+    layerImages: layerImages,
     cutouts: cutouts,
     roomObjects: roomObjects,
     roomObjectImages: roomObjectImages,
@@ -492,6 +535,9 @@ class _RoomScreenState extends State<RoomScreen> {
   Map<String, int> _pieceTargets = {};
   Map<String, ImageUvAdjustment> _pieceAdjustments = {};
   Map<String, ui.Image> _pieceImages = {};
+  Map<String, int> _piecePartIds = {};
+  Map<int, List<SurfaceLayer>> _pieceLayers = {};
+  Map<String, ui.Image> _layerImages = {};
   String _hint = _idle;
   bool _plan = false;
   bool _dress = false;
@@ -526,6 +572,9 @@ class _RoomScreenState extends State<RoomScreen> {
       image.dispose();
     }
     for (final image in _memoryImages.values) {
+      image.dispose();
+    }
+    for (final image in _layerImages.values) {
       image.dispose();
     }
     super.dispose();
@@ -571,6 +620,7 @@ class _RoomScreenState extends State<RoomScreen> {
       ..._pieceImages.values,
       ..._roomObjectImages.values,
       ..._memoryImages.values,
+      ..._layerImages.values,
     ];
     _sceneId = data.sceneId;
     _sceneName = data.sceneName;
@@ -582,12 +632,16 @@ class _RoomScreenState extends State<RoomScreen> {
     _pieceTargets = data.pieceTargets;
     _pieceAdjustments = data.pieceAdjustments;
     _pieceImages = data.pieceImages;
+    _piecePartIds = data.piecePartIds;
+    _pieceLayers = data.pieceLayers;
+    _layerImages = data.layerImages;
     _cutouts = data.cutouts;
     _roomObjects = data.roomObjects;
     _roomObjectImages = data.roomObjectImages;
     _objectMemories = data.objectMemories;
     _memoryImages = data.memoryImages;
-    _cam = _entryStart(data.dims, widget.entryFace, data.columns) ??
+    _cam =
+        _entryStart(data.dims, widget.entryFace, data.columns) ??
         _freeStart(data.dims);
     _loading = false;
     return old;
@@ -612,8 +666,7 @@ class _RoomScreenState extends State<RoomScreen> {
     return 1.0;
   }
 
-  double _objectWidth(RoomObject object) =>
-      object.heightM * _aspectFor(object);
+  double _objectWidth(RoomObject object) => object.heightM * _aspectFor(object);
 
   Future<String?> _pickCutoutPath() async {
     final override = widget.pickCutoutImage;
@@ -854,8 +907,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final savedId = saved.id;
     final oldImage = memory?.id == null ? null : _memoryImages[memory!.id];
     final sameImage =
-        memory != null &&
-        (memory.imagePath ?? '') == (imagePath ?? '');
+        memory != null && (memory.imagePath ?? '') == (imagePath ?? '');
     ui.Image? memoryImage;
     if (imagePath != null && imagePath.trim().isNotEmpty) {
       memoryImage = sameImage ? oldImage : await _decodeImage(imagePath);
@@ -980,8 +1032,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final image =
         _roomObjectImages[object.id] ?? await _decodeImage(object.imagePath);
     final memoryPath = memory?.imagePath;
-    final memoryImage =
-        memoryPath != null && memoryPath.trim().isNotEmpty
+    final memoryImage = memoryPath != null && memoryPath.trim().isNotEmpty
         ? await _decodeImage(memoryPath)
         : null;
     if (!mounted) {
@@ -1033,8 +1084,10 @@ class _RoomScreenState extends State<RoomScreen> {
     final ab = b - a;
     final lengthSquared = ab.dx * ab.dx + ab.dy * ab.dy;
     if (lengthSquared <= 1e-12) return (p - a).distance;
-    final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / lengthSquared)
-        .clamp(0.0, 1.0);
+    final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / lengthSquared).clamp(
+      0.0,
+      1.0,
+    );
     final closest = a + ab * t;
     return (p - closest).distance;
   }
@@ -1435,11 +1488,7 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   List<Widget> _explorePins(Size size) {
-    final camera = RoomViewCamera(
-      x: _cam.x,
-      z: _cam.z,
-      yaw: _cam.yaw,
-    );
+    final camera = RoomViewCamera(x: _cam.x, z: _cam.z, yaw: _cam.yaw);
     final focal = _focal(size);
     final pins = <Widget>[];
     for (final object in _roomObjects) {
@@ -1489,10 +1538,7 @@ class _RoomScreenState extends State<RoomScreen> {
                       decoration: BoxDecoration(
                         color: IsekaiColors.background,
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: IsekaiColors.gold,
-                          width: 1,
-                        ),
+                        border: Border.all(color: IsekaiColors.gold, width: 1),
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -1764,63 +1810,70 @@ class _RoomScreenState extends State<RoomScreen> {
               key: const Key('dress_sheet'),
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
               child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                pieceName,
-                textAlign: TextAlign.center,
-                style: Theme.of(sheetContext).textTheme.titleLarge,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    pieceName,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    hasImage ? 'Esta peça já está vestida.' : 'Sem imagem.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    key: const Key('dress_pick_button'),
+                    onPressed: () => Navigator.of(sheetContext).pop('pick'),
+                    icon: const Icon(Icons.photo_library),
+                    label: const Text('Escolher imagem'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('dress_layers_button'),
+                    onPressed: () => Navigator.of(sheetContext).pop('layers'),
+                    icon: const Icon(Icons.layers),
+                    label: const Text('Camadas'),
+                  ),
+                  if (hasImage) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('dress_adjust_button'),
+                      onPressed: () => Navigator.of(sheetContext).pop('adjust'),
+                      icon: const Icon(Icons.tune),
+                      label: const Text('Ajustar imagem'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: const Key('dress_remove_button'),
+                      onPressed: () => Navigator.of(sheetContext).pop('remove'),
+                      icon: const Icon(Icons.hide_image),
+                      label: const Text('Remover imagem'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('dress_portal_button'),
+                    onPressed: () => Navigator.of(sheetContext).pop('portal'),
+                    icon: const Icon(Icons.explore),
+                    label: const Text('Portal para…'),
+                  ),
+                  if (targetId != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Portal → ${target?.name ?? '[Destino não encontrado]'}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                hasImage ? 'Esta peça já está vestida.' : 'Sem imagem.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('dress_pick_button'),
-                onPressed: () => Navigator.of(sheetContext).pop('pick'),
-                icon: const Icon(Icons.photo_library),
-                label: const Text('Escolher imagem'),
-              ),
-              if (hasImage) ...[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const Key('dress_adjust_button'),
-                  onPressed: () => Navigator.of(sheetContext).pop('adjust'),
-                  icon: const Icon(Icons.tune),
-                  label: const Text('Ajustar imagem'),
-                ),
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  key: const Key('dress_remove_button'),
-                  onPressed: () => Navigator.of(sheetContext).pop('remove'),
-                  icon: const Icon(Icons.hide_image),
-                  label: const Text('Remover imagem'),
-                ),
-              ],
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('dress_portal_button'),
-                onPressed: () => Navigator.of(sheetContext).pop('portal'),
-                icon: const Icon(Icons.explore),
-                label: const Text('Portal para…'),
-              ),
-              if (targetId != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Portal → ${target?.name ?? '[Destino não encontrado]'}',
-                  textAlign: TextAlign.center,
-                ),
-              ],
-              const SizedBox(height: 4),
-              TextButton(
-                onPressed: () => Navigator.of(sheetContext).pop(),
-                child: const Text('Cancelar'),
-              ),
-            ],
-          ),
             ),
           ),
         ),
@@ -1829,6 +1882,10 @@ class _RoomScreenState extends State<RoomScreen> {
     if (!mounted || action == null) return;
     if (action == 'portal') {
       await _openPortalPicker(pieceName, slug);
+      return;
+    }
+    if (action == 'layers') {
+      await _openSurfaceLayersForPiece(pieceName, slug);
       return;
     }
     if (action == 'adjust') {
@@ -2010,6 +2067,88 @@ class _RoomScreenState extends State<RoomScreen> {
     setState(() {
       _pieceTargets.remove(slug);
       _hint = 'Portal removido desta face.';
+    });
+  }
+
+  Future<void> _openSurfaceLayersForPiece(String pieceName, String slug) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final parts = await DatabaseHelper.instance.getScenePartsForScene(sid);
+    ScenePart? existing;
+    for (final part in parts) {
+      if (part.partType == slug) {
+        existing = part;
+        break;
+      }
+    }
+    int partId;
+    if (existing?.id != null) {
+      partId = existing!.id!;
+    } else {
+      var width = 1.0;
+      var height = 1.0;
+      for (final piece in _pieces) {
+        if (piece.name == pieceName) {
+          width = piece.w;
+          height = piece.h;
+          break;
+        }
+      }
+      partId = await DatabaseHelper.instance.insertScenePart(
+        ScenePart(sceneId: sid, partType: slug, width: width, height: height),
+      );
+    }
+    if (!mounted) return;
+    final bake = await showSurfaceLayersSheet(
+      context,
+      targetType: 'scene_part',
+      targetId: partId,
+      pickImage: _pickImagePath,
+      onChanged: () {
+        if (mounted) _load();
+      },
+    );
+    if (!mounted || bake != true) return;
+    await _bakePiece(partId, slug);
+  }
+
+  Future<void> _bakePiece(int partId, String slug) async {
+    final sid = _sceneId;
+    if (sid == null) return;
+    final db = DatabaseHelper.instance;
+    final parts = await db.getScenePartsForScene(sid);
+    ScenePart? part;
+    for (final item in parts) {
+      if (item.id == partId) {
+        part = item;
+        break;
+      }
+    }
+    if (part == null) return;
+    final layers = await db.getSurfaceLayersForTarget('scene_part', partId);
+    if (layers.isEmpty) return;
+    final path = await SurfaceLayerComposer().bake(
+      baseImagePath: part.imagePath,
+      baseAdjustment: part.imageAdjustment,
+      layers: layers,
+    );
+    if (!mounted) return;
+    if (path == null) {
+      showIsekaiMessage(context, 'Não foi possível fundir as camadas.');
+      return;
+    }
+    await db.updateScenePart(
+      _piecePart(
+        part,
+        imagePath: path,
+        imageAdjustment: const ImageUvAdjustment(),
+      ),
+    );
+    await db.deleteSurfaceLayersForTarget('scene_part', partId);
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      _hint = 'Camadas fundidas em imagem única.';
     });
   }
 
@@ -2315,14 +2454,9 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  Widget _buildLocusMarker(
-    RoomObject object,
-    ObjectMemory memory,
-    Size size,
-  ) {
+  Widget _buildLocusMarker(RoomObject object, ObjectMemory memory, Size size) {
     final scale = _planScale(size);
-    final point =
-        size.center(Offset.zero) + Offset(object.x, object.z) * scale;
+    final point = size.center(Offset.zero) + Offset(object.x, object.z) * scale;
     final left = (point.dx - 12)
         .clamp(0.0, math.max(0.0, size.width - 24))
         .toDouble();
@@ -2408,9 +2542,7 @@ class _RoomScreenState extends State<RoomScreen> {
           if (_plan && _selectedObjectId == null)
             TextButton(
               style: buttonStyle,
-              onPressed: _selectedLocalId == null
-                  ? null
-                  : _removeSelected,
+              onPressed: _selectedLocalId == null ? null : _removeSelected,
               child: const Text('Remover coluna'),
             ),
           if (_lastRemovedObject != null)
@@ -2430,9 +2562,7 @@ class _RoomScreenState extends State<RoomScreen> {
     if (_loading) {
       return const Scaffold(
         body: Center(
-          child: CircularProgressIndicator(
-            key: Key('room_loading_indicator'),
-          ),
+          child: CircularProgressIndicator(key: Key('room_loading_indicator')),
         ),
       );
     }
@@ -2518,151 +2648,163 @@ class _RoomScreenState extends State<RoomScreen> {
                 children: [
                   Positioned.fill(
                     child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-                  if (_plan && !_explore) {
-                    final aspects = <int, double>{
-                      for (final object in _roomObjects)
-                        if (object.id != null)
-                          object.id!: _aspectFor(object),
-                    };
-                    return GestureDetector(
-                      key: const Key('plan_view'),
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (d) => _planTap(d.localPosition, size),
-                      onPanDown: (d) {
-                        final object = _roomObjectAtPlan(d.localPosition, size);
-                        if (object != null) {
-                          _draggingObjectId = object.id;
-                          _draggingLocalId = null;
-                          setState(() {
-                            _selectedObjectId = object.id;
-                            _selectedLocalId = null;
-                          });
-                        } else {
-                          _draggingLocalId = _columnAt(
-                            d.localPosition,
-                            size,
-                          )?.localId;
-                          _draggingObjectId = null;
-                        }
-                      },
-                      onPanUpdate: (d) =>
-                          _planDragUpdate(d.localPosition, size),
-                      onPanEnd: (_) => _planDragEnd(),
-                      child: Stack(
-                        children: [
-                          CustomPaint(
-                            size: size,
-                            painter: _PlanPainter(
-                              _dims,
-                              _columns,
-                              _cam,
-                              _selectedLocalId,
-                              _roomObjects,
-                              aspects,
-                              _selectedObjectId,
-                              _roomObjectImages,
-                            ),
-                          ),
-                          for (final object in _roomObjects)
-                            if (object.id != null &&
-                                _objectMemories[object.id] != null)
-                              _buildLocusMarker(
-                                object,
-                                _objectMemories[object.id]!,
+                      builder: (context, constraints) {
+                        final size = Size(
+                          constraints.maxWidth,
+                          constraints.maxHeight,
+                        );
+                        if (_plan && !_explore) {
+                          final aspects = <int, double>{
+                            for (final object in _roomObjects)
+                              if (object.id != null)
+                                object.id!: _aspectFor(object),
+                          };
+                          return GestureDetector(
+                            key: const Key('plan_view'),
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (d) => _planTap(d.localPosition, size),
+                            onPanDown: (d) {
+                              final object = _roomObjectAtPlan(
+                                d.localPosition,
                                 size,
-                              ),
-                        ],
-                      ),
-                    );
-                  }
-                  return GestureDetector(
-                    key: const Key('room_view'),
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: _explore
-                        ? null
-                        : (d) => _tap(d.localPosition, size),
-                    onPanUpdate: (d) =>
-                        _move(-d.delta.dy * 0.007, 0, d.delta.dx * 0.006),
-                    child: ClipRect(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          CustomPaint(
-                            size: size,
-                            painter: _RoomPainter(
-                              _pieces,
-                              _columns,
-                              _dims.height,
-                              _cam,
-                              _pieceImages,
-                              _pieceTargets.keys.toSet(),
-                              _pieceAdjustments,
-                              _roomObjects,
-                              _roomObjectImages,
-                              {
-                                for (final object in _roomObjects)
-                                  if (object.id != null)
-                                    object.id!: _aspectFor(object),
-                              },
-                              widget.entryFace,
-                            ),
-                          ),
-                          if (_pieceTargets.isNotEmpty)
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              child: IgnorePointer(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final slug in _pieceTargets.keys)
-                                      SizedBox(key: Key('portal_face_$slug')),
-                                  ],
+                              );
+                              if (object != null) {
+                                _draggingObjectId = object.id;
+                                _draggingLocalId = null;
+                                setState(() {
+                                  _selectedObjectId = object.id;
+                                  _selectedLocalId = null;
+                                });
+                              } else {
+                                _draggingLocalId = _columnAt(
+                                  d.localPosition,
+                                  size,
+                                )?.localId;
+                                _draggingObjectId = null;
+                              }
+                            },
+                            onPanUpdate: (d) =>
+                                _planDragUpdate(d.localPosition, size),
+                            onPanEnd: (_) => _planDragEnd(),
+                            child: Stack(
+                              children: [
+                                CustomPaint(
+                                  size: size,
+                                  painter: _PlanPainter(
+                                    _dims,
+                                    _columns,
+                                    _cam,
+                                    _selectedLocalId,
+                                    _roomObjects,
+                                    aspects,
+                                    _selectedObjectId,
+                                    _roomObjectImages,
+                                  ),
                                 ),
-                              ),
+                                for (final object in _roomObjects)
+                                  if (object.id != null &&
+                                      _objectMemories[object.id] != null)
+                                    _buildLocusMarker(
+                                      object,
+                                      _objectMemories[object.id]!,
+                                      size,
+                                    ),
+                              ],
                             ),
-                          if (_roomObjects.isNotEmpty)
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              child: IgnorePointer(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final object in _roomObjects)
-                                      SizedBox(
-                                        key: Key(
-                                          'room_object_3d_${object.id}',
+                          );
+                        }
+                        return GestureDetector(
+                          key: const Key('room_view'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: _explore
+                              ? null
+                              : (d) => _tap(d.localPosition, size),
+                          onPanUpdate: (d) =>
+                              _move(-d.delta.dy * 0.007, 0, d.delta.dx * 0.006),
+                          child: ClipRect(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CustomPaint(
+                                  size: size,
+                                  painter: _RoomPainter(
+                                    _pieces,
+                                    _columns,
+                                    _dims.height,
+                                    _cam,
+                                    _pieceImages,
+                                    _pieceTargets.keys.toSet(),
+                                    _pieceAdjustments,
+                                    _piecePartIds,
+                                    _pieceLayers,
+                                    _layerImages,
+                                    _roomObjects,
+                                    _roomObjectImages,
+                                    {
+                                      for (final object in _roomObjects)
+                                        if (object.id != null)
+                                          object.id!: _aspectFor(object),
+                                    },
+                                    widget.entryFace,
+                                  ),
+                                ),
+                                if (_pieceTargets.isNotEmpty)
+                                  Positioned(
+                                    left: 0,
+                                    top: 0,
+                                    child: IgnorePointer(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          for (final slug in _pieceTargets.keys)
+                                            SizedBox(
+                                              key: Key('portal_face_$slug'),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                if (_roomObjects.isNotEmpty)
+                                  Positioned(
+                                    left: 0,
+                                    top: 0,
+                                    child: IgnorePointer(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          for (final object in _roomObjects)
+                                            SizedBox(
+                                              key: Key(
+                                                'room_object_3d_${object.id}',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                if (_explore) ..._explorePins(size),
+                                if (_doorWallSlugForFace(widget.entryFace) !=
+                                    null)
+                                  Positioned(
+                                    left: 0,
+                                    top: 0,
+                                    child: IgnorePointer(
+                                      child: Semantics(
+                                        key: const Key('room_door_outline'),
+                                        label:
+                                            'door_outline;${widget.entryFace}',
+                                        child: const SizedBox(
+                                          width: 1,
+                                          height: 1,
                                         ),
                                       ),
-                                  ],
-                                ),
-                              ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          if (_explore) ..._explorePins(size),
-                          if (_doorWallSlugForFace(widget.entryFace) != null)
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              child: IgnorePointer(
-                                child: Semantics(
-                                  key: const Key('room_door_outline'),
-                                  label:
-                                      'door_outline;${widget.entryFace}',
-                                  child: const SizedBox(width: 1, height: 1),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                          ),
+                        );
+                      },
                     ),
                   ),
                   Positioned(
@@ -2897,9 +3039,8 @@ class _CutoutImportDialogState extends State<_CutoutImportDialog> {
           onPressed: () {
             final name = _name.text.trim();
             if (name.isEmpty) return;
-            Navigator.of(context).pop(
-              _CutoutMeta(name: name, category: _category),
-            );
+            Navigator.of(context)
+                .pop(_CutoutMeta(name: name, category: _category));
           },
           child: const Text('Importar'),
         ),
@@ -3051,6 +3192,9 @@ class _RoomPainter extends CustomPainter {
     this.images,
     this.portals,
     this.adjustments,
+    this.partIds,
+    this.layersByPart,
+    this.layerImages,
     this.objects,
     this.objectImages,
     this.objectAspects,
@@ -3063,6 +3207,9 @@ class _RoomPainter extends CustomPainter {
   final Map<String, ui.Image> images;
   final Set<String> portals;
   final Map<String, ImageUvAdjustment> adjustments;
+  final Map<String, int> partIds;
+  final Map<int, List<SurfaceLayer>> layersByPart;
+  final Map<String, ui.Image> layerImages;
   final List<RoomObject> objects;
   final Map<int, ui.Image> objectImages;
   final Map<int, double> objectAspects;
@@ -3208,6 +3355,7 @@ class _RoomPainter extends CustomPainter {
       );
       canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
       vertices.dispose();
+      _drawPieceLayers(canvas, size, f, p, slug);
 
       final shade = (_dressShade[slug] ?? 0.1).clamp(0.0, 0.3);
       if (shade > 0) {
@@ -3235,6 +3383,103 @@ class _RoomPainter extends CustomPainter {
     _line(canvas, size, f, p.at(p.w, 0), p.at(p.w, p.h), edge);
     _line(canvas, size, f, p.at(p.w, p.h), p.at(0, p.h), edge);
     _line(canvas, size, f, p.at(0, p.h), p.at(0, 0), edge);
+  }
+
+  List<SurfaceLayer> _layersForSlug(String slug) {
+    final partId = partIds[slug];
+    if (partId == null) return const [];
+    return layersByPart[partId] ?? const [];
+  }
+
+  bool _pieceHasLayers(String slug) {
+    return _layersForSlug(slug).any(
+      (layer) =>
+          layer.visible &&
+          (layer.imagePath ?? '').trim().isNotEmpty &&
+          layerImages.containsKey((layer.imagePath ?? '').trim()),
+    );
+  }
+
+  void _drawPieceLayers(
+    Canvas canvas,
+    Size size,
+    double f,
+    _Piece p,
+    String slug,
+  ) {
+    final layers = _layersForSlug(slug);
+    if (layers.isEmpty) return;
+    final faceAspect = p.w / p.h;
+    final origin = _view(p.origin);
+    final du = _viewDirection(_V(p.du.x * p.w, p.du.y * p.w, p.du.z * p.w));
+    final dv = _viewDirection(_V(p.dv.x * p.h, p.dv.y * p.h, p.dv.z * p.h));
+    for (final layer in layers) {
+      if (!layer.visible) continue;
+      final path = (layer.imagePath ?? '').trim();
+      final layerImage = layerImages[path];
+      if (layerImage == null) continue;
+      final adjustment = layer.adjustment;
+      final uvRect = fitImageUvRect(
+        faceAspectWOverH: faceAspect,
+        imageWidth: layerImage.width.toDouble(),
+        imageHeight: layerImage.height.toDouble(),
+        fitMode: adjustment.fitMode,
+      );
+      final mesh = subdivideFaceQuad(
+        ox: origin.x,
+        oy: origin.y,
+        oz: origin.z,
+        dux: du.x,
+        duy: du.y,
+        duz: du.z,
+        dvx: dv.x,
+        dvy: dv.y,
+        dvz: dv.z,
+        nx: _dressSubdivisions,
+        ny: _dressSubdivisions,
+        uvRect: uvRect,
+      );
+      final clipped = clipTrianglesNearPlane(mesh, _near);
+      if (clipped.isEmpty) continue;
+      final positions = <Offset>[];
+      final textureCoordinates = <Offset>[];
+      final indices = <int>[];
+      for (final tri in clipped) {
+        final base = positions.length;
+        for (final vertex in [tri.a, tri.b, tri.c]) {
+          positions.add(_project(_V(vertex.x, vertex.y, vertex.z), size, f));
+          textureCoordinates.add(
+            adjustedVertexUvPixels(
+              vertex,
+              faceAspectWOverH: faceAspect,
+              imageWidth: layerImage.width.toDouble(),
+              imageHeight: layerImage.height.toDouble(),
+              mapping: roomFaceUvMapping,
+              adjustment: adjustment,
+            ),
+          );
+        }
+        indices.addAll([base, base + 1, base + 2]);
+      }
+      final tileMode = imageUvTileMode(adjustment.fitMode);
+      final paint = Paint()
+        ..color = Colors.white.withValues(alpha: layer.opacity)
+        ..shader = ui.ImageShader(
+          layerImage,
+          tileMode,
+          tileMode,
+          Matrix4.identity().storage,
+          filterQuality: ui.FilterQuality.medium,
+        );
+      final vertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: textureCoordinates,
+        indices: indices,
+      );
+      canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
+      vertices.dispose();
+    }
   }
 
   void _piece(
@@ -3266,6 +3511,9 @@ class _RoomPainter extends CustomPainter {
       p.at(p.w, p.h),
       p.at(0, p.h),
     ], Paint()..color = p.color);
+    if (slug != null && _pieceHasLayers(slug)) {
+      _drawPieceLayers(canvas, size, f, p, slug);
+    }
     final minor = Paint()
       ..color = Color.lerp(
         p.color,
@@ -3327,12 +3575,7 @@ class _RoomPainter extends CustomPainter {
     );
   }
 
-  void _texturedObject(
-    Canvas canvas,
-    Size size,
-    double f,
-    RoomObject object,
-  ) {
+  void _texturedObject(Canvas canvas, Size size, double f, RoomObject object) {
     final image = objectImages[object.id];
     final aspect = objectAspects[object.id] ?? 1.0;
     final quad = [
@@ -3459,13 +3702,12 @@ class _RoomPainter extends CustomPainter {
     final br = wall.at(u0 + doorWidth, 0);
     final tr = wall.at(u0 + doorWidth, doorHeight);
     final tl = wall.at(u0, doorHeight);
-    _fill(
-      canvas,
-      size,
-      f,
-      [bl, br, tr, tl],
-      Paint()..color = IsekaiColors.gold.withValues(alpha: 0.16),
-    );
+    _fill(canvas, size, f, [
+      bl,
+      br,
+      tr,
+      tl,
+    ], Paint()..color = IsekaiColors.gold.withValues(alpha: 0.16));
     final stroke = Paint()
       ..color = IsekaiColors.gold.withValues(alpha: 0.85)
       ..style = PaintingStyle.stroke
@@ -3628,12 +3870,7 @@ class _PlanPainter extends CustomPainter {
         }
         canvas.drawImageRect(
           image,
-          Rect.fromLTWH(
-            0,
-            0,
-            image.width.toDouble(),
-            image.height.toDouble(),
-          ),
+          Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
           Rect.fromCenter(
             center: Offset.zero,
             width: drawWidth,
@@ -3694,10 +3931,7 @@ class _PlanPainter extends CustomPainter {
           math.sqrt(length * length + thickness * thickness) / 2;
       text.paint(
         canvas,
-        Offset(
-          center.dx - text.width / 2,
-          center.dy + halfDiagonal + 3,
-        ),
+        Offset(center.dx - text.width / 2, center.dy + halfDiagonal + 3),
       );
     }
 
@@ -3721,7 +3955,6 @@ class _PlanPainter extends CustomPainter {
       oldDelegate.selectedObject != selectedObject ||
       oldDelegate.images != images;
 }
-
 
 class _ImageAdjustSheet extends StatefulWidget {
   const _ImageAdjustSheet({required this.title, required this.initial});
@@ -3838,13 +4071,8 @@ class _ImageAdjustSheetState extends State<_ImageAdjustSheet> {
           tooltip: 'Diminuir',
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           icon: const Icon(Icons.remove_circle_outline),
-          onPressed: () => _nudge(
-            controller,
-            -step,
-            min,
-            max,
-            fallback: fallback,
-          ),
+          onPressed: () =>
+              _nudge(controller, -step, min, max, fallback: fallback),
         ),
         Expanded(
           child: TextField(
@@ -3862,13 +4090,8 @@ class _ImageAdjustSheetState extends State<_ImageAdjustSheet> {
           tooltip: 'Aumentar',
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           icon: const Icon(Icons.add_circle_outline),
-          onPressed: () => _nudge(
-            controller,
-            step,
-            min,
-            max,
-            fallback: fallback,
-          ),
+          onPressed: () =>
+              _nudge(controller, step, min, max, fallback: fallback),
         ),
       ],
     );

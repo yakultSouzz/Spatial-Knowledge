@@ -15,6 +15,7 @@ import 'package:ske/models/image_uv_adjustment.dart';
 import 'package:ske/models/scene.dart';
 import 'package:ske/models/scene_part.dart';
 import 'package:ske/models/structure_block.dart';
+import 'package:ske/models/surface_layer.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
 enum StructureViewMode { list, outside }
@@ -114,6 +115,7 @@ class Structure3DView extends StatefulWidget {
     this.highlightedBlockId,
     this.highlightedFacePartType,
     this.onFaceTap,
+    this.surfaceLayers = const [],
   });
 
   final List<StructureBlock> blocks;
@@ -138,6 +140,7 @@ class Structure3DView extends StatefulWidget {
   final int? highlightedBlockId;
   final String? highlightedFacePartType;
   final ValueChanged<StructureFaceHit>? onFaceTap;
+  final List<SurfaceLayer> surfaceLayers;
 
   @override
   State<Structure3DView> createState() => _Structure3DViewState();
@@ -201,6 +204,10 @@ class _Structure3DViewState extends State<Structure3DView> {
         final path = part.imagePath?.trim();
         if (path != null && path.isNotEmpty) paths.add(path);
       }
+    }
+    for (final layer in widget.surfaceLayers) {
+      final path = layer.imagePath?.trim();
+      if (path != null && path.isNotEmpty) paths.add(path);
     }
     return paths;
   }
@@ -520,6 +527,7 @@ class _Structure3DViewState extends State<Structure3DView> {
                 walkCamera: _walkCamera,
                 focal: structureFocalFor(size),
                 images: _images,
+                surfaceLayers: widget.surfaceLayers,
                 selectedBlockId: widget.selectedBlockId,
                 highlightedBlockId: widget.highlightedBlockId,
                 highlightedFacePartType: widget.highlightedFacePartType,
@@ -597,6 +605,7 @@ class _StructurePainter extends CustomPainter {
     required this.walkCamera,
     required this.focal,
     required this.images,
+    required this.surfaceLayers,
     required this.selectedBlockId,
     this.highlightedBlockId,
     this.highlightedFacePartType,
@@ -609,11 +618,28 @@ class _StructurePainter extends CustomPainter {
   final WalkCamera? walkCamera;
   final double focal;
   final Map<String, ui.Image> images;
+  final List<SurfaceLayer> surfaceLayers;
   final int? selectedBlockId;
   final int? highlightedBlockId;
   final String? highlightedFacePartType;
 
   Offset? project(Vec3 point, Size size) => camera.project(point, size, focal);
+
+  List<SurfaceLayer> _layersFor(String targetType, int? targetId) {
+    if (targetId == null) return const [];
+    final result =
+        surfaceLayers
+            .where(
+              (layer) =>
+                  layer.visible &&
+                  layer.targetType == targetType &&
+                  layer.targetId == targetId &&
+                  (layer.imagePath ?? '').trim().isNotEmpty,
+            )
+            .toList()
+          ..sort((a, b) => a.zOrder.compareTo(b.zOrder));
+    return result;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -881,13 +907,7 @@ class _StructurePainter extends CustomPainter {
         for (final vertex in [triangle.a, triangle.b, triangle.c]) {
           uvs.add(
             adjustedVertexUvPixels(
-              FaceVertex3(
-                x: 0,
-                y: 0,
-                z: 0,
-                u: vertex.uv.dx,
-                v: vertex.uv.dy,
-              ),
+              FaceVertex3(x: 0, y: 0, z: 0, u: vertex.uv.dx, v: vertex.uv.dy),
               faceAspectWOverH: _shapeFaceAspect(triangle, block, image),
               imageWidth: image.width.toDouble(),
               imageHeight: image.height.toDouble(),
@@ -929,6 +949,51 @@ class _StructurePainter extends CustomPainter {
       }
     }
 
+    for (final layer in _layersFor('structure_block', block.id)) {
+      final layerImage = images[(layer.imagePath ?? '').trim()];
+      if (layerImage == null) continue;
+      final layerUvs = <Offset>[];
+      for (final triangle in mesh.triangles) {
+        final a = project(triangle.a.position, size);
+        final b = project(triangle.b.position, size);
+        final c = project(triangle.c.position, size);
+        if (a == null || b == null || c == null) continue;
+        for (final vertex in [triangle.a, triangle.b, triangle.c]) {
+          layerUvs.add(
+            adjustedVertexUvPixels(
+              FaceVertex3(x: 0, y: 0, z: 0, u: vertex.uv.dx, v: vertex.uv.dy),
+              faceAspectWOverH: _shapeFaceAspect(triangle, block, layerImage),
+              imageWidth: layerImage.width.toDouble(),
+              imageHeight: layerImage.height.toDouble(),
+              adjustment: layer.adjustment,
+            ),
+          );
+        }
+      }
+      if (layerUvs.isEmpty) continue;
+      final layerVertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: layerUvs,
+        indices: indices,
+      );
+      final tileMode = imageUvTileMode(layer.adjustment.fitMode);
+      canvas.drawVertices(
+        layerVertices,
+        ui.BlendMode.srcOver,
+        Paint()
+          ..color = Colors.white.withValues(alpha: layer.opacity)
+          ..shader = ui.ImageShader(
+            layerImage,
+            tileMode,
+            tileMode,
+            Matrix4.identity().storage,
+            filterQuality: ui.FilterQuality.medium,
+          ),
+      );
+      layerVertices.dispose();
+    }
+
     final selected = block.id != null && block.id == selectedBlockId;
     final edge = Paint()
       ..color = selected
@@ -960,6 +1025,13 @@ class _StructurePainter extends CustomPainter {
       _textured(canvas, size, face, part!, image);
     } else {
       _solid(canvas, size, face, orphan: orphan);
+    }
+    if (part?.id != null) {
+      final partLayers = _layersFor('scene_part', part!.id);
+      if (partLayers.isNotEmpty) {
+        _faceLayers(canvas, size, face, partLayers);
+        _facePath(canvas, size, face, _edgePaint(face, orphan: orphan));
+      }
     }
     final isHighlighted =
         highlightedBlockId != null &&
@@ -1001,6 +1073,91 @@ class _StructurePainter extends CustomPainter {
             ..style = PaintingStyle.fill,
         );
       }
+    }
+  }
+
+  void _faceLayers(
+    Canvas canvas,
+    Size size,
+    OuterFace face,
+    List<SurfaceLayer> layers,
+  ) {
+    final mapping = _outerUvMapping(face.partType);
+    for (final layer in layers) {
+      final layerImage = images[(layer.imagePath ?? '').trim()];
+      if (layerImage == null) continue;
+      final adjustment = layer.adjustment;
+      final uvRect = fitImageUvRect(
+        faceAspectWOverH: face.width / face.height,
+        imageWidth: layerImage.width.toDouble(),
+        imageHeight: layerImage.height.toDouble(),
+        fitMode: adjustment.fitMode,
+      );
+      final origin = camera.viewPoint(face.origin);
+      final du = camera.viewDirection(face.du);
+      final dv = camera.viewDirection(face.dv);
+      final mesh = subdivideFaceQuad(
+        ox: origin.x,
+        oy: origin.y,
+        oz: origin.z,
+        dux: du.x,
+        duy: du.y,
+        duz: du.z,
+        dvx: dv.x,
+        dvy: dv.y,
+        dvz: dv.z,
+        nx: _outerSubdivisions,
+        ny: _outerSubdivisions,
+        uvRect: uvRect,
+      );
+      final clipped = clipTrianglesNearPlane(mesh, camera.near);
+      final positions = <Offset>[];
+      final uvs = <Offset>[];
+      final indices = <int>[];
+      for (final tri in clipped) {
+        for (final vertex in [tri.a, tri.b, tri.c]) {
+          positions.add(
+            Offset(
+              size.width / 2 + vertex.x / vertex.z * focal,
+              size.height / 2 - vertex.y / vertex.z * focal,
+            ),
+          );
+          uvs.add(
+            adjustedVertexUvPixels(
+              vertex,
+              faceAspectWOverH: face.width / face.height,
+              imageWidth: layerImage.width.toDouble(),
+              imageHeight: layerImage.height.toDouble(),
+              mapping: mapping,
+              adjustment: adjustment,
+            ),
+          );
+        }
+        final base = positions.length - 3;
+        indices.addAll([base, base + 1, base + 2]);
+      }
+      if (positions.isEmpty) continue;
+      final vertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: uvs,
+        indices: indices,
+      );
+      final tileMode = imageUvTileMode(adjustment.fitMode);
+      canvas.drawVertices(
+        vertices,
+        ui.BlendMode.srcOver,
+        Paint()
+          ..color = Colors.white.withValues(alpha: layer.opacity)
+          ..shader = ui.ImageShader(
+            layerImage,
+            tileMode,
+            tileMode,
+            Matrix4.identity().storage,
+            filterQuality: ui.FilterQuality.medium,
+          ),
+      );
+      vertices.dispose();
     }
   }
 
@@ -1172,6 +1329,7 @@ class _StructurePainter extends CustomPainter {
       old.walkCamera != walkCamera ||
       old.focal != focal ||
       old.images != images ||
+      old.surfaceLayers != surfaceLayers ||
       old.selectedBlockId != selectedBlockId ||
       old.highlightedBlockId != highlightedBlockId ||
       old.highlightedFacePartType != highlightedFacePartType;
