@@ -25,10 +25,10 @@ const double _startDefaultYaw = 0;
 const double _startDefaultPitch = 14;
 const double _startMinPitch = -8;
 const double _startMaxPitch = 55;
-const double _startMinScale = 0.65;
+const double _startMinScale = 0.82;
 const double _startMaxScale = 2.4;
 const double _startFullLabelScale = 1.35;
-const double _startMicroLabelScale = 0.75;
+const double _startMicroLabelScale = 0.86;
 
 class StartGraphScreen extends StatefulWidget {
   const StartGraphScreen({super.key});
@@ -227,6 +227,13 @@ class _StartGraphScreenState extends State<StartGraphScreen>
       nodes[i].ny = (math.sin(angle) * radius * 0.76).clamp(-0.72, 0.72);
       final hash = _stableHash(nodes[i].key);
       nodes[i].nz = ((hash % 2001) / 1000 - 1) * 0.55;
+    }
+    for (final node in nodes) {
+      node.meshIndex = _BrainMesh.instance.nearestPoint(
+        node.nx,
+        node.ny,
+        node.nz,
+      );
     }
     final latestScene = _latestOpenedScene(allScenes);
     return _StartGraphData(
@@ -1004,6 +1011,7 @@ class _GraphNode {
   double nx = 0;
   double ny = 0;
   double nz = 0;
+  int meshIndex = 0;
 
   bool get highlighted => favorite || recent;
 }
@@ -1096,7 +1104,7 @@ class _GraphView {
   }) {
     final world = Vec3(
       nx * scale * radialBoost,
-      ny * yStretch * scale * radialBoost,
+      -ny * yStretch * scale * radialBoost,
       nz * scale,
     );
     final offset = camera.project(world, viewport, focal);
@@ -1184,18 +1192,24 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
       );
       continue;
     }
-    final text = _shortNodeLabel(node.name);
+    final text = _shortNodeLabel(node.name, maxChars: forced ? 28 : 13);
     final style = TextStyle(
       color: _nodeColor(node.type),
       fontSize: 9.5,
       fontWeight: FontWeight.w600,
     );
+    final maxTextWidth = forced
+        ? math.max(40.0, math.min(200.0, viewport.width - 24))
+        : 78.0;
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
       maxLines: 1,
-    )..layout(maxWidth: 78);
-    final width = math.min(painter.width + 10, 88.0);
+    )..layout(maxWidth: maxTextWidth);
+    final width = math.min(
+      painter.width + 10,
+      forced ? viewport.width - 12 : 88.0,
+    );
     final height = 18.0;
     var left = position.dx - width / 2;
     left = left.clamp(4.0, math.max(4.0, viewport.width - width - 4));
@@ -1308,8 +1322,9 @@ class _StartGraphPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     _paintHalo(canvas, size);
-    _paintOrbitals(canvas);
     _paintBrain(canvas);
+    _paintBrainMesh(canvas);
+    _paintNodeConnectors(canvas);
     _paintMesh(canvas, nodeByKey);
     _paintEdges(canvas, nodeByKey);
     _paintNodes(canvas, pulseValue);
@@ -1393,151 +1408,136 @@ class _StartGraphPainter extends CustomPainter {
     return (path: path, fade: fade);
   }
 
-  void _paintOrbitals(Canvas canvas) {
-    final dispersion = (1 + (view.scale - 1) * 0.18)
-        .clamp(0.88, 1.35)
-        .toDouble();
-    const rings = [
-      [0.96, 0.78],
-      [1.12, 0.90],
-      [1.28, 1.02],
+  void _paintBrainMesh(Canvas canvas) {
+    final mesh = _BrainMesh.instance;
+    final points = mesh.points;
+    final projectedPoints = <_ProjectedPoint?>[
+      for (final point in points) view.project(point.x, point.y, point.z),
     ];
-    for (var r = 0; r < rings.length; r++) {
-      final rx = rings[r][0];
-      final ry = rings[r][1];
-      final zBase = (r - 1) * 0.22;
-      final path = Path();
-      var depthSum = 0.0;
-      var count = 0;
-      var started = false;
-      for (var i = 0; i <= 48; i++) {
-        final angle = i / 48 * math.pi * 2;
-        final z = zBase + math.sin(angle * 2 + r * 1.3) * 0.16;
-        final p = view.project(
-          math.cos(angle) * rx * dispersion,
-          math.sin(angle) * ry * 0.9 * dispersion,
-          z,
-        );
-        if (p == null) continue;
-        if (!started) {
-          path.moveTo(p.offset.dx, p.offset.dy);
-          started = true;
-        } else {
-          path.lineTo(p.offset.dx, p.offset.dy);
-        }
-        depthSum += p.depth;
-        count++;
-      }
-      if (!started || count == 0) continue;
-      final fade = view.fadeForDepth(depthSum / count);
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8
-          ..color = IsekaiColors.cyan.withValues(alpha: 0.075 * fade),
-      );
+    final edges = <({int a, int b, double depth, double fade})>[];
+    for (final edge in mesh.edges) {
+      final a = projectedPoints[edge.a];
+      final b = projectedPoints[edge.b];
+      if (a == null || b == null) continue;
+      final depth = (a.depth + b.depth) / 2;
+      edges.add((
+        a: edge.a,
+        b: edge.b,
+        depth: depth,
+        fade: view.fadeForDepth(depth),
+      ));
     }
-    final linkPaint = Paint()
+    edges.sort((a, b) => b.depth.compareTo(a.depth));
+    final edgePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6;
-    for (var i = 0; i < 9; i++) {
-      final angleA = i * 2.399963229728653 + 0.7;
-      final angleB = angleA + 0.92;
-      final ax = math.cos(angleA) * 1.05 * dispersion;
-      final ay = math.sin(angleA) * 0.87 * 0.9 * dispersion;
-      final bx = math.cos(angleB) * 1.13 * dispersion;
-      final by = math.sin(angleB) * 0.95 * 0.9 * dispersion;
-      final az = math.sin(angleA * 2) * 0.18;
-      final bz = math.sin(angleB * 2) * 0.18;
-      final curve = _curve3D(ax, ay, az, bx, by, bz, bend: 0.04, lift: 0.10);
-      if (curve == null) continue;
-      canvas.drawPath(
-        curve.path,
-        linkPaint
-          ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * curve.fade),
+      ..strokeWidth = 0.62
+      ..strokeCap = StrokeCap.round;
+    for (final edge in edges) {
+      final a = projectedPoints[edge.a]!;
+      final b = projectedPoints[edge.b]!;
+      final kindA = points[edge.a].kind;
+      final kindB = points[edge.b].kind;
+      final kind = kindA == 1 || kindB == 1
+          ? 1
+          : kindA == 2 || kindB == 2
+          ? 2
+          : 0;
+      final color = kind == 1
+          ? _startNote
+          : kind == 2
+          ? IsekaiColors.goldSoft
+          : IsekaiColors.cyan;
+      final baseAlpha = kind == 1
+          ? 0.11
+          : kind == 2
+          ? 0.10
+          : 0.14;
+      canvas.drawLine(
+        a.offset,
+        b.offset,
+        edgePaint..color = color.withValues(alpha: baseAlpha * edge.fade),
       );
     }
-    final dots =
-        <
-          ({
-            double nx,
-            double ny,
-            double nz,
-            Color color,
-            double radius,
-            int index,
-          })
-        >[];
-    for (var i = 0; i < 26; i++) {
-      final angle = i * 2.399963229728653 + 0.7;
-      final ring = i % 3;
-      final rx = ring == 0
-          ? 0.98
-          : ring == 1
-          ? 1.10
-          : 1.22;
-      final ry = ring == 0
-          ? 0.80
-          : ring == 1
-          ? 0.92
-          : 1.04;
-      final color = i % 5 == 0
-          ? IsekaiColors.gold
-          : i % 3 == 0
-          ? _startNote
-          : IsekaiColors.cyan;
-      dots.add((
-        nx: math.cos(angle) * rx * dispersion,
-        ny: math.sin(angle) * ry * 0.9 * dispersion,
-        nz: math.sin(angle * 2 + ring) * 0.22,
-        color: color,
-        radius: 1.1 + (i % 4) * 0.35,
-        index: i,
-      ));
-    }
-    final projectedDots =
-        <({_ProjectedPoint point, Color color, double radius, int index})>[];
-    for (final dot in dots) {
-      final p = view.project(dot.nx, dot.ny, dot.nz);
-      if (p == null) continue;
-      if (p.offset.dx < -12 ||
-          p.offset.dx > view.viewport.width + 12 ||
-          p.offset.dy < -12 ||
-          p.offset.dy > view.viewport.height + 12) {
-        continue;
-      }
-      projectedDots.add((
-        point: p,
-        color: dot.color,
-        radius: dot.radius,
-        index: dot.index,
-      ));
-    }
-    projectedDots.sort((a, b) => b.point.depth.compareTo(a.point.depth));
+    final order = List<int>.generate(points.length, (i) => i)
+      ..sort((a, b) {
+        final pa = projectedPoints[a];
+        final pb = projectedPoints[b];
+        if (pa == null && pb == null) return 0;
+        if (pa == null) return 1;
+        if (pb == null) return -1;
+        return pb.depth.compareTo(pa.depth);
+      });
     final dotPaint = Paint();
     final haloPaint = Paint()..style = PaintingStyle.stroke;
-    for (final dot in projectedDots) {
-      final fade = dot.point.fade;
-      final sizeFactor = view.sizeForDepth(dot.point.depth);
-      final radius = dot.radius * sizeFactor;
-      canvas.drawCircle(
-        dot.point.offset,
-        radius,
-        dotPaint
-          ..color = dot.color.withValues(
-            alpha: (0.16 + (dot.index % 3) * 0.04) * fade,
-          ),
-      );
-      if (dot.index % 4 == 0) {
+    for (final index in order) {
+      final p = projectedPoints[index];
+      if (p == null) continue;
+      final point = points[index];
+      final color = point.kind == 1
+          ? _startNote
+          : point.kind == 2
+          ? IsekaiColors.goldSoft
+          : IsekaiColors.cyan;
+      final sizeFactor = view.sizeForDepth(p.depth);
+      final radius = (point.kind == 0 ? 1.65 : 1.35) * sizeFactor;
+      final alpha = p.fade;
+      if (index % 6 == 0) {
         canvas.drawCircle(
-          dot.point.offset,
-          radius + 2.5,
+          p.offset,
+          radius + 2.2,
           haloPaint
-            ..strokeWidth = 0.6
-            ..color = dot.color.withValues(alpha: 0.10 * fade),
+            ..strokeWidth = 0.55
+            ..color = color.withValues(alpha: 0.12 * alpha),
         );
       }
+      canvas.drawCircle(
+        p.offset,
+        radius + 1.8,
+        dotPaint..color = color.withValues(alpha: 0.08 * alpha),
+      );
+      canvas.drawCircle(
+        p.offset,
+        radius,
+        dotPaint..color = color.withValues(alpha: 0.52 * alpha),
+      );
+    }
+  }
+
+  void _paintNodeConnectors(Canvas canvas) {
+    final meshPoints = _BrainMesh.instance.points;
+    for (final node in nodes) {
+      if (projected[node.key] == null) continue;
+      final meshPoint = meshPoints[node.meshIndex];
+      final curve = _curve3D(
+        node.nx,
+        node.ny,
+        node.nz,
+        meshPoint.x,
+        meshPoint.y,
+        meshPoint.z,
+        bend: 0.03,
+        lift: 0.05,
+      );
+      if (curve == null) continue;
+      final active = node.key == selectedKey || node.key == focusedKey;
+      final color = _nodeColor(node.type);
+      final alpha = (active ? 0.42 : 0.18) * curve.fade;
+      canvas.drawPath(
+        curve.path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = active ? 3.4 : 1.8
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha * 0.18),
+      );
+      canvas.drawPath(
+        curve.path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = active ? 1.0 : 0.65
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha),
+      );
     }
   }
 
@@ -2100,3 +2100,151 @@ const List<List<List<double>>> _cerebellumFolds = [
     [0.56, 0.58],
   ],
 ];
+
+class _BrainPoint {
+  const _BrainPoint(this.x, this.y, this.z, {this.kind = 0});
+
+  final double x;
+  final double y;
+  final double z;
+  final int kind;
+}
+
+class _BrainMesh {
+  _BrainMesh._(this.points, this.edges);
+
+  static final _BrainMesh instance = _create();
+
+  final List<_BrainPoint> points;
+  final List<({int a, int b})> edges;
+
+  static _BrainMesh _create() {
+    final points = _buildPoints();
+    return _BrainMesh._(points, _buildEdges(points));
+  }
+
+  static List<_BrainPoint> _buildPoints() {
+    final rng = math.Random(3606);
+    final points = <_BrainPoint>[];
+    void addEllipsoid({
+      required double cx,
+      required double cy,
+      required double cz,
+      required double rx,
+      required double ry,
+      required double rz,
+      required int count,
+      required int kind,
+    }) {
+      for (var i = 0; i < count; i++) {
+        final u = rng.nextDouble() * 2 - 1;
+        final theta = rng.nextDouble() * math.pi * 2;
+        final s = math.sqrt(math.max(0.0, 1 - u * u));
+        final dx = s * math.cos(theta);
+        final dy = u;
+        final dz = s * math.sin(theta);
+        final r = 0.70 + rng.nextDouble() * 0.30;
+        points.add(
+          _BrainPoint(
+            cx + dx * rx * r,
+            cy + dy * ry * r,
+            cz + dz * rz * r,
+            kind: kind,
+          ),
+        );
+      }
+    }
+
+    for (final side in const [-1.0, 1.0]) {
+      addEllipsoid(
+        cx: side * 0.27,
+        cy: -0.12,
+        cz: 0.0,
+        rx: 0.34,
+        ry: 0.44,
+        rz: 0.46,
+        count: 26,
+        kind: 0,
+      );
+      addEllipsoid(
+        cx: side * 0.40,
+        cy: 0.10,
+        cz: 0.08,
+        rx: 0.16,
+        ry: 0.20,
+        rz: 0.24,
+        count: 5,
+        kind: 0,
+      );
+      addEllipsoid(
+        cx: side * 0.15,
+        cy: 0.42,
+        cz: 0.22,
+        rx: 0.15,
+        ry: 0.13,
+        rz: 0.17,
+        count: 6,
+        kind: 1,
+      );
+    }
+    for (var i = 0; i < 6; i++) {
+      final t = i / 5;
+      final angle = i * 1.7;
+      points.add(
+        _BrainPoint(
+          math.cos(angle) * 0.055,
+          0.36 + t * 0.34,
+          math.sin(angle) * 0.045 - 0.02,
+          kind: 2,
+        ),
+      );
+    }
+    return points;
+  }
+
+  static List<({int a, int b})> _buildEdges(List<_BrainPoint> points) {
+    final seen = <int>{};
+    final edges = <({int a, int b})>[];
+    for (var i = 0; i < points.length; i++) {
+      final a = points[i];
+      final candidates = <MapEntry<int, double>>[];
+      for (var j = 0; j < points.length; j++) {
+        if (i == j) continue;
+        final b = points[j];
+        final dx = a.x - b.x;
+        final dy = a.y - b.y;
+        final dz = a.z - b.z;
+        candidates.add(MapEntry(j, dx * dx + dy * dy + dz * dz));
+      }
+      candidates.sort((first, second) => first.value.compareTo(second.value));
+      final limit = math.min(2, candidates.length);
+      for (var k = 0; k < limit; k++) {
+        final j = candidates[k].key;
+        if (math.sqrt(candidates[k].value) > 0.62) continue;
+        final lo = math.min(i, j);
+        final hi = math.max(i, j);
+        final key = lo * 10000 + hi;
+        if (!seen.add(key)) continue;
+        edges.add((a: lo, b: hi));
+      }
+    }
+    return edges;
+  }
+
+  int nearestPoint(double x, double y, double z) {
+    var best = 0;
+    var bestDistance = double.infinity;
+    for (var i = 0; i < points.length; i++) {
+      final point = points[i];
+      final dx = x - point.x;
+      final dy = y - point.y;
+      final dz = z - point.z;
+      final distance = dx * dx + dy * dy + dz * dz;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    }
+    return best;
+  }
+}

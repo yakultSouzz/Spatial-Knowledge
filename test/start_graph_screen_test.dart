@@ -383,6 +383,190 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'orientação vertical não inverte o topo no reset e após rotação',
+    (tester) async {
+      _usePhoneSize(tester);
+      final now = DateTime.utc(2026);
+      late int sceneId;
+      late int structureId;
+      await tester.runAsync(() async {
+        sceneId = await DatabaseHelper.instance.insertScene(
+          Scene(
+            name: 'Sala',
+            imagePath: '',
+            createdAt: now,
+            type: 'environment',
+          ),
+        );
+        structureId = await DatabaseHelper.instance.insertStructure(
+          Structure(
+            name: 'Torre',
+            kind: 'building',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      });
+
+      await tester.pumpWidget(_app());
+      await _settleDb(tester, ms: 300);
+      final topNode = find.byKey(Key('start_graph_node_scene_$sceneId'));
+      final bottomNode = find.byKey(
+        Key('start_graph_node_structure_$structureId'),
+      );
+      expect(
+        tester.getCenter(topNode).dy,
+        lessThan(tester.getCenter(bottomNode).dy),
+      );
+
+      final canvas = find.byKey(const Key('start_graph_canvas'));
+      final start = tester.getTopLeft(canvas) + const Offset(24, 120);
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      await gesture.moveBy(const Offset(60, 24));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(
+        tester.getCenter(topNode).dy,
+        lessThan(tester.getCenter(bottomNode).dy),
+      );
+
+      await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
+      await tester.pump();
+      expect(
+        tester.getCenter(topNode).dy,
+        lessThan(tester.getCenter(bottomNode).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('zoom_out limita colapso e reset restaura o enquadramento', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneA;
+    late int sceneB;
+    late int structureA;
+    late int structureB;
+    await tester.runAsync(() async {
+      sceneA = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala A',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      sceneB = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala B',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      structureA = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre A',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      structureB = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre B',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final keys = [
+      Key('start_graph_node_scene_$sceneA'),
+      Key('start_graph_node_scene_$sceneB'),
+      Key('start_graph_node_structure_$structureA'),
+      Key('start_graph_node_structure_$structureB'),
+    ];
+    Rect bounds() {
+      final points = [
+        for (final key in keys) tester.getCenter(find.byKey(key)),
+      ];
+      var left = points.first.dx;
+      var top = points.first.dy;
+      var right = points.first.dx;
+      var bottom = points.first.dy;
+      for (final point in points.skip(1)) {
+        left = point.dx < left ? point.dx : left;
+        top = point.dy < top ? point.dy : top;
+        right = point.dx > right ? point.dx : right;
+        bottom = point.dy > bottom ? point.dy : bottom;
+      }
+      return Rect.fromLTRB(left, top, right, bottom);
+    }
+
+    final initial = bounds();
+    for (var i = 0; i < 8; i++) {
+      await tester.tap(find.byKey(const Key('start_graph_zoom_out')));
+      await tester.pump();
+    }
+    final reduced = bounds();
+    expect(reduced.width, greaterThan(initial.width * 0.75));
+    expect(reduced.height, greaterThan(initial.height * 0.75));
+    expect(reduced.width, greaterThan(60));
+    expect(reduced.height, greaterThan(60));
+
+    await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
+    await tester.pump();
+    final reset = bounds();
+    expect(reset.width, closeTo(initial.width, 0.5));
+    expect(reset.height, closeTo(initial.height, 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nó focado mostra rótulo completo sem truncamento excessivo', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    const longName = 'Torre Central Muito Comprida';
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: longName,
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final label = find.byKey(Key('start_graph_label_structure_$structureId'));
+    expect(
+      find.descendant(of: label, matching: find.text(longName)),
+      findsNothing,
+    );
+    await tester.tap(
+      find.byKey(Key('start_graph_node_structure_$structureId')),
+    );
+    await tester.pump();
+    expect(
+      find.descendant(of: label, matching: find.text(longName)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mini-cartão seleciona nó, destaca conexões e abre estrutura', (
     tester,
   ) async {
