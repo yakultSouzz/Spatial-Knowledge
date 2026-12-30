@@ -1,0 +1,282 @@
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ske/database/database_helper.dart';
+import 'package:ske/models/hotspot.dart';
+import 'package:ske/models/note.dart';
+import 'package:ske/models/scene.dart';
+import 'package:ske/models/structure.dart';
+import 'package:ske/models/structure_block.dart';
+import 'package:ske/screens/room_screen.dart';
+import 'package:ske/screens/scene_list_screen.dart';
+import 'package:ske/screens/start_graph_screen.dart';
+import 'package:ske/screens/structure_screen.dart';
+import 'package:ske/screens/universe_map_screen.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<void> _settleDb(WidgetTester tester, {int ms = 250}) async {
+  for (var round = 0; round < 4; round++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration(milliseconds: ms));
+    });
+    await tester.pump();
+  }
+  await tester.pump(const Duration(milliseconds: 250));
+}
+
+Future<void> _pumpTransition(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 450));
+  await _settleDb(tester);
+}
+
+void _usePhoneSize(WidgetTester tester) {
+  tester.view.physicalSize = const Size(360, 640);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Widget _app() {
+  return const MaterialApp(
+    localizationsDelegates: [FlutterQuillLocalizations.delegate],
+    home: StartGraphScreen(),
+  );
+}
+
+void main() {
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await DatabaseHelper.instance.initDb(databasePath: inMemoryDatabasePath);
+  });
+
+  setUp(() async {
+    await DatabaseHelper.instance.replaceAllData(
+      scenes: const [],
+      hotspots: const [],
+      memories: const [],
+      associations: const [],
+    );
+  });
+
+  testWidgets('Start Graph mostra nós reais e resumo em 360x640', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneA;
+    late int sceneB;
+    late int structureA;
+    late int structureB;
+    late int noteA;
+    late int noteB;
+    await tester.runAsync(() async {
+      sceneA = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+          favorite: true,
+        ),
+      );
+      sceneB = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Jardim',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      structureA = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+          favorite: true,
+        ),
+      );
+      structureB = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Casa',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      noteA = await DatabaseHelper.instance.insertNote(
+        Note(
+          title: 'Nota Um',
+          body: 'Veja [[Nota Dois]].',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      noteB = await DatabaseHelper.instance.insertNote(
+        Note(title: 'Nota Dois', createdAt: now, updatedAt: now),
+      );
+      await DatabaseHelper.instance.insertHotspot(
+        Hotspot(
+          sceneId: sceneA,
+          xCoord: 0.5,
+          yCoord: 0.5,
+          type: 'portal',
+          label: 'Porta',
+          targetSceneId: sceneB,
+        ),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(
+          structureId: structureA,
+          sceneId: sceneA,
+          label: 'Entrada',
+          linkKind: 'structure',
+          linkedStructureId: structureB,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 400);
+
+    expect(find.byKey(const Key('start_graph_title')), findsOneWidget);
+    expect(find.text('Universo Mental'), findsOneWidget);
+    expect(
+      find.byKey(const Key('start_graph_count_structures')),
+      findsOneWidget,
+    );
+    expect(find.text('2 estruturas'), findsOneWidget);
+    expect(find.text('2 ambientes'), findsOneWidget);
+    expect(find.text('6 conectados'), findsOneWidget);
+    expect(
+      find.byKey(Key('start_graph_node_structure_$structureA')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(Key('start_graph_node_structure_$structureB')),
+      findsOneWidget,
+    );
+    expect(find.byKey(Key('start_graph_node_scene_$sceneA')), findsOneWidget);
+    expect(find.byKey(Key('start_graph_node_scene_$sceneB')), findsOneWidget);
+    expect(find.byKey(Key('start_graph_node_note_$noteA')), findsOneWidget);
+    expect(find.byKey(Key('start_graph_node_note_$noteB')), findsOneWidget);
+    expect(find.byKey(const Key('start_graph_enter_button')), findsOneWidget);
+    expect(find.byKey(const Key('start_graph_open_hub')), findsOneWidget);
+    expect(find.byKey(const Key('start_graph_open_map')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mini-cartão seleciona nó, destaca conexões e abre estrutura', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int structureA;
+    late int sceneA;
+    await tester.runAsync(() async {
+      sceneA = await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+      structureA = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(structureId: structureA, sceneId: sceneA),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+
+    await tester.tap(find.byKey(Key('start_graph_node_structure_$structureA')));
+    await tester.pump();
+    expect(find.byKey(const Key('start_graph_mini_card')), findsOneWidget);
+    expect(find.text('Torre'), findsWidgets);
+    expect(find.text('Estrutura • 1 conexão'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('start_graph_card_open'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('start_graph_card_focus'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('start_graph_card_focus')));
+    await tester.pump();
+    expect(
+      find.byKey(const Key('start_graph_focused_indicator')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('start_graph_card_open')));
+    await _pumpTransition(tester);
+    expect(find.byType(StructureScreen), findsOneWidget);
+  });
+
+  testWidgets('CTA abre o Hub quando ainda não há cena aberta', (tester) async {
+    _usePhoneSize(tester);
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+
+    expect(find.byKey(const Key('start_graph_empty')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('start_graph_enter_button')));
+    await _pumpTransition(tester);
+    expect(find.byType(SceneListScreen), findsOneWidget);
+  });
+
+  testWidgets('CTA abre a última cena aberta quando existe', (tester) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneId;
+    await tester.runAsync(() async {
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala Recente',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      await DatabaseHelper.instance.markSceneOpened(sceneId);
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+
+    await tester.tap(find.byKey(const Key('start_graph_enter_button')));
+    await _pumpTransition(tester);
+    expect(find.byType(RoomScreen), findsOneWidget);
+  });
+
+  testWidgets('atalho Abrir Hub navega para o Hub', (tester) async {
+    _usePhoneSize(tester);
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+
+    await tester.tap(find.byKey(const Key('start_graph_open_hub')));
+    await _pumpTransition(tester);
+    expect(find.byType(SceneListScreen), findsOneWidget);
+  });
+
+  testWidgets('atalho Mapa Livre navega para o Mapa Livre', (tester) async {
+    _usePhoneSize(tester);
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+
+    await tester.tap(find.byKey(const Key('start_graph_open_map')));
+    await _pumpTransition(tester);
+    expect(find.byType(UniverseMapScreen), findsOneWidget);
+  });
+}

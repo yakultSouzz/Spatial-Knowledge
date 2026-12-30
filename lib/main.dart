@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
-import 'package:ske/screens/scene_list_screen.dart';
+import 'package:ske/screens/start_graph_screen.dart';
 import 'package:ske/theme/isekai_theme.dart';
 
 Future<void> main() async {
@@ -18,7 +18,7 @@ class SkeApp extends StatelessWidget {
       title: 'Spatial Knowledge Explorer',
       theme: buildIsekaiTheme(),
       navigatorObservers: [isekaiRouteObserver],
-      home: const SceneListScreen(),
+      home: const StartGraphScreen(),
     );
   }
 }
