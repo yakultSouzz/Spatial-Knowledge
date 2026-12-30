@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/note.dart';
 import 'package:ske/models/scene.dart';
@@ -20,6 +21,14 @@ const Color _startBackground = Color(0xFF040710);
 const Color _startPanelHigh = Color(0xFF121D35);
 const Color _startNote = Color(0xFFC792FF);
 const Color _startViolet = Color(0xFF7C4DFF);
+const double _startDefaultYaw = 0;
+const double _startDefaultPitch = 14;
+const double _startMinPitch = -8;
+const double _startMaxPitch = 55;
+const double _startMinScale = 0.65;
+const double _startMaxScale = 2.4;
+const double _startFullLabelScale = 1.35;
+const double _startMicroLabelScale = 0.75;
 
 class StartGraphScreen extends StatefulWidget {
   const StartGraphScreen({super.key});
@@ -37,9 +46,13 @@ class _StartGraphScreenState extends State<StartGraphScreen>
   String? _focusedKey;
   double _scale = 1.0;
   Offset _offset = Offset.zero;
+  double _yaw = _startDefaultYaw;
+  double _pitch = _startDefaultPitch;
   double _gestureStartScale = 1.0;
   Offset _gestureStartOffset = Offset.zero;
   Offset _gestureStartFocal = Offset.zero;
+  double _gestureStartYaw = _startDefaultYaw;
+  double _gestureStartPitch = _startDefaultPitch;
   Size _viewport = Size.zero;
 
   @override
@@ -69,6 +82,21 @@ class _StartGraphScreenState extends State<StartGraphScreen>
         _selectedKey = null;
         _focusedKey = null;
       }
+    });
+  }
+
+  void _zoomBy(double factor) {
+    setState(() {
+      _scale = (_scale * factor).clamp(_startMinScale, _startMaxScale);
+    });
+  }
+
+  void _resetView() {
+    setState(() {
+      _scale = 1.0;
+      _offset = Offset.zero;
+      _yaw = _startDefaultYaw;
+      _pitch = _startDefaultPitch;
     });
   }
 
@@ -190,12 +218,15 @@ class _StartGraphScreenState extends State<StartGraphScreen>
       if (count == 1) {
         nodes[i].nx = 0;
         nodes[i].ny = 0;
+        nodes[i].nz = 0;
         continue;
       }
       final angle = i * 2.399963229728653 - math.pi / 2;
       final radius = math.sqrt((i + 0.5) / count) * 0.84;
       nodes[i].nx = (math.cos(angle) * radius).clamp(-0.9, 0.9);
       nodes[i].ny = (math.sin(angle) * radius * 0.76).clamp(-0.72, 0.72);
+      final hash = _stableHash(nodes[i].key);
+      nodes[i].nz = ((hash % 2001) / 1000 - 1) * 0.55;
     }
     final latestScene = _latestOpenedScene(allScenes);
     return _StartGraphData(
@@ -245,17 +276,20 @@ class _StartGraphScreenState extends State<StartGraphScreen>
     final newScale = math.max(_scale, 1.25);
     var offset = _offset;
     if (!_viewport.isEmpty) {
-      final base = _graphPoint(
-        _viewport,
-        node.nx,
-        node.ny,
-        newScale,
-        Offset.zero,
+      final view = _GraphView(
+        viewport: _viewport,
+        scale: newScale,
+        pan: Offset.zero,
+        yaw: _yaw,
+        pitch: _pitch,
       );
-      offset = Offset(
-        _viewport.width / 2 - base.dx,
-        _viewport.height / 2 - base.dy,
-      );
+      final base = view.project(node.nx, node.ny, node.nz);
+      if (base != null) {
+        offset = Offset(
+          _viewport.width / 2 - base.offset.dx,
+          _viewport.height / 2 - base.offset.dy,
+        );
+      }
     }
     setState(() {
       _focusedKey = _focusedKey == key ? null : key;
@@ -503,9 +537,20 @@ class _StartGraphScreenState extends State<StartGraphScreen>
   }
 
   Widget _buildGraph(Size viewport, _StartGraphData data) {
+    final view = _GraphView(
+      viewport: viewport,
+      scale: _scale,
+      pan: _offset,
+      yaw: _yaw,
+      pitch: _pitch,
+    );
+    final projected = <String, _ProjectedPoint>{};
+    for (final node in data.nodes) {
+      final point = view.project(node.nx, node.ny, node.nz);
+      if (point != null) projected[node.key] = point;
+    }
     final positions = <String, Offset>{
-      for (final node in data.nodes)
-        node.key: _graphPoint(viewport, node.nx, node.ny, _scale, _offset),
+      for (final entry in projected.entries) entry.key: entry.value.offset,
     };
     final labels = _layoutNodeLabels(
       viewport: viewport,
@@ -522,10 +567,26 @@ class _StartGraphScreenState extends State<StartGraphScreen>
         _gestureStartScale = _scale;
         _gestureStartOffset = _offset;
         _gestureStartFocal = details.localFocalPoint;
+        _gestureStartYaw = _yaw;
+        _gestureStartPitch = _pitch;
       },
       onScaleUpdate: (details) {
+        if (details.pointerCount <= 1) {
+          final delta = details.localFocalPoint - _gestureStartFocal;
+          setState(() {
+            _yaw = _gestureStartYaw + delta.dx * 0.35;
+            _pitch = (_gestureStartPitch - delta.dy * 0.25).clamp(
+              _startMinPitch,
+              _startMaxPitch,
+            );
+          });
+          return;
+        }
         setState(() {
-          _scale = (_gestureStartScale * details.scale).clamp(0.65, 2.4);
+          _scale = (_gestureStartScale * details.scale).clamp(
+            _startMinScale,
+            _startMaxScale,
+          );
           _offset =
               _gestureStartOffset +
               (details.localFocalPoint - _gestureStartFocal);
@@ -548,10 +609,8 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                 nodes: data.nodes,
                 edges: data.edges,
                 neighbors: data.neighbors,
-                positions: positions,
-                viewport: viewport,
-                scale: _scale,
-                pan: _offset,
+                projected: projected,
+                view: view,
                 selectedKey: _selectedKey,
                 focusedKey: _focusedKey,
                 pulse: _pulseController,
@@ -574,29 +633,37 @@ class _StartGraphScreenState extends State<StartGraphScreen>
               width: entry.value.rect.width,
               height: entry.value.rect.height,
               child: IgnorePointer(
-                child: Container(
-                  key: Key('start_graph_label_${entry.key}'),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: _startBackground.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: entry.value.color.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Text(
-                    entry.value.text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: entry.value.color.withValues(alpha: 0.92),
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.1,
-                    ),
-                  ),
-                ),
+                child: entry.value.compact
+                    ? Container(
+                        key: Key('start_graph_label_${entry.key}'),
+                        decoration: BoxDecoration(
+                          color: entry.value.color.withValues(alpha: 0.86),
+                          shape: BoxShape.circle,
+                        ),
+                      )
+                    : Container(
+                        key: Key('start_graph_label_${entry.key}'),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: _startBackground.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: entry.value.color.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Text(
+                          entry.value.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: entry.value.color.withValues(alpha: 0.92),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
               ),
             ),
           for (final node in data.nodes)
@@ -616,26 +683,87 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                   ),
                 ),
               ),
+          Positioned(
+            right: 6,
+            top: 6,
+            child: _GraphZoomControls(
+              onZoomIn: () => _zoomBy(1.18),
+              onZoomOut: () => _zoomBy(1 / 1.18),
+              onReset: _resetView,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-Offset _graphPoint(
-  Size viewport,
-  double nx,
-  double ny,
-  double scale,
-  Offset pan,
-) {
-  final center = Offset(viewport.width / 2, viewport.height / 2);
-  final radiusX = viewport.width * 0.40 * scale;
-  final radiusY = viewport.height * 0.36 * scale;
-  return Offset(
-    center.dx + nx * radiusX + pan.dx,
-    center.dy + ny * radiusY + pan.dy,
-  );
+class _GraphZoomControls extends StatelessWidget {
+  const _GraphZoomControls({
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onReset,
+  });
+
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: _startPanelHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: IsekaiColors.cyan.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _button(
+            const Key('start_graph_zoom_in'),
+            'Expandir diagrama',
+            Icons.zoom_in,
+            onZoomIn,
+          ),
+          _button(
+            const Key('start_graph_zoom_out'),
+            'Diminuir diagrama',
+            Icons.zoom_out,
+            onZoomOut,
+          ),
+          _button(
+            const Key('start_graph_zoom_reset'),
+            'Redefinir visão',
+            Icons.center_focus_strong,
+            onReset,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _button(
+    Key key,
+    String tooltip,
+    IconData icon,
+    VoidCallback onPressed,
+  ) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: IconButton(
+        key: key,
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+        iconSize: 18,
+        color: IsekaiColors.goldSoft,
+        icon: Icon(icon),
+      ),
+    );
+  }
 }
 
 class _SummaryRow extends StatelessWidget {
@@ -875,6 +1003,7 @@ class _GraphNode {
   final bool recent;
   double nx = 0;
   double ny = 0;
+  double nz = 0;
 
   bool get highlighted => favorite || recent;
 }
@@ -915,16 +1044,94 @@ Color _nodeColor(String type) {
   }
 }
 
+class _ProjectedPoint {
+  const _ProjectedPoint({
+    required this.offset,
+    required this.depth,
+    required this.fade,
+  });
+
+  final Offset offset;
+  final double depth;
+  final double fade;
+}
+
+class _GraphView {
+  _GraphView({
+    required this.viewport,
+    required this.scale,
+    required this.pan,
+    required this.yaw,
+    required this.pitch,
+  }) : focal = math.max(1.0, viewport.width * 0.40 * _cameraDistance),
+       yStretch =
+           ((viewport.height * 0.36) / math.max(viewport.width * 0.40, 1.0))
+               .clamp(0.55, 2.2)
+               .toDouble(),
+       camera = OrbitCamera(
+         yaw: yaw,
+         pitch: pitch,
+         distance: _cameraDistance,
+         target: Vec3.zero,
+         bounds: const OrbitBounds(Vec3(-1, -1, -1), Vec3(1, 1, 1)),
+         near: 0.25,
+       );
+
+  static const double _cameraDistance = 3.6;
+
+  final Size viewport;
+  final double scale;
+  final Offset pan;
+  final double yaw;
+  final double pitch;
+  final OrbitCamera camera;
+  final double focal;
+  final double yStretch;
+
+  _ProjectedPoint? project(
+    double nx,
+    double ny,
+    double nz, {
+    double radialBoost = 1.0,
+  }) {
+    final world = Vec3(
+      nx * scale * radialBoost,
+      ny * yStretch * scale * radialBoost,
+      nz * scale,
+    );
+    final offset = camera.project(world, viewport, focal);
+    if (offset == null) return null;
+    final depth = camera.viewPoint(world).z;
+    return _ProjectedPoint(
+      offset: offset + pan,
+      depth: depth,
+      fade: _fadeForDepth(depth),
+    );
+  }
+
+  double _fadeForDepth(double depth) {
+    final t = ((depth - 2.4) / 2.8).clamp(0.0, 1.0).toDouble();
+    return 1.0 - t * 0.45;
+  }
+
+  double fadeForDepth(double depth) => _fadeForDepth(depth);
+
+  double sizeForDepth(double depth) =>
+      (_cameraDistance / math.max(depth, 0.5)).clamp(0.72, 1.38).toDouble();
+}
+
 class _NodeLabelLayout {
   const _NodeLabelLayout({
     required this.text,
     required this.rect,
     required this.color,
+    this.compact = false,
   });
 
   final String text;
   final Rect rect;
   final Color color;
+  final bool compact;
 }
 
 String _shortNodeLabel(String name, {int maxChars = 13}) {
@@ -960,7 +1167,23 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
     final position = positions[node.key];
     if (position == null) continue;
     final forced = node.key == selectedKey || node.key == focusedKey;
-    if (scale < 0.86 && !forced) continue;
+    final useFullLabel = forced || scale >= _startFullLabelScale;
+    if (!useFullLabel) {
+      if (scale < _startMicroLabelScale) continue;
+      final center = Offset(
+        position.dx.clamp(4.0, math.max(4.0, viewport.width - 4)),
+        (position.dy + 13).clamp(4.0, math.max(4.0, viewport.height - 4)),
+      );
+      final rect = Rect.fromCenter(center: center, width: 7, height: 7);
+      placed.add(rect);
+      result[node.key] = _NodeLabelLayout(
+        text: '',
+        rect: rect,
+        color: _nodeColor(node.type),
+        compact: true,
+      );
+      continue;
+    }
     final text = _shortNodeLabel(node.name);
     final style = TextStyle(
       color: _nodeColor(node.type),
@@ -1057,33 +1280,13 @@ double _edgeBend(String from, String to) {
   return ((hash % 17) - 8) / 8 * 0.10;
 }
 
-Path _curvedConnection(Offset a, Offset b, double bendFactor) {
-  final delta = b - a;
-  final length = delta.distance;
-  if (length == 0) {
-    return Path()
-      ..moveTo(a.dx, a.dy)
-      ..lineTo(b.dx, b.dy);
-  }
-  final normal = Offset(-delta.dy / length, delta.dx / length);
-  final midpoint = Offset(
-    (a.dx + b.dx) / 2 + normal.dx * length * bendFactor,
-    (a.dy + b.dy) / 2 + normal.dy * length * bendFactor,
-  );
-  return Path()
-    ..moveTo(a.dx, a.dy)
-    ..quadraticBezierTo(midpoint.dx, midpoint.dy, b.dx, b.dy);
-}
-
 class _StartGraphPainter extends CustomPainter {
   _StartGraphPainter({
     required this.nodes,
     required this.edges,
     required this.neighbors,
-    required this.positions,
-    required this.viewport,
-    required this.scale,
-    required this.pan,
+    required this.projected,
+    required this.view,
     required this.selectedKey,
     required this.focusedKey,
     required this.pulse,
@@ -1092,34 +1295,33 @@ class _StartGraphPainter extends CustomPainter {
   final List<_GraphNode> nodes;
   final List<_GraphEdge> edges;
   final Map<String, Set<String>> neighbors;
-  final Map<String, Offset> positions;
-  final Size viewport;
-  final double scale;
-  final Offset pan;
+  final Map<String, _ProjectedPoint> projected;
+  final _GraphView view;
   final String? selectedKey;
   final String? focusedKey;
   final Animation<double> pulse;
 
-  Offset _point(double nx, double ny) =>
-      _graphPoint(viewport, nx, ny, scale, pan);
-
   @override
   void paint(Canvas canvas, Size size) {
     final pulseValue = pulse.value;
+    final nodeByKey = {for (final node in nodes) node.key: node};
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     _paintHalo(canvas, size);
     _paintOrbitals(canvas);
     _paintBrain(canvas);
-    _paintMesh(canvas);
-    _paintEdges(canvas);
+    _paintMesh(canvas, nodeByKey);
+    _paintEdges(canvas, nodeByKey);
     _paintNodes(canvas, pulseValue);
     canvas.restore();
   }
 
   void _paintHalo(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) * 0.46;
+    final center =
+        view.project(0, 0, 0)?.offset ??
+        Offset(size.width / 2, size.height / 2);
+    final radius =
+        math.min(size.width, size.height) * 0.46 * view.scale.clamp(0.7, 1.6);
     canvas.drawCircle(
       center,
       radius,
@@ -1149,43 +1351,124 @@ class _StartGraphPainter extends CustomPainter {
     );
   }
 
+  ({Path path, double fade})? _curve3D(
+    double ax,
+    double ay,
+    double az,
+    double bx,
+    double by,
+    double bz, {
+    double bend = 0,
+    double lift = 0,
+    double radialBoost = 1,
+  }) {
+    final a = view.project(ax, ay, az, radialBoost: radialBoost);
+    final b = view.project(bx, by, bz, radialBoost: radialBoost);
+    if (a == null || b == null) return null;
+    final delta = Offset(bx - ax, by - ay);
+    final length = delta.distance;
+    var controlX = (ax + bx) / 2;
+    var controlY = (ay + by) / 2;
+    if (length > 0 && bend != 0) {
+      final normal = Offset(-delta.dy / length, delta.dx / length);
+      controlX += normal.dx * length * bend;
+      controlY += normal.dy * length * bend;
+    }
+    final control = view.project(
+      controlX,
+      controlY,
+      (az + bz) / 2 + lift,
+      radialBoost: radialBoost,
+    );
+    if (control == null) return null;
+    final path = Path()
+      ..moveTo(a.offset.dx, a.offset.dy)
+      ..quadraticBezierTo(
+        control.offset.dx,
+        control.offset.dy,
+        b.offset.dx,
+        b.offset.dy,
+      );
+    final fade = view.fadeForDepth((a.depth + b.depth + control.depth) / 3);
+    return (path: path, fade: fade);
+  }
+
   void _paintOrbitals(Canvas canvas) {
-    final center = _point(0, 0);
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.075);
-    for (final ring in const [
+    final dispersion = (1 + (view.scale - 1) * 0.18)
+        .clamp(0.88, 1.35)
+        .toDouble();
+    const rings = [
       [0.96, 0.78],
       [1.12, 0.90],
       [1.28, 1.02],
-    ]) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: center,
-          width: ring[0] * 2 * viewport.width * 0.40 * scale,
-          height: ring[1] * 2 * viewport.height * 0.36 * scale,
-        ),
-        ringPaint,
+    ];
+    for (var r = 0; r < rings.length; r++) {
+      final rx = rings[r][0];
+      final ry = rings[r][1];
+      final zBase = (r - 1) * 0.22;
+      final path = Path();
+      var depthSum = 0.0;
+      var count = 0;
+      var started = false;
+      for (var i = 0; i <= 48; i++) {
+        final angle = i / 48 * math.pi * 2;
+        final z = zBase + math.sin(angle * 2 + r * 1.3) * 0.16;
+        final p = view.project(
+          math.cos(angle) * rx * dispersion,
+          math.sin(angle) * ry * 0.9 * dispersion,
+          z,
+        );
+        if (p == null) continue;
+        if (!started) {
+          path.moveTo(p.offset.dx, p.offset.dy);
+          started = true;
+        } else {
+          path.lineTo(p.offset.dx, p.offset.dy);
+        }
+        depthSum += p.depth;
+        count++;
+      }
+      if (!started || count == 0) continue;
+      final fade = view.fadeForDepth(depthSum / count);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.075 * fade),
       );
     }
     final linkPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.055);
+      ..strokeWidth = 0.6;
     for (var i = 0; i < 9; i++) {
       final angleA = i * 2.399963229728653 + 0.7;
       final angleB = angleA + 0.92;
-      final a = _point(math.cos(angleA) * 1.05, math.sin(angleA) * 0.87 * 0.9);
-      final b = _point(math.cos(angleB) * 1.13, math.sin(angleB) * 0.95 * 0.9);
-      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2 - 7 * scale);
-      final path = Path()
-        ..moveTo(a.dx, a.dy)
-        ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
-      canvas.drawPath(path, linkPaint);
+      final ax = math.cos(angleA) * 1.05 * dispersion;
+      final ay = math.sin(angleA) * 0.87 * 0.9 * dispersion;
+      final bx = math.cos(angleB) * 1.13 * dispersion;
+      final by = math.sin(angleB) * 0.95 * 0.9 * dispersion;
+      final az = math.sin(angleA * 2) * 0.18;
+      final bz = math.sin(angleB * 2) * 0.18;
+      final curve = _curve3D(ax, ay, az, bx, by, bz, bend: 0.04, lift: 0.10);
+      if (curve == null) continue;
+      canvas.drawPath(
+        curve.path,
+        linkPaint
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * curve.fade),
+      );
     }
-    final dotPaint = Paint();
-    final haloPaint = Paint()..style = PaintingStyle.stroke;
+    final dots =
+        <
+          ({
+            double nx,
+            double ny,
+            double nz,
+            Color color,
+            double radius,
+            int index,
+          })
+        >[];
     for (var i = 0; i < 26; i++) {
       final angle = i * 2.399963229728653 + 0.7;
       final ring = i % 3;
@@ -1199,169 +1482,208 @@ class _StartGraphPainter extends CustomPainter {
           : ring == 1
           ? 0.92
           : 1.04;
-      final position = _point(math.cos(angle) * rx, math.sin(angle) * ry * 0.9);
-      if (position.dx < -12 ||
-          position.dx > viewport.width + 12 ||
-          position.dy < -12 ||
-          position.dy > viewport.height + 12) {
-        continue;
-      }
       final color = i % 5 == 0
           ? IsekaiColors.gold
           : i % 3 == 0
           ? _startNote
           : IsekaiColors.cyan;
-      final radius = 1.1 + (i % 4) * 0.35;
+      dots.add((
+        nx: math.cos(angle) * rx * dispersion,
+        ny: math.sin(angle) * ry * 0.9 * dispersion,
+        nz: math.sin(angle * 2 + ring) * 0.22,
+        color: color,
+        radius: 1.1 + (i % 4) * 0.35,
+        index: i,
+      ));
+    }
+    final projectedDots =
+        <({_ProjectedPoint point, Color color, double radius, int index})>[];
+    for (final dot in dots) {
+      final p = view.project(dot.nx, dot.ny, dot.nz);
+      if (p == null) continue;
+      if (p.offset.dx < -12 ||
+          p.offset.dx > view.viewport.width + 12 ||
+          p.offset.dy < -12 ||
+          p.offset.dy > view.viewport.height + 12) {
+        continue;
+      }
+      projectedDots.add((
+        point: p,
+        color: dot.color,
+        radius: dot.radius,
+        index: dot.index,
+      ));
+    }
+    projectedDots.sort((a, b) => b.point.depth.compareTo(a.point.depth));
+    final dotPaint = Paint();
+    final haloPaint = Paint()..style = PaintingStyle.stroke;
+    for (final dot in projectedDots) {
+      final fade = dot.point.fade;
+      final sizeFactor = view.sizeForDepth(dot.point.depth);
+      final radius = dot.radius * sizeFactor;
       canvas.drawCircle(
-        position,
+        dot.point.offset,
         radius,
-        dotPaint..color = color.withValues(alpha: 0.16 + (i % 3) * 0.04),
+        dotPaint
+          ..color = dot.color.withValues(
+            alpha: (0.16 + (dot.index % 3) * 0.04) * fade,
+          ),
       );
-      if (i % 4 == 0) {
+      if (dot.index % 4 == 0) {
         canvas.drawCircle(
-          position,
+          dot.point.offset,
           radius + 2.5,
           haloPaint
             ..strokeWidth = 0.6
-            ..color = color.withValues(alpha: 0.10),
+            ..color = dot.color.withValues(alpha: 0.10 * fade),
         );
       }
     }
   }
 
   void _paintBrain(Canvas canvas) {
-    final brainstem = _smoothClosedPath(const [
-      [0.04, 0.42],
-      [0.19, 0.48],
-      [0.13, 0.64],
-      [0.03, 0.85],
-      [-0.11, 0.82],
-      [-0.07, 0.62],
-      [-0.09, 0.44],
-    ]);
+    final back = _smoothClosedPath(_cerebrumPoints, -0.42);
+    final mid = _smoothClosedPath(_cerebrumPoints, 0.0);
+    final front = _smoothClosedPath(_cerebrumPoints, 0.30);
+    final backFade = _layerFade(-0.42);
+    final midFade = _layerFade(0.0);
+    final frontFade = _layerFade(0.30);
+    canvas.drawPath(
+      back,
+      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.025 * backFade),
+    );
+    canvas.drawPath(
+      back,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.10 * backFade),
+    );
+    final brainstem = _smoothClosedPath(_brainstemPoints, -0.12);
+    final stemFade = _layerFade(-0.12);
     canvas.drawPath(
       brainstem,
-      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.035),
+      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.035 * stemFade),
     );
     canvas.drawPath(
       brainstem,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.16),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.16 * stemFade),
     );
-    final cerebrum = _smoothClosedPath(const [
-      [-0.88, 0.00],
-      [-0.86, -0.24],
-      [-0.74, -0.45],
-      [-0.52, -0.61],
-      [-0.24, -0.68],
-      [0.06, -0.66],
-      [0.34, -0.58],
-      [0.58, -0.44],
-      [0.78, -0.24],
-      [0.88, -0.02],
-      [0.84, 0.20],
-      [0.68, 0.36],
-      [0.48, 0.44],
-      [0.28, 0.46],
-      [0.10, 0.42],
-      [-0.08, 0.46],
-      [-0.30, 0.48],
-      [-0.52, 0.44],
-      [-0.72, 0.34],
-      [-0.84, 0.18],
-    ]);
-    final bounds = cerebrum.getBounds();
+    final bounds = mid.getBounds();
+    if (!bounds.isEmpty) {
+      canvas.drawPath(
+        mid,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              IsekaiColors.cyan.withValues(alpha: 0.10 * midFade),
+              IsekaiColors.gold.withValues(alpha: 0.035 * midFade),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.56, 1],
+          ).createShader(bounds),
+      );
+    }
     canvas.drawPath(
-      cerebrum,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            IsekaiColors.cyan.withValues(alpha: 0.10),
-            IsekaiColors.gold.withValues(alpha: 0.035),
-            Colors.transparent,
-          ],
-          stops: const [0, 0.56, 1],
-        ).createShader(bounds),
-    );
-    canvas.drawPath(
-      cerebrum,
+      mid,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.035),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.035 * midFade),
     );
     canvas.drawPath(
-      cerebrum,
+      mid,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.27),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.27 * midFade),
     );
-    final cerebellum = _smoothClosedPath(const [
-      [0.20, 0.44],
-      [0.38, 0.40],
-      [0.58, 0.44],
-      [0.68, 0.54],
-      [0.58, 0.63],
-      [0.38, 0.65],
-      [0.22, 0.57],
-    ]);
+    final cerebellum = _smoothClosedPath(_cerebellumPoints, 0.10);
+    final cerebellumFade = _layerFade(0.10);
     canvas.drawPath(
       cerebellum,
-      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.045),
+      Paint()
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * cerebellumFade),
     );
     canvas.drawPath(
       cerebellum,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.20),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.20 * cerebellumFade),
     );
-    final sulcusPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.85
-      ..strokeCap = StrokeCap.round
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.13);
-    final warmSulcusPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..strokeCap = StrokeCap.round
-      ..color = IsekaiColors.goldSoft.withValues(alpha: 0.10);
+    canvas.drawPath(
+      front,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.16 * frontFade),
+    );
+    final sulci = <({List<List<double>> points, double z, double depth})>[];
     for (var i = 0; i < _brainSulci.length; i++) {
-      final path = _smoothOpenPath(_brainSulci[i]);
-      canvas.drawPath(path, i % 4 == 0 ? warmSulcusPaint : sulcusPaint);
+      final z = i % 3 == 0
+          ? 0.28
+          : i % 3 == 1
+          ? 0.08
+          : -0.18;
+      final p = view.project(_brainSulci[i][0][0], _brainSulci[i][0][1], z);
+      sulci.add((
+        points: _brainSulci[i],
+        z: z,
+        depth: p?.depth ?? _GraphView._cameraDistance,
+      ));
     }
-    for (var i = 0; i < _cerebellumFolds.length; i++) {
+    sulci.sort((a, b) => b.depth.compareTo(a.depth));
+    for (var i = 0; i < sulci.length; i++) {
+      final path = _smoothOpenPath(sulci[i].points, sulci[i].z);
+      final fade = view.fadeForDepth(sulci[i].depth);
+      final warm = i % 4 == 0;
       canvas.drawPath(
-        _smoothOpenPath(_cerebellumFolds[i]),
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.85
+          ..strokeCap = StrokeCap.round
+          ..color = (warm ? IsekaiColors.goldSoft : IsekaiColors.cyan)
+              .withValues(alpha: (warm ? 0.10 : 0.13) * fade),
+      );
+    }
+    final foldFade = _layerFade(0.16);
+    for (final fold in _cerebellumFolds) {
+      canvas.drawPath(
+        _smoothOpenPath(fold, 0.16),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.7
           ..strokeCap = StrokeCap.round
-          ..color = IsekaiColors.cyan.withValues(alpha: 0.12),
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.12 * foldFade),
       );
     }
-    final fissure = _smoothOpenPath(const [
-      [-0.82, 0.08],
-      [-0.58, -0.04],
-      [-0.32, 0.02],
-      [-0.08, 0.14],
-      [0.10, 0.22],
-    ]);
     canvas.drawPath(
-      fissure,
+      _smoothOpenPath(_fissurePoints, 0.34),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
         ..strokeCap = StrokeCap.round
-        ..color = IsekaiColors.goldSoft.withValues(alpha: 0.16),
+        ..color = IsekaiColors.goldSoft.withValues(
+          alpha: 0.16 * _layerFade(0.34),
+        ),
     );
   }
 
-  Path _smoothClosedPath(List<List<double>> points) {
-    final mapped = [for (final point in points) _point(point[0], point[1])];
+  double _layerFade(double z) => view.project(0, 0, z)?.fade ?? 1.0;
+
+  Path _smoothClosedPath(List<List<double>> points, double z) {
+    final mapped = <Offset>[];
+    for (final point in points) {
+      final projected = view.project(point[0], point[1], z);
+      if (projected == null) return Path();
+      mapped.add(projected.offset);
+    }
+    if (mapped.isEmpty) return Path();
     final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
     for (var i = 0; i < mapped.length; i++) {
       final p0 = mapped[(i - 1 + mapped.length) % mapped.length];
@@ -1382,8 +1704,14 @@ class _StartGraphPainter extends CustomPainter {
     return path;
   }
 
-  Path _smoothOpenPath(List<List<double>> points) {
-    final mapped = [for (final point in points) _point(point[0], point[1])];
+  Path _smoothOpenPath(List<List<double>> points, double z) {
+    final mapped = <Offset>[];
+    for (final point in points) {
+      final projected = view.project(point[0], point[1], z);
+      if (projected == null) return Path();
+      mapped.add(projected.offset);
+    }
+    if (mapped.isEmpty) return Path();
     final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
     for (var i = 0; i < mapped.length - 1; i++) {
       final p0 = i == 0 ? mapped[0] : mapped[i - 1];
@@ -1403,44 +1731,72 @@ class _StartGraphPainter extends CustomPainter {
     return path;
   }
 
-  void _paintMesh(Canvas canvas) {
+  void _paintMesh(Canvas canvas, Map<String, _GraphNode> nodeByKey) {
     if (nodes.length < 2) return;
     final meshPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.65
-      ..strokeCap = StrokeCap.round
-      ..color = IsekaiColors.cyan.withValues(alpha: 0.07);
+      ..strokeCap = StrokeCap.round;
     for (var i = 0; i < nodes.length; i++) {
-      final a = positions[nodes[i].key];
-      if (a == null) continue;
+      final a = nodes[i];
+      if (projected[a.key] == null) continue;
       final distances = <MapEntry<int, double>>[];
       for (var j = 0; j < nodes.length; j++) {
         if (i == j) continue;
-        final b = positions[nodes[j].key];
-        if (b == null) continue;
-        distances.add(MapEntry(j, (a - b).distanceSquared));
+        final b = nodes[j];
+        if (projected[b.key] == null) continue;
+        final dx = a.nx - b.nx;
+        final dy = (a.ny - b.ny) * view.yStretch;
+        final dz = a.nz - b.nz;
+        distances.add(MapEntry(j, dx * dx + dy * dy + dz * dz));
       }
       distances.sort((first, second) => first.value.compareTo(second.value));
       final limit = math.min(2, distances.length);
       for (var k = 0; k < limit; k++) {
         final j = distances[k].key;
         if (j < i) continue;
-        final b = positions[nodes[j].key];
+        final b = nodeByKey[nodes[j].key];
         if (b == null) continue;
         final bend = ((i * 7 + j * 13) % 9 - 4) * 0.018;
-        canvas.drawPath(_curvedConnection(a, b, bend), meshPaint);
+        final curve = _curve3D(
+          a.nx,
+          a.ny,
+          a.nz,
+          b.nx,
+          b.ny,
+          b.nz,
+          bend: bend,
+          lift: 0.04,
+        );
+        if (curve == null) continue;
+        canvas.drawPath(
+          curve.path,
+          meshPaint
+            ..color = IsekaiColors.cyan.withValues(alpha: 0.07 * curve.fade),
+        );
       }
     }
   }
 
-  void _paintEdges(Canvas canvas) {
+  void _paintEdges(Canvas canvas, Map<String, _GraphNode> nodeByKey) {
     final activeNeighbors = focusedKey == null
         ? const <String>{}
         : (neighbors[focusedKey] ?? const <String>{});
     for (final edge in edges) {
-      final a = positions[edge.from];
-      final b = positions[edge.to];
-      if (a == null || b == null) continue;
+      final from = nodeByKey[edge.from];
+      final to = nodeByKey[edge.to];
+      if (from == null || to == null) continue;
+      final curve = _curve3D(
+        from.nx,
+        from.ny,
+        from.nz,
+        to.nx,
+        to.ny,
+        to.nz,
+        bend: _edgeBend(edge.from, edge.to),
+        lift: 0.06,
+      );
+      if (curve == null) continue;
       final active =
           focusedKey == null ||
           edge.from == focusedKey ||
@@ -1453,14 +1809,15 @@ class _StartGraphPainter extends CustomPainter {
           : edge.from.startsWith('note_') || edge.to.startsWith('note_')
           ? _startNote
           : IsekaiColors.cyan;
-      final path = _curvedConnection(a, b, _edgeBend(edge.from, edge.to));
-      final alpha = focusedKey == null
-          ? 0.34
-          : active
-          ? 0.62
-          : 0.07;
+      final alpha =
+          (focusedKey == null
+              ? 0.34
+              : active
+              ? 0.62
+              : 0.07) *
+          curve.fade;
       canvas.drawPath(
-        path,
+        curve.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = active ? 5.5 : 2.4
@@ -1468,7 +1825,7 @@ class _StartGraphPainter extends CustomPainter {
           ..color = color.withValues(alpha: alpha * 0.16),
       );
       canvas.drawPath(
-        path,
+        curve.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = active ? 1.35 : 0.75
@@ -1482,37 +1839,55 @@ class _StartGraphPainter extends CustomPainter {
     final focusedNeighbors = focusedKey == null
         ? const <String>{}
         : (neighbors[focusedKey] ?? const <String>{});
+    final visible = <({_GraphNode node, _ProjectedPoint point})>[];
     for (final node in nodes) {
-      final position = positions[node.key];
-      if (position == null) continue;
+      final point = projected[node.key];
+      if (point == null) continue;
+      visible.add((node: node, point: point));
+    }
+    visible.sort((a, b) {
+      final byDepth = b.point.depth.compareTo(a.point.depth);
+      if (byDepth != 0) return byDepth;
+      int priority(_GraphNode node) =>
+          node.key == selectedKey || node.key == focusedKey ? 1 : 0;
+      return priority(a.node).compareTo(priority(b.node));
+    });
+    for (final entry in visible) {
+      final node = entry.node;
+      final point = entry.point;
+      final position = point.offset;
+      final fade = point.fade;
+      final sizeFactor = view.sizeForDepth(point.depth);
       final isSelected = node.key == selectedKey;
       final isFocused = node.key == focusedKey;
       final inFocus =
           focusedKey == null ||
           isFocused ||
           focusedNeighbors.contains(node.key);
-      final alpha = inFocus ? 1.0 : 0.22;
+      final alpha = (inFocus ? 1.0 : 0.22) * fade;
       final color = _nodeColor(node.type);
-      final radius = switch (node.type) {
-        'structure' => 8.5,
-        'scene' => 7.2,
-        _ => 6.2,
-      };
-      final glow = node.highlighted ? 0.18 + pulseValue * 0.08 : 0.11;
+      final radius =
+          switch (node.type) {
+            'structure' => 8.5,
+            'scene' => 7.2,
+            _ => 6.2,
+          } *
+          sizeFactor;
+      final glow = (node.highlighted ? 0.18 + pulseValue * 0.08 : 0.11);
       canvas.drawCircle(
         position,
-        radius + (node.highlighted ? 11 + pulseValue * 4 : 9),
+        radius + (node.highlighted ? 11 + pulseValue * 4 : 9) * sizeFactor,
         Paint()..color = color.withValues(alpha: glow * 0.55 * alpha),
       );
       canvas.drawCircle(
         position,
-        radius + 4.5,
+        radius + 4.5 * sizeFactor,
         Paint()..color = color.withValues(alpha: glow * alpha),
       );
       if (node.highlighted && inFocus) {
         canvas.drawCircle(
           position,
-          radius + 4 + pulseValue * 1.6,
+          radius + (4 + pulseValue * 1.6) * sizeFactor,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
@@ -1522,24 +1897,24 @@ class _StartGraphPainter extends CustomPainter {
       if (isSelected || isFocused) {
         canvas.drawCircle(
           position,
-          radius + 7.5,
+          radius + 7.5 * sizeFactor,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
-            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.88),
+            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.88 * fade),
         );
         canvas.drawCircle(
           position,
-          radius + 10.5,
+          radius + 10.5 * sizeFactor,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 0.7
-            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.28),
+            ..color = IsekaiColors.goldSoft.withValues(alpha: 0.28 * fade),
         );
       }
       canvas.drawCircle(
         position,
-        radius + 2.2,
+        radius + 2.2 * sizeFactor,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8
@@ -1571,14 +1946,67 @@ class _StartGraphPainter extends CustomPainter {
     return oldDelegate.nodes != nodes ||
         oldDelegate.edges != edges ||
         oldDelegate.neighbors != neighbors ||
-        oldDelegate.positions != positions ||
-        oldDelegate.viewport != viewport ||
-        oldDelegate.scale != scale ||
-        oldDelegate.pan != pan ||
+        oldDelegate.projected != projected ||
+        oldDelegate.view.viewport != view.viewport ||
+        oldDelegate.view.scale != view.scale ||
+        oldDelegate.view.pan != view.pan ||
+        oldDelegate.view.yaw != view.yaw ||
+        oldDelegate.view.pitch != view.pitch ||
         oldDelegate.selectedKey != selectedKey ||
         oldDelegate.focusedKey != focusedKey;
   }
 }
+
+const List<List<double>> _cerebrumPoints = [
+  [-0.88, 0.00],
+  [-0.86, -0.24],
+  [-0.74, -0.45],
+  [-0.52, -0.61],
+  [-0.24, -0.68],
+  [0.06, -0.66],
+  [0.34, -0.58],
+  [0.58, -0.44],
+  [0.78, -0.24],
+  [0.88, -0.02],
+  [0.84, 0.20],
+  [0.68, 0.36],
+  [0.48, 0.44],
+  [0.28, 0.46],
+  [0.10, 0.42],
+  [-0.08, 0.46],
+  [-0.30, 0.48],
+  [-0.52, 0.44],
+  [-0.72, 0.34],
+  [-0.84, 0.18],
+];
+
+const List<List<double>> _brainstemPoints = [
+  [0.04, 0.42],
+  [0.19, 0.48],
+  [0.13, 0.64],
+  [0.03, 0.85],
+  [-0.11, 0.82],
+  [-0.07, 0.62],
+  [-0.09, 0.44],
+];
+
+const List<List<double>> _cerebellumPoints = [
+  [0.20, 0.44],
+  [0.38, 0.40],
+  [0.58, 0.44],
+  [0.68, 0.54],
+  [0.58, 0.63],
+  [0.38, 0.65],
+  [0.22, 0.57],
+];
+
+const List<List<double>> _fissurePoints = [
+  [-0.82, 0.08],
+  [-0.58, -0.04],
+  [-0.32, 0.02],
+  [-0.08, 0.14],
+  [0.10, 0.22],
+];
 
 const List<List<List<double>>> _brainSulci = [
   [

@@ -168,9 +168,20 @@ void main() {
     );
     expect(find.byKey(Key('start_graph_label_scene_$sceneA')), findsOneWidget);
     expect(find.byKey(Key('start_graph_label_note_$noteA')), findsOneWidget);
-    expect(find.text('Torre'), findsOneWidget);
-    expect(find.text('Sala'), findsOneWidget);
-    expect(find.text('Nota Um'), findsOneWidget);
+    expect(find.text('Torre'), findsNothing);
+    expect(find.text('Sala'), findsNothing);
+    expect(find.text('Nota Um'), findsNothing);
+    expect(find.byKey(const Key('start_graph_zoom_in')), findsOneWidget);
+    expect(find.byKey(const Key('start_graph_zoom_out')), findsOneWidget);
+    expect(find.byKey(const Key('start_graph_zoom_reset')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('start_graph_zoom_in'))).width,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('start_graph_zoom_out'))).height,
+      greaterThanOrEqualTo(44),
+    );
     final nodeSize = tester.getSize(
       find.byKey(Key('start_graph_node_structure_$structureA')),
     );
@@ -227,6 +238,148 @@ void main() {
     await tester.tap(find.byKey(Key('start_graph_node_scene_$sceneId')));
     await tester.pump();
     expect(find.byKey(Key('start_graph_label_scene_$sceneId')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('controles expandem, diminuem e redefinem o diagrama', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int structureId;
+    await tester.runAsync(() async {
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final node = find.byKey(Key('start_graph_node_structure_$structureId'));
+    final canvas = find.byKey(const Key('start_graph_canvas'));
+    final center = tester.getCenter(canvas);
+    final initial = tester.getCenter(node);
+    final initialDistance = (initial - center).distance;
+
+    await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
+    await tester.pump();
+    final expanded = tester.getCenter(node);
+    expect((expanded - center).distance, greaterThan(initialDistance + 1));
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('start_graph_zoom_out')));
+    await tester.pump();
+    final reduced = tester.getCenter(node);
+    expect((reduced - center).distance, lessThan(initialDistance + 0.01));
+
+    await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
+    await tester.pump();
+    final reset = tester.getCenter(node);
+    expect((reset - center).distance, closeTo(initialDistance, 0.01));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('arrasto gira yaw/pitch e mantém profundidade sem erro', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneId;
+    late int structureId;
+    await tester.runAsync(() async {
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await DatabaseHelper.instance.insertStructureBlock(
+        StructureBlock(structureId: structureId, sceneId: sceneId),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final node = find.byKey(Key('start_graph_node_structure_$structureId'));
+    final before = tester.getCenter(node);
+    final canvas = find.byKey(const Key('start_graph_canvas'));
+    final start = tester.getTopLeft(canvas) + const Offset(24, 120);
+    final gesture = await tester.startGesture(start);
+    await tester.pump();
+    await gesture.moveBy(const Offset(20, 10));
+    await tester.pump();
+    await gesture.moveBy(const Offset(50, 18));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    final after = tester.getCenter(node);
+    expect((after - before).distance, greaterThan(0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('zoom maior mostra rótulos completos e seleção mantém rótulo', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int structureId;
+    late int sceneId;
+    await tester.runAsync(() async {
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final structureLabel = find.byKey(
+      Key('start_graph_label_structure_$structureId'),
+    );
+    expect(
+      find.descendant(of: structureLabel, matching: find.text('Torre')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
+    await tester.pump();
+    expect(
+      find.descendant(of: structureLabel, matching: find.text('Torre')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('start_graph_node_scene_$sceneId')));
+    await tester.pump();
+    final sceneLabel = find.byKey(Key('start_graph_label_scene_$sceneId'));
+    expect(
+      find.descendant(of: sceneLabel, matching: find.text('Sala')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
