@@ -44,6 +44,13 @@ Widget _app() {
   );
 }
 
+double _labelOpacity(WidgetTester tester, Key key) {
+  final label = find.byKey(key);
+  final opacity = find.ancestor(of: label, matching: find.byType(Opacity));
+  expect(opacity, findsWidgets);
+  return tester.widget<Opacity>(opacity.first).opacity;
+}
+
 void main() {
   setUpAll(() async {
     sqfliteFfiInit();
@@ -168,6 +175,14 @@ void main() {
     );
     expect(find.byKey(Key('start_graph_label_scene_$sceneA')), findsOneWidget);
     expect(find.byKey(Key('start_graph_label_note_$noteA')), findsOneWidget);
+    expect(
+      _labelOpacity(tester, Key('start_graph_label_structure_$structureA')),
+      lessThanOrEqualTo(0.6),
+    );
+    expect(
+      _labelOpacity(tester, Key('start_graph_label_scene_$sceneA')),
+      lessThanOrEqualTo(0.6),
+    );
     expect(find.text('Torre'), findsOneWidget);
     expect(find.text('Sala'), findsOneWidget);
     expect(find.text('Nota Um'), findsNothing);
@@ -249,6 +264,11 @@ void main() {
     await tester.tap(find.byKey(Key('start_graph_node_scene_$sceneId')));
     await tester.pump();
     expect(find.byKey(Key('start_graph_label_scene_$sceneId')), findsOneWidget);
+    expect(
+      _labelOpacity(tester, Key('start_graph_label_scene_$sceneId')),
+      closeTo(1.0, 0.01),
+    );
+    expect(find.byKey(const Key('start_graph_mini_card')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -439,7 +459,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('micro-rótulo aparece no padrão e zoom mantém o rótulo', (
+  testWidgets('rótulos são discretos em repouso e completos no zoom/seleção', (
     tester,
   ) async {
     _usePhoneSize(tester);
@@ -462,13 +482,14 @@ void main() {
 
     await tester.pumpWidget(_app());
     await _settleDb(tester, ms: 300);
-    final structureLabel = find.byKey(
-      Key('start_graph_label_structure_$structureId'),
-    );
+    final structureKey = Key('start_graph_label_structure_$structureId');
+    final structureLabel = find.byKey(structureKey);
     expect(
       find.descendant(of: structureLabel, matching: find.text('Torre')),
       findsOneWidget,
     );
+    expect(_labelOpacity(tester, structureKey), lessThanOrEqualTo(0.6));
+
     await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
@@ -477,16 +498,21 @@ void main() {
       find.descendant(of: structureLabel, matching: find.text('Torre')),
       findsOneWidget,
     );
+    expect(_labelOpacity(tester, structureKey), closeTo(1.0, 0.01));
 
     await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
     await tester.pump();
+    expect(_labelOpacity(tester, structureKey), lessThanOrEqualTo(0.6));
     await tester.tap(find.byKey(Key('start_graph_node_scene_$sceneId')));
     await tester.pump();
-    final sceneLabel = find.byKey(Key('start_graph_label_scene_$sceneId'));
+    final sceneKey = Key('start_graph_label_scene_$sceneId');
+    final sceneLabel = find.byKey(sceneKey);
     expect(
       find.descendant(of: sceneLabel, matching: find.text('Sala')),
       findsOneWidget,
     );
+    expect(_labelOpacity(tester, sceneKey), closeTo(1.0, 0.01));
+    expect(find.byKey(const Key('start_graph_mini_card')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

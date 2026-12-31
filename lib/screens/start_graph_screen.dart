@@ -640,45 +640,50 @@ class _StartGraphScreenState extends State<StartGraphScreen>
               width: entry.value.rect.width,
               height: entry.value.rect.height,
               child: IgnorePointer(
-                child: entry.value.compact
-                    ? Container(
-                        key: Key('start_graph_label_${entry.key}'),
-                        decoration: BoxDecoration(
-                          color: entry.value.color.withValues(alpha: 0.86),
-                          shape: BoxShape.circle,
-                        ),
-                      )
-                    : Container(
-                        key: Key('start_graph_label_${entry.key}'),
-                        alignment: Alignment.center,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: entry.value.micro ? 3 : 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _startBackground.withValues(
-                            alpha: entry.value.micro ? 0.68 : 0.78,
+                child: Opacity(
+                  opacity: entry.value.opacity,
+                  child: entry.value.compact
+                      ? Container(
+                          key: Key('start_graph_label_${entry.key}'),
+                          decoration: BoxDecoration(
+                            color: entry.value.color.withValues(alpha: 0.78),
+                            shape: BoxShape.circle,
                           ),
-                          borderRadius: BorderRadius.circular(
-                            entry.value.micro ? 5 : 6,
+                        )
+                      : Container(
+                          key: Key('start_graph_label_${entry.key}'),
+                          alignment: Alignment.center,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: entry.value.micro ? 3 : 4,
                           ),
-                          border: Border.all(
-                            color: entry.value.color.withValues(
-                              alpha: entry.value.micro ? 0.20 : 0.25,
+                          decoration: BoxDecoration(
+                            color: _startBackground.withValues(
+                              alpha: entry.value.micro ? 0.52 : 0.78,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              entry.value.micro ? 5 : 6,
+                            ),
+                            border: Border.all(
+                              color: entry.value.color.withValues(
+                                alpha: entry.value.micro ? 0.12 : 0.25,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            entry.value.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: entry.value.color.withValues(alpha: 0.92),
+                              fontSize: entry.value.micro ? 8.0 : 9.5,
+                              fontWeight: entry.value.micro
+                                  ? FontWeight.w500
+                                  : FontWeight.w600,
+                              height: entry.value.micro ? 1.05 : 1.1,
                             ),
                           ),
                         ),
-                        child: Text(
-                          entry.value.text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: entry.value.color.withValues(alpha: 0.92),
-                            fontSize: entry.value.micro ? 8.5 : 9.5,
-                            fontWeight: FontWeight.w600,
-                            height: entry.value.micro ? 1.05 : 1.1,
-                          ),
-                        ),
-                      ),
+                ),
               ),
             ),
           for (final node in data.nodes)
@@ -1143,6 +1148,7 @@ class _NodeLabelLayout {
     required this.color,
     this.compact = false,
     this.micro = false,
+    this.opacity = 1.0,
   });
 
   final String text;
@@ -1150,6 +1156,7 @@ class _NodeLabelLayout {
   final Color color;
   final bool compact;
   final bool micro;
+  final double opacity;
 }
 
 String _shortNodeLabel(String name, {int maxChars = 13}) {
@@ -1206,17 +1213,17 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
         final text = _shortNodeLabel(node.name, maxChars: 14);
         final style = TextStyle(
           color: _nodeColor(node.type),
-          fontSize: 8.5,
-          fontWeight: FontWeight.w600,
+          fontSize: 8.0,
+          fontWeight: FontWeight.w500,
           height: 1.05,
         );
         final painter = TextPainter(
           text: TextSpan(text: text, style: style),
           textDirection: TextDirection.ltr,
           maxLines: 1,
-        )..layout(maxWidth: 82);
-        final width = math.min(painter.width + 8, 90.0);
-        const height = 15.0;
+        )..layout(maxWidth: 80);
+        final width = math.min(painter.width + 7, 86.0);
+        const height = 14.0;
         final belowTop = position.dy + 10;
         final aboveTop = position.dy - 10 - height;
         var rect = clampRect(position.dx - width / 2, belowTop, width, height);
@@ -1239,6 +1246,7 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
           rect: rect,
           color: _nodeColor(node.type),
           micro: true,
+          opacity: 0.46,
         );
         continue;
       }
@@ -1253,6 +1261,7 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
         rect: rect,
         color: _nodeColor(node.type),
         compact: true,
+        opacity: 0.50,
       );
       continue;
     }
@@ -1522,7 +1531,7 @@ class _StartGraphPainter extends CustomPainter {
       fiberEntries.sort((a, b) => b.depth.compareTo(a.depth));
       final fiberPaint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.55
+        ..strokeWidth = 0.50
         ..strokeCap = StrokeCap.round;
       for (final fiber in fiberEntries) {
         final color = fiber.index % 3 == 0
@@ -1530,7 +1539,7 @@ class _StartGraphPainter extends CustomPainter {
             : IsekaiColors.cyan;
         canvas.drawPath(
           fiber.path,
-          fiberPaint..color = color.withValues(alpha: 0.11 * fiber.fade),
+          fiberPaint..color = color.withValues(alpha: 0.085 * fiber.fade),
         );
       }
     }
@@ -1550,7 +1559,7 @@ class _StartGraphPainter extends CustomPainter {
     edges.sort((a, b) => b.depth.compareTo(a.depth));
     final edgePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.58
+      ..strokeWidth = 0.50
       ..strokeCap = StrokeCap.round;
     for (final edge in edges) {
       final a = projectedPoints[edge.a]!;
@@ -1568,10 +1577,10 @@ class _StartGraphPainter extends CustomPainter {
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
       final baseAlpha = kind == 1
-          ? 0.10
+          ? 0.075
           : kind == 2
-          ? 0.09
-          : 0.12;
+          ? 0.070
+          : 0.085;
       canvas.drawLine(
         a.offset,
         b.offset,
@@ -1599,7 +1608,7 @@ class _StartGraphPainter extends CustomPainter {
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
       final sizeFactor = view.sizeForDepth(p.depth);
-      final radius = (point.kind == 0 ? 1.5 : 1.25) * sizeFactor;
+      final radius = (point.kind == 0 ? 1.3 : 1.1) * sizeFactor;
       final alpha = p.fade;
       if (index % 6 == 0) {
         canvas.drawCircle(
@@ -1607,23 +1616,23 @@ class _StartGraphPainter extends CustomPainter {
           radius + 2.0,
           haloPaint
             ..strokeWidth = 0.5
-            ..color = color.withValues(alpha: 0.12 * alpha),
+            ..color = color.withValues(alpha: 0.075 * alpha),
         );
       }
       canvas.drawCircle(
         p.offset,
         radius + 1.6,
-        dotPaint..color = color.withValues(alpha: 0.08 * alpha),
+        dotPaint..color = color.withValues(alpha: 0.055 * alpha),
       );
       canvas.drawCircle(
         p.offset,
         radius,
-        dotPaint..color = color.withValues(alpha: 0.48 * alpha),
+        dotPaint..color = color.withValues(alpha: 0.30 * alpha),
       );
     }
     if (core != null) {
       final sizeFactor = view.sizeForDepth(core.depth);
-      final glowRadius = 24 * sizeFactor;
+      final glowRadius = 18 * sizeFactor;
       canvas.drawCircle(
         core.offset,
         glowRadius,
@@ -1632,9 +1641,9 @@ class _StartGraphPainter extends CustomPainter {
               RadialGradient(
                 colors: [
                   IsekaiColors.goldSoft.withValues(
-                    alpha: 0.14 + pulseValue * 0.06,
+                    alpha: 0.08 + pulseValue * 0.03,
                   ),
-                  IsekaiColors.cyan.withValues(alpha: 0.045),
+                  IsekaiColors.cyan.withValues(alpha: 0.03),
                   Colors.transparent,
                 ],
                 stops: const [0, 0.45, 1],
@@ -1644,9 +1653,9 @@ class _StartGraphPainter extends CustomPainter {
       );
       canvas.drawCircle(
         core.offset,
-        2.1 * sizeFactor,
+        1.7 * sizeFactor,
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.50 + pulseValue * 0.15),
+          ..color = Colors.white.withValues(alpha: 0.42 + pulseValue * 0.12),
       );
     }
   }
@@ -1669,20 +1678,20 @@ class _StartGraphPainter extends CustomPainter {
       if (curve == null) continue;
       final active = node.key == selectedKey || node.key == focusedKey;
       final color = _nodeColor(node.type);
-      final alpha = (active ? 0.42 : 0.18) * curve.fade;
+      final alpha = (active ? 0.42 : 0.12) * curve.fade;
       canvas.drawPath(
         curve.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = active ? 3.4 : 1.8
+          ..strokeWidth = active ? 3.2 : 1.5
           ..strokeCap = StrokeCap.round
-          ..color = color.withValues(alpha: alpha * 0.18),
+          ..color = color.withValues(alpha: alpha * 0.16),
       );
       canvas.drawPath(
         curve.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = active ? 1.0 : 0.65
+          ..strokeWidth = active ? 0.95 : 0.55
           ..strokeCap = StrokeCap.round
           ..color = color.withValues(alpha: alpha),
       );
@@ -1690,202 +1699,165 @@ class _StartGraphPainter extends CustomPainter {
   }
 
   void _paintBrain(Canvas canvas) {
-    final back = _smoothClosedPath(_cerebrumPoints, -0.42);
-    final mid = _smoothClosedPath(_cerebrumPoints, 0.0);
-    final front = _smoothClosedPath(_cerebrumPoints, 0.30);
-    final backFade = _layerFade(-0.42);
-    final midFade = _layerFade(0.0);
-    final frontFade = _layerFade(0.30);
-    canvas.drawPath(
-      back,
-      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.025 * backFade),
-    );
-    canvas.drawPath(
-      back,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.04 * backFade),
-    );
-    canvas.drawPath(
-      back,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.12 * backFade),
-    );
-    final brainstem = _smoothClosedPath(_brainstemPoints, -0.12);
-    final stemFade = _layerFade(-0.12);
-    canvas.drawPath(
-      brainstem,
-      Paint()..color = IsekaiColors.cyan.withValues(alpha: 0.035 * stemFade),
-    );
-    canvas.drawPath(
-      brainstem,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * stemFade),
-    );
-    canvas.drawPath(
-      brainstem,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.22 * stemFade),
-    );
-    final bounds = mid.getBounds();
-    if (!bounds.isEmpty) {
-      canvas.drawPath(
-        mid,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              IsekaiColors.cyan.withValues(alpha: 0.10 * midFade),
-              IsekaiColors.gold.withValues(alpha: 0.035 * midFade),
-              Colors.transparent,
-            ],
-            stops: const [0, 0.56, 1],
-          ).createShader(bounds),
-      );
+    final contour = _corticalContourPath();
+    if (contour != null) {
+      final bounds = contour.path.getBounds();
+      if (!bounds.isEmpty) {
+        canvas.drawPath(
+          contour.path,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                IsekaiColors.cyan.withValues(alpha: 0.09 * contour.fade),
+                IsekaiColors.gold.withValues(alpha: 0.025 * contour.fade),
+                Colors.transparent,
+              ],
+              stops: const [0, 0.58, 1],
+            ).createShader(bounds),
+        );
+      }
     }
-    canvas.drawPath(
-      mid,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 7
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * midFade),
-    );
-    canvas.drawPath(
-      mid,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.10 * midFade),
-    );
-    canvas.drawPath(
-      mid,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.34 * midFade),
-    );
-    final cerebellum = _smoothClosedPath(_cerebellumPoints, 0.10);
-    final cerebellumFade = _layerFade(0.10);
-    canvas.drawPath(
-      cerebellum,
-      Paint()
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * cerebellumFade),
-    );
-    canvas.drawPath(
-      cerebellum,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.6
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * cerebellumFade),
-    );
-    canvas.drawPath(
-      cerebellum,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.26 * cerebellumFade),
-    );
-    canvas.drawPath(
-      front,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.5
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.04 * frontFade),
-    );
-    canvas.drawPath(
-      front,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.20 * frontFade),
-    );
-    final sulci = <({List<List<double>> points, double z, double depth})>[];
-    for (var i = 0; i < _brainSulci.length; i++) {
-      final z = i % 3 == 0
-          ? 0.28
-          : i % 3 == 1
-          ? 0.08
-          : -0.18;
-      final p = view.project(_brainSulci[i][0][0], _brainSulci[i][0][1], z);
-      sulci.add((
-        points: _brainSulci[i],
-        z: z,
-        depth: p?.depth ?? _GraphView._cameraDistance,
+    final curveEntries =
+        <({_BrainCurve curve, Path path, double fade, double depth})>[];
+    for (final curve in _BrainMesh.instance.curves) {
+      final offsets = <Offset>[];
+      var depthSum = 0.0;
+      var valid = true;
+      for (final point in curve.points) {
+        final projected = view.project(point.x, point.y, point.z);
+        if (projected == null) {
+          valid = false;
+          break;
+        }
+        offsets.add(projected.offset);
+        depthSum += projected.depth;
+      }
+      if (!valid || offsets.length < 2) continue;
+      final depth = depthSum / offsets.length;
+      curveEntries.add((
+        curve: curve,
+        path: _smoothOpenOffsets(offsets),
+        fade: view.fadeForDepth(depth),
+        depth: depth,
       ));
     }
-    sulci.sort((a, b) => b.depth.compareTo(a.depth));
-    for (var i = 0; i < sulci.length; i++) {
-      final path = _smoothOpenPath(sulci[i].points, sulci[i].z);
-      final fade = view.fadeForDepth(sulci[i].depth);
-      final warm = i % 4 == 0;
-      final color = warm ? IsekaiColors.goldSoft : IsekaiColors.cyan;
+    curveEntries.sort((a, b) => b.depth.compareTo(a.depth));
+    for (final entry in curveEntries) {
+      _drawAnatomyCurve(canvas, entry.curve.kind, entry.path, entry.fade);
+    }
+    if (contour != null) {
       canvas.drawPath(
-        path,
+        contour.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.4
+          ..strokeWidth = 8
           ..strokeCap = StrokeCap.round
-          ..color = color.withValues(alpha: 0.045 * fade),
+          ..strokeJoin = StrokeJoin.round
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.12 * contour.fade),
       );
       canvas.drawPath(
-        path,
+        contour.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85
+          ..strokeWidth = 0.68
           ..strokeCap = StrokeCap.round
-          ..color = color.withValues(alpha: (warm ? 0.17 : 0.22) * fade),
+          ..strokeJoin = StrokeJoin.round
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.68 * contour.fade),
       );
     }
-    final foldFade = _layerFade(0.16);
-    for (final fold in _cerebellumFolds) {
-      canvas.drawPath(
-        _smoothOpenPath(fold, 0.16),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.7
-          ..strokeCap = StrokeCap.round
-          ..color = IsekaiColors.cyan.withValues(alpha: 0.15 * foldFade),
+  }
+
+  ({Path path, double fade})? _corticalContourPath() {
+    const steps = 72;
+    final centerWorld = Vec3(0, 0.10 * view.yStretch * view.scale, 0);
+    final right = view.camera.right;
+    final up = view.camera.up;
+    final rx = 0.64 * view.scale;
+    final ry = 0.45 * view.yStretch * view.scale;
+    final offsets = <Offset>[];
+    var depthSum = 0.0;
+    for (var i = 0; i < steps; i++) {
+      final theta = i / steps * math.pi * 2;
+      final cx = math.cos(theta);
+      final sy = math.sin(theta);
+      final shapeX = cx.sign * math.pow(cx.abs(), 0.86).toDouble();
+      final shapeY = sy.sign * math.pow(sy.abs(), 0.94).toDouble();
+      final world = Vec3(
+        centerWorld.x + right.x * shapeX * rx + up.x * shapeY * ry,
+        centerWorld.y + right.y * shapeX * rx + up.y * shapeY * ry,
+        centerWorld.z + right.z * shapeX * rx + up.z * shapeY * ry,
       );
+      final projected = view.camera.project(world, view.viewport, view.focal);
+      if (projected == null) continue;
+      offsets.add(projected + view.pan);
+      depthSum += view.camera.viewPoint(world).z;
     }
-    final fissurePath = _smoothOpenPath(_fissurePoints, 0.34);
-    canvas.drawPath(
-      fissurePath,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round
-        ..color = IsekaiColors.goldSoft.withValues(
-          alpha: 0.045 * _layerFade(0.34),
-        ),
-    );
-    canvas.drawPath(
-      fissurePath,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..strokeCap = StrokeCap.round
-        ..color = IsekaiColors.goldSoft.withValues(
-          alpha: 0.21 * _layerFade(0.34),
-        ),
+    if (offsets.length < 8) return null;
+    return (
+      path: _smoothClosedOffsets(offsets),
+      fade: view.fadeForDepth(depthSum / offsets.length),
     );
   }
 
-  double _layerFade(double z) => view.project(0, 0, z)?.fade ?? 1.0;
-
-  Path _smoothClosedPath(List<List<double>> points, double z) {
-    final mapped = <Offset>[];
-    for (final point in points) {
-      final projected = view.project(point[0], point[1], z);
-      if (projected == null) return Path();
-      mapped.add(projected.offset);
+  void _drawAnatomyCurve(Canvas canvas, int kind, Path path, double fade) {
+    late final Color color;
+    late final double haloAlpha;
+    late final double mainAlpha;
+    late final double haloWidth;
+    late final double mainWidth;
+    switch (kind) {
+      case _BrainMesh.curveCentral:
+        color = IsekaiColors.goldSoft;
+        haloAlpha = 0.08;
+        mainAlpha = 0.40;
+        haloWidth = 4.2;
+        mainWidth = 0.90;
+      case _BrainMesh.curveSylvian:
+        color = IsekaiColors.cyan;
+        haloAlpha = 0.07;
+        mainAlpha = 0.38;
+        haloWidth = 4.2;
+        mainWidth = 0.88;
+      case _BrainMesh.curveCerebellum:
+        color = _startNote;
+        haloAlpha = 0.048;
+        mainAlpha = 0.28;
+        haloWidth = 3.0;
+        mainWidth = 0.70;
+      case _BrainMesh.curveBrainstem:
+        color = IsekaiColors.goldSoft;
+        haloAlpha = 0.045;
+        mainAlpha = 0.24;
+        haloWidth = 3.0;
+        mainWidth = 0.72;
+      default:
+        color = IsekaiColors.cyan;
+        haloAlpha = 0.035;
+        mainAlpha = 0.18;
+        haloWidth = 2.4;
+        mainWidth = 0.62;
     }
-    if (mapped.isEmpty) return Path();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = haloWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color.withValues(alpha: haloAlpha * fade),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = mainWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color.withValues(alpha: mainAlpha * fade),
+    );
+  }
+
+  Path _smoothClosedOffsets(List<Offset> mapped) {
     final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
     for (var i = 0; i < mapped.length; i++) {
       final p0 = mapped[(i - 1 + mapped.length) % mapped.length];
@@ -1906,14 +1878,7 @@ class _StartGraphPainter extends CustomPainter {
     return path;
   }
 
-  Path _smoothOpenPath(List<List<double>> points, double z) {
-    final mapped = <Offset>[];
-    for (final point in points) {
-      final projected = view.project(point[0], point[1], z);
-      if (projected == null) return Path();
-      mapped.add(projected.offset);
-    }
-    if (mapped.isEmpty) return Path();
+  Path _smoothOpenOffsets(List<Offset> mapped) {
     final path = Path()..moveTo(mapped.first.dx, mapped.first.dy);
     for (var i = 0; i < mapped.length - 1; i++) {
       final p0 = i == 0 ? mapped[0] : mapped[i - 1];
@@ -1937,7 +1902,7 @@ class _StartGraphPainter extends CustomPainter {
     if (nodes.length < 2) return;
     final meshPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.65
+      ..strokeWidth = 0.55
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < nodes.length; i++) {
       final a = nodes[i];
@@ -1974,16 +1939,18 @@ class _StartGraphPainter extends CustomPainter {
         canvas.drawPath(
           curve.path,
           meshPaint
-            ..color = IsekaiColors.cyan.withValues(alpha: 0.07 * curve.fade),
+            ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * curve.fade),
         );
       }
     }
   }
 
   void _paintEdges(Canvas canvas, Map<String, _GraphNode> nodeByKey) {
-    final activeNeighbors = focusedKey == null
+    final emphasisKey = focusedKey ?? selectedKey;
+    final activeNeighbors = emphasisKey == null
         ? const <String>{}
-        : (neighbors[focusedKey] ?? const <String>{});
+        : (neighbors[emphasisKey] ?? const <String>{});
+    final resting = emphasisKey == null && view.scale < _startFullLabelScale;
     for (final edge in edges) {
       final from = nodeByKey[edge.from];
       final to = nodeByKey[edge.to];
@@ -2000,9 +1967,9 @@ class _StartGraphPainter extends CustomPainter {
       );
       if (curve == null) continue;
       final active =
-          focusedKey == null ||
-          edge.from == focusedKey ||
-          edge.to == focusedKey ||
+          emphasisKey == null ||
+          edge.from == emphasisKey ||
+          edge.to == emphasisKey ||
           (activeNeighbors.contains(edge.from) &&
               activeNeighbors.contains(edge.to));
       final color =
@@ -2012,17 +1979,27 @@ class _StartGraphPainter extends CustomPainter {
           ? _startNote
           : IsekaiColors.cyan;
       final alpha =
-          (focusedKey == null
-              ? 0.34
+          (emphasisKey == null
+              ? (resting ? 0.19 : 0.32)
               : active
               ? 0.62
               : 0.07) *
           curve.fade;
+      final glowWidth = emphasisKey == null
+          ? (resting ? 2.0 : 3.2)
+          : active
+          ? 5.5
+          : 2.4;
+      final mainWidth = emphasisKey == null
+          ? (resting ? 0.72 : 1.0)
+          : active
+          ? 1.35
+          : 0.75;
       canvas.drawPath(
         curve.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = active ? 5.5 : 2.4
+          ..strokeWidth = glowWidth
           ..strokeCap = StrokeCap.round
           ..color = color.withValues(alpha: alpha * 0.16),
       );
@@ -2030,7 +2007,7 @@ class _StartGraphPainter extends CustomPainter {
         curve.path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = active ? 1.35 : 0.75
+          ..strokeWidth = mainWidth
           ..strokeCap = StrokeCap.round
           ..color = color.withValues(alpha: alpha),
       );
@@ -2038,6 +2015,8 @@ class _StartGraphPainter extends CustomPainter {
   }
 
   void _paintNodes(Canvas canvas, double pulseValue) {
+    final emphasisKey = focusedKey ?? selectedKey;
+    final resting = emphasisKey == null && view.scale < _startFullLabelScale;
     final focusedNeighbors = focusedKey == null
         ? const <String>{}
         : (neighbors[focusedKey] ?? const <String>{});
@@ -2066,7 +2045,7 @@ class _StartGraphPainter extends CustomPainter {
           focusedKey == null ||
           isFocused ||
           focusedNeighbors.contains(node.key);
-      final alpha = (inFocus ? 1.0 : 0.22) * fade;
+      final alpha = (inFocus ? (resting ? 0.82 : 1.0) : 0.22) * fade;
       final color = _nodeColor(node.type);
       final radius =
           switch (node.type) {
@@ -2074,26 +2053,37 @@ class _StartGraphPainter extends CustomPainter {
             'scene' => 7.2,
             _ => 6.2,
           } *
-          sizeFactor;
-      final glow = (node.highlighted ? 0.18 + pulseValue * 0.08 : 0.11);
+          sizeFactor *
+          (resting ? 0.90 : 1.0);
+      final glow = resting
+          ? (node.highlighted ? 0.065 + pulseValue * 0.025 : 0.035)
+          : (node.highlighted ? 0.18 + pulseValue * 0.08 : 0.11);
+      final outerExtra = resting
+          ? (node.highlighted ? 5.2 : 3.8)
+          : (node.highlighted ? 11 + pulseValue * 4 : 9);
+      final innerExtra = resting ? 2.1 : 4.5;
       canvas.drawCircle(
         position,
-        radius + (node.highlighted ? 11 + pulseValue * 4 : 9) * sizeFactor,
+        radius + outerExtra * sizeFactor,
         Paint()..color = color.withValues(alpha: glow * 0.55 * alpha),
       );
       canvas.drawCircle(
         position,
-        radius + 4.5 * sizeFactor,
+        radius + innerExtra * sizeFactor,
         Paint()..color = color.withValues(alpha: glow * alpha),
       );
       if (node.highlighted && inFocus) {
         canvas.drawCircle(
           position,
-          radius + (4 + pulseValue * 1.6) * sizeFactor,
+          radius + (resting ? 2.6 : 4 + pulseValue * 1.6) * sizeFactor,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1
-            ..color = color.withValues(alpha: 0.34 + pulseValue * 0.22),
+            ..strokeWidth = resting ? 0.7 : 1
+            ..color = color.withValues(
+              alpha: resting
+                  ? 0.18 + pulseValue * 0.08
+                  : 0.34 + pulseValue * 0.22,
+            ),
         );
       }
       if (isSelected || isFocused) {
@@ -2159,150 +2149,6 @@ class _StartGraphPainter extends CustomPainter {
   }
 }
 
-const List<List<double>> _cerebrumPoints = [
-  [-0.88, 0.00],
-  [-0.86, -0.24],
-  [-0.74, -0.45],
-  [-0.52, -0.61],
-  [-0.24, -0.68],
-  [0.06, -0.66],
-  [0.34, -0.58],
-  [0.58, -0.44],
-  [0.78, -0.24],
-  [0.88, -0.02],
-  [0.84, 0.20],
-  [0.68, 0.36],
-  [0.48, 0.44],
-  [0.28, 0.46],
-  [0.10, 0.42],
-  [-0.08, 0.46],
-  [-0.30, 0.48],
-  [-0.52, 0.44],
-  [-0.72, 0.34],
-  [-0.84, 0.18],
-];
-
-const List<List<double>> _brainstemPoints = [
-  [0.04, 0.42],
-  [0.19, 0.48],
-  [0.13, 0.64],
-  [0.03, 0.85],
-  [-0.11, 0.82],
-  [-0.07, 0.62],
-  [-0.09, 0.44],
-];
-
-const List<List<double>> _cerebellumPoints = [
-  [0.20, 0.44],
-  [0.38, 0.40],
-  [0.58, 0.44],
-  [0.68, 0.54],
-  [0.58, 0.63],
-  [0.38, 0.65],
-  [0.22, 0.57],
-];
-
-const List<List<double>> _fissurePoints = [
-  [-0.82, 0.08],
-  [-0.58, -0.04],
-  [-0.32, 0.02],
-  [-0.08, 0.14],
-  [0.10, 0.22],
-];
-
-const List<List<List<double>>> _brainSulci = [
-  [
-    [-0.70, -0.14],
-    [-0.50, -0.34],
-    [-0.22, -0.36],
-    [-0.04, -0.18],
-  ],
-  [
-    [-0.78, 0.04],
-    [-0.54, -0.12],
-    [-0.30, -0.04],
-    [-0.16, 0.16],
-  ],
-  [
-    [-0.58, 0.24],
-    [-0.36, 0.14],
-    [-0.18, 0.26],
-    [-0.06, 0.42],
-  ],
-  [
-    [-0.42, -0.48],
-    [-0.28, -0.32],
-    [-0.06, -0.38],
-    [0.10, -0.54],
-  ],
-  [
-    [0.10, -0.52],
-    [0.22, -0.34],
-    [0.44, -0.30],
-    [0.58, -0.42],
-  ],
-  [
-    [0.50, -0.20],
-    [0.36, -0.10],
-    [0.40, 0.08],
-    [0.58, 0.18],
-  ],
-  [
-    [0.68, 0.02],
-    [0.56, 0.08],
-    [0.50, 0.24],
-    [0.54, 0.38],
-  ],
-  [
-    [0.22, 0.06],
-    [0.10, 0.16],
-    [0.06, 0.32],
-    [0.12, 0.42],
-  ],
-  [
-    [-0.66, -0.28],
-    [-0.50, -0.44],
-    [-0.32, -0.46],
-    [-0.20, -0.58],
-  ],
-  [
-    [0.24, 0.34],
-    [0.32, 0.42],
-    [0.42, 0.44],
-    [0.50, 0.40],
-  ],
-  [
-    [0.34, 0.54],
-    [0.44, 0.58],
-    [0.54, 0.54],
-    [0.60, 0.46],
-  ],
-  [
-    [-0.60, -0.02],
-    [-0.44, 0.08],
-    [-0.30, 0.06],
-    [-0.20, -0.06],
-  ],
-];
-
-const List<List<List<double>>> _cerebellumFolds = [
-  [
-    [0.26, 0.48],
-    [0.40, 0.47],
-    [0.56, 0.48],
-  ],
-  [
-    [0.24, 0.53],
-    [0.40, 0.54],
-    [0.62, 0.53],
-  ],
-  [
-    [0.28, 0.58],
-    [0.42, 0.60],
-    [0.56, 0.58],
-  ],
-];
-
 class _BrainPoint {
   const _BrainPoint(this.x, this.y, this.z, {this.kind = 0});
 
@@ -2312,8 +2158,15 @@ class _BrainPoint {
   final int kind;
 }
 
+class _BrainCurve {
+  const _BrainCurve(this.points, {required this.kind});
+
+  final List<_BrainPoint> points;
+  final int kind;
+}
+
 class _BrainMesh {
-  _BrainMesh._(this.points, this.edges, this.fibers);
+  _BrainMesh._(this.points, this.edges, this.fibers, this.curves);
 
   static final _BrainMesh instance = _create();
 
@@ -2321,13 +2174,25 @@ class _BrainMesh {
   static const double coreY = -0.06;
   static const double coreZ = 0;
 
+  static const int curveGyri = 0;
+  static const int curveCentral = 1;
+  static const int curveSylvian = 2;
+  static const int curveCerebellum = 3;
+  static const int curveBrainstem = 4;
+
   final List<_BrainPoint> points;
   final List<({int a, int b})> edges;
   final List<int> fibers;
+  final List<_BrainCurve> curves;
 
   static _BrainMesh _create() {
     final points = _buildPoints();
-    return _BrainMesh._(points, _buildEdges(points), _buildFibers(points));
+    return _BrainMesh._(
+      points,
+      _buildEdges(points),
+      _buildFibers(points),
+      _buildCurves(),
+    );
   }
 
   static List<_BrainPoint> _buildPoints() {
@@ -2397,6 +2262,158 @@ class _BrainMesh {
       );
     }
     return points;
+  }
+
+  static _BrainPoint _surfacePoint(
+    double side,
+    double u,
+    double theta, {
+    double bulge = 0,
+    double phase = 0,
+  }) {
+    final s = math.sqrt(math.max(0.0, 1 - u * u));
+    final fold =
+        1 +
+        0.032 * math.sin(u * 8 + theta * 3 + phase) +
+        0.022 * math.cos(theta * 5 - u * 4 + phase);
+    final radius = fold + bulge;
+    return _BrainPoint(
+      side * (0.27 + s * math.cos(theta) * 0.37 * radius),
+      -0.10 + u * 0.44 * radius,
+      s * math.sin(theta) * 0.48 * radius,
+    );
+  }
+
+  static List<_BrainCurve> _buildCurves() {
+    final curves = <_BrainCurve>[];
+    List<_BrainPoint> arc(int steps, _BrainPoint Function(double t) build) => [
+      for (var i = 0; i <= steps; i++) build(i / steps),
+    ];
+
+    for (final side in const [-1.0, 1.0]) {
+      for (var k = 0; k < 2; k++) {
+        curves.add(
+          _BrainCurve(
+            arc(14, (t) {
+              final u =
+                  -0.58 + k * 0.29 + 0.09 * math.sin(math.pi * t + k * 0.6);
+              final theta = -1.15 + t * 1.02;
+              return _surfacePoint(side, u, theta, phase: 0.4 * k);
+            }),
+            kind: curveGyri,
+          ),
+        );
+      }
+      for (var k = 0; k < 2; k++) {
+        curves.add(
+          _BrainCurve(
+            arc(14, (t) {
+              final u =
+                  -0.68 + k * 0.30 + 0.07 * math.sin(math.pi * t + k * 0.5);
+              final theta = -0.04 + t * 0.68;
+              return _surfacePoint(side, u, theta, phase: 0.8 + 0.4 * k);
+            }),
+            kind: curveGyri,
+          ),
+        );
+      }
+      for (var k = 0; k < 2; k++) {
+        curves.add(
+          _BrainCurve(
+            arc(14, (t) {
+              final u =
+                  -0.26 + k * 0.30 + 0.09 * math.sin(math.pi * t + k * 0.9);
+              final theta = 0.42 + t * 0.88;
+              return _surfacePoint(side, u, theta, phase: 1.3 + 0.5 * k);
+            }),
+            kind: curveGyri,
+          ),
+        );
+      }
+      for (var k = 0; k < 2; k++) {
+        curves.add(
+          _BrainCurve(
+            arc(14, (t) {
+              final u =
+                  0.36 + k * 0.17 + 0.07 * math.sin(math.pi * t + k * 0.4);
+              final theta = -0.78 + t * 1.55;
+              return _surfacePoint(
+                side,
+                u,
+                theta,
+                bulge: 0.05 * math.sin(math.pi * t),
+                phase: 1.8 + 0.4 * k,
+              );
+            }),
+            kind: curveGyri,
+          ),
+        );
+      }
+      curves.add(
+        _BrainCurve(
+          arc(14, (t) {
+            final u = -0.76 + t * 0.58;
+            final theta = 0.16 - 0.14 * math.sin(math.pi * t);
+            return _surfacePoint(side, u, theta, bulge: -0.008, phase: 0.8);
+          }),
+          kind: curveCentral,
+        ),
+      );
+      curves.add(
+        _BrainCurve(
+          arc(16, (t) {
+            final theta = -0.92 + t * 1.74;
+            final u = 0.30 + 0.10 * math.sin(math.pi * t);
+            return _surfacePoint(
+              side,
+              u,
+              theta,
+              bulge: 0.025 * math.sin(math.pi * t),
+              phase: 1.7,
+            );
+          }),
+          kind: curveSylvian,
+        ),
+      );
+      for (var band = 0; band < 4; band++) {
+        curves.add(
+          _BrainCurve(
+            arc(12, (t) {
+              final x = side * (0.035 + t * 0.30);
+              final y =
+                  0.35 +
+                  band * 0.042 +
+                  0.012 * math.sin(math.pi * t + band * 0.5);
+              final z =
+                  0.16 +
+                  0.12 * math.sin(math.pi * t) +
+                  0.022 * band +
+                  0.012 * math.sin(t * math.pi * 2);
+              return _BrainPoint(x, y, z);
+            }),
+            kind: curveCerebellum,
+          ),
+        );
+      }
+    }
+    for (final side in const [-1.0, 1.0]) {
+      curves.add(
+        _BrainCurve([
+          for (var i = 0; i <= 14; i++)
+            () {
+              final t = i / 14;
+              final radius =
+                  0.098 * (1 - 0.68 * t) * (1 + 0.10 * math.sin(math.pi * t));
+              return _BrainPoint(
+                side * radius,
+                0.27 + t * 0.48,
+                0.01 + 0.03 * math.sin(math.pi * t),
+              );
+            }(),
+        ], kind: curveBrainstem),
+      );
+    }
+    return curves;
   }
 
   static List<({int a, int b})> _buildEdges(List<_BrainPoint> points) {
