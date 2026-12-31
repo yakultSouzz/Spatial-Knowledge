@@ -168,8 +168,8 @@ void main() {
     );
     expect(find.byKey(Key('start_graph_label_scene_$sceneA')), findsOneWidget);
     expect(find.byKey(Key('start_graph_label_note_$noteA')), findsOneWidget);
-    expect(find.text('Torre'), findsNothing);
-    expect(find.text('Sala'), findsNothing);
+    expect(find.text('Torre'), findsOneWidget);
+    expect(find.text('Sala'), findsOneWidget);
     expect(find.text('Nota Um'), findsNothing);
     expect(find.byKey(const Key('start_graph_zoom_in')), findsOneWidget);
     expect(find.byKey(const Key('start_graph_zoom_out')), findsOneWidget);
@@ -194,6 +194,17 @@ void main() {
         .getTopLeft(find.byKey(const Key('start_graph_enter_button')))
         .dy;
     expect(enterTop - summaryBottom, inInclusiveRange(0, 24));
+    final graphBottom = tester
+        .getBottomLeft(find.byKey(const Key('start_graph_canvas')))
+        .dy;
+    for (final key in [
+      Key('start_graph_label_structure_$structureA'),
+      Key('start_graph_label_scene_$sceneA'),
+    ]) {
+      final labelRect = tester.getRect(find.byKey(key));
+      expect(labelRect.bottom, lessThanOrEqualTo(graphBottom + 0.01));
+      expect(labelRect.bottom, lessThanOrEqualTo(enterTop));
+    }
     expect(find.byKey(const Key('start_graph_enter_button')), findsOneWidget);
     expect(find.byKey(const Key('start_graph_open_hub')), findsOneWidget);
     expect(find.byKey(const Key('start_graph_open_map')), findsOneWidget);
@@ -332,7 +343,103 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('zoom maior mostra rótulos completos e seleção mantém rótulo', (
+  testWidgets('rotação mantém volume sem achatamento extremo', (tester) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneA;
+    late int sceneB;
+    late int structureA;
+    late int structureB;
+    await tester.runAsync(() async {
+      sceneA = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala A',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      sceneB = await DatabaseHelper.instance.insertScene(
+        Scene(
+          name: 'Sala B',
+          imagePath: '',
+          createdAt: now,
+          type: 'environment',
+        ),
+      );
+      structureA = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre A',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      structureB = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre B',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final keys = [
+      Key('start_graph_node_scene_$sceneA'),
+      Key('start_graph_node_scene_$sceneB'),
+      Key('start_graph_node_structure_$structureA'),
+      Key('start_graph_node_structure_$structureB'),
+    ];
+    Rect bounds() {
+      final points = [
+        for (final key in keys) tester.getCenter(find.byKey(key)),
+      ];
+      var left = points.first.dx;
+      var top = points.first.dy;
+      var right = points.first.dx;
+      var bottom = points.first.dy;
+      for (final point in points.skip(1)) {
+        left = point.dx < left ? point.dx : left;
+        top = point.dy < top ? point.dy : top;
+        right = point.dx > right ? point.dx : right;
+        bottom = point.dy > bottom ? point.dy : bottom;
+      }
+      return Rect.fromLTRB(left, top, right, bottom);
+    }
+
+    final initial = bounds();
+    final canvas = find.byKey(const Key('start_graph_canvas'));
+    final start = tester.getTopLeft(canvas) + const Offset(24, 120);
+    final vertical = await tester.startGesture(start);
+    await tester.pump();
+    await vertical.moveBy(const Offset(0, -140));
+    await tester.pump();
+    await vertical.moveBy(const Offset(0, -140));
+    await tester.pump();
+    await vertical.up();
+    await tester.pump();
+    final pitched = bounds();
+    expect(pitched.height, greaterThan(initial.height * 0.55));
+    expect(pitched.width, greaterThan(initial.width * 0.55));
+
+    final horizontal = await tester.startGesture(start);
+    await tester.pump();
+    await horizontal.moveBy(const Offset(180, 0));
+    await tester.pump();
+    await horizontal.moveBy(const Offset(180, 0));
+    await tester.pump();
+    await horizontal.up();
+    await tester.pump();
+    final rotated = bounds();
+    expect(rotated.height, greaterThan(initial.height * 0.55));
+    expect(rotated.width, greaterThan(initial.width * 0.35));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('micro-rótulo aparece no padrão e zoom mantém o rótulo', (
     tester,
   ) async {
     _usePhoneSize(tester);
@@ -360,7 +467,7 @@ void main() {
     );
     expect(
       find.descendant(of: structureLabel, matching: find.text('Torre')),
-      findsNothing,
+      findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
     await tester.pump();

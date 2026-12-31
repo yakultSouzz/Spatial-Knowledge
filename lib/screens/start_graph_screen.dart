@@ -23,8 +23,8 @@ const Color _startNote = Color(0xFFC792FF);
 const Color _startViolet = Color(0xFF7C4DFF);
 const double _startDefaultYaw = 0;
 const double _startDefaultPitch = 14;
-const double _startMinPitch = -8;
-const double _startMaxPitch = 55;
+const double _startMinPitch = -4;
+const double _startMaxPitch = 34;
 const double _startMinScale = 0.82;
 const double _startMaxScale = 2.4;
 const double _startFullLabelScale = 1.35;
@@ -651,12 +651,20 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                     : Container(
                         key: Key('start_graph_label_${entry.key}'),
                         alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: entry.value.micro ? 3 : 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: _startBackground.withValues(alpha: 0.78),
-                          borderRadius: BorderRadius.circular(6),
+                          color: _startBackground.withValues(
+                            alpha: entry.value.micro ? 0.68 : 0.78,
+                          ),
+                          borderRadius: BorderRadius.circular(
+                            entry.value.micro ? 5 : 6,
+                          ),
                           border: Border.all(
-                            color: entry.value.color.withValues(alpha: 0.25),
+                            color: entry.value.color.withValues(
+                              alpha: entry.value.micro ? 0.20 : 0.25,
+                            ),
                           ),
                         ),
                         child: Text(
@@ -665,9 +673,9 @@ class _StartGraphScreenState extends State<StartGraphScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: entry.value.color.withValues(alpha: 0.92),
-                            fontSize: 9.5,
+                            fontSize: entry.value.micro ? 8.5 : 9.5,
                             fontWeight: FontWeight.w600,
-                            height: 1.1,
+                            height: entry.value.micro ? 1.05 : 1.1,
                           ),
                         ),
                       ),
@@ -1134,12 +1142,14 @@ class _NodeLabelLayout {
     required this.rect,
     required this.color,
     this.compact = false,
+    this.micro = false,
   });
 
   final String text;
   final Rect rect;
   final Color color;
   final bool compact;
+  final bool micro;
 }
 
 String _shortNodeLabel(String name, {int maxChars = 13}) {
@@ -1171,13 +1181,67 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
       return (typeOrder[a.type] ?? 3).compareTo(typeOrder[b.type] ?? 3);
     });
   final placed = <Rect>[];
+  Rect clampRect(double left, double top, double width, double height) {
+    final clampedLeft = left
+        .clamp(4.0, math.max(4.0, viewport.width - width - 4))
+        .toDouble();
+    final clampedTop = top
+        .clamp(4.0, math.max(4.0, viewport.height - height - 4))
+        .toDouble();
+    return Rect.fromLTWH(clampedLeft, clampedTop, width, height);
+  }
+
+  bool collides(Rect rect) =>
+      placed.any((other) => other.inflate(1.5).overlaps(rect));
   for (final node in ordered) {
     final position = positions[node.key];
     if (position == null) continue;
     final forced = node.key == selectedKey || node.key == focusedKey;
     final useFullLabel = forced || scale >= _startFullLabelScale;
+    final isMainNode =
+        node.type == 'structure' || node.type == 'scene' || node.highlighted;
     if (!useFullLabel) {
       if (scale < _startMicroLabelScale) continue;
+      if (isMainNode) {
+        final text = _shortNodeLabel(node.name, maxChars: 14);
+        final style = TextStyle(
+          color: _nodeColor(node.type),
+          fontSize: 8.5,
+          fontWeight: FontWeight.w600,
+          height: 1.05,
+        );
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout(maxWidth: 82);
+        final width = math.min(painter.width + 8, 90.0);
+        const height = 15.0;
+        final belowTop = position.dy + 10;
+        final aboveTop = position.dy - 10 - height;
+        var rect = clampRect(position.dx - width / 2, belowTop, width, height);
+        if (collides(rect)) {
+          final alternate = clampRect(
+            position.dx - width / 2,
+            belowTop == position.dy + 10 ? aboveTop : belowTop,
+            width,
+            height,
+          );
+          if (!collides(alternate)) {
+            rect = alternate;
+          } else {
+            continue;
+          }
+        }
+        placed.add(rect);
+        result[node.key] = _NodeLabelLayout(
+          text: text,
+          rect: rect,
+          color: _nodeColor(node.type),
+          micro: true,
+        );
+        continue;
+      }
       final center = Offset(
         position.dx.clamp(4.0, math.max(4.0, viewport.width - 4)),
         (position.dy + 13).clamp(4.0, math.max(4.0, viewport.height - 4)),
@@ -1192,7 +1256,7 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
       );
       continue;
     }
-    final text = _shortNodeLabel(node.name, maxChars: forced ? 28 : 13);
+    final text = _shortNodeLabel(node.name, maxChars: forced ? 28 : 16);
     final style = TextStyle(
       color: _nodeColor(node.type),
       fontSize: 9.5,
@@ -1200,7 +1264,7 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
     );
     final maxTextWidth = forced
         ? math.max(40.0, math.min(200.0, viewport.width - 24))
-        : 78.0;
+        : 96.0;
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
@@ -1208,19 +1272,28 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
     )..layout(maxWidth: maxTextWidth);
     final width = math.min(
       painter.width + 10,
-      forced ? viewport.width - 12 : 88.0,
+      forced ? viewport.width - 12 : 106.0,
     );
-    final height = 18.0;
-    var left = position.dx - width / 2;
-    left = left.clamp(4.0, math.max(4.0, viewport.width - width - 4));
-    var top = position.dy + 11;
-    if (top + height > viewport.height - 4) {
-      top = position.dy - 11 - height;
+    const height = 18.0;
+    final belowTop = position.dy + 11;
+    final aboveTop = position.dy - 11 - height;
+    var top = belowTop;
+    if (top + height > viewport.height - 4) top = aboveTop;
+    var rect = clampRect(position.dx - width / 2, top, width, height);
+    if (collides(rect)) {
+      final alternateTop = top == belowTop ? aboveTop : belowTop;
+      final alternate = clampRect(
+        position.dx - width / 2,
+        alternateTop,
+        width,
+        height,
+      );
+      if (!collides(alternate)) {
+        rect = alternate;
+      } else if (!forced) {
+        continue;
+      }
     }
-    top = top.clamp(4.0, math.max(4.0, viewport.height - height - 4));
-    final rect = Rect.fromLTWH(left, top, width, height);
-    final collides = placed.any((other) => other.inflate(2).overlaps(rect));
-    if (collides && !forced) continue;
     placed.add(rect);
     result[node.key] = _NodeLabelLayout(
       text: text,
@@ -1323,7 +1396,7 @@ class _StartGraphPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     _paintHalo(canvas, size);
     _paintBrain(canvas);
-    _paintBrainMesh(canvas);
+    _paintBrainMesh(canvas, pulseValue);
     _paintNodeConnectors(canvas);
     _paintMesh(canvas, nodeByKey);
     _paintEdges(canvas, nodeByKey);
@@ -1408,12 +1481,59 @@ class _StartGraphPainter extends CustomPainter {
     return (path: path, fade: fade);
   }
 
-  void _paintBrainMesh(Canvas canvas) {
+  void _paintBrainMesh(Canvas canvas, double pulseValue) {
     final mesh = _BrainMesh.instance;
     final points = mesh.points;
     final projectedPoints = <_ProjectedPoint?>[
       for (final point in points) view.project(point.x, point.y, point.z),
     ];
+    final core = view.project(
+      _BrainMesh.coreX,
+      _BrainMesh.coreY,
+      _BrainMesh.coreZ,
+    );
+    if (core != null) {
+      final fiberEntries =
+          <({Path path, double depth, double fade, int index})>[];
+      for (var i = 0; i < mesh.fibers.length; i++) {
+        final targetIndex = mesh.fibers[i];
+        final target = points[targetIndex];
+        final projected = projectedPoints[targetIndex];
+        if (projected == null) continue;
+        final curve = _curve3D(
+          _BrainMesh.coreX,
+          _BrainMesh.coreY,
+          _BrainMesh.coreZ,
+          target.x,
+          target.y,
+          target.z,
+          bend: ((i % 5) - 2) * 0.018,
+          lift: 0.03,
+          radialBoost: 0.9,
+        );
+        if (curve == null) continue;
+        fiberEntries.add((
+          path: curve.path,
+          depth: projected.depth,
+          fade: curve.fade,
+          index: i,
+        ));
+      }
+      fiberEntries.sort((a, b) => b.depth.compareTo(a.depth));
+      final fiberPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.55
+        ..strokeCap = StrokeCap.round;
+      for (final fiber in fiberEntries) {
+        final color = fiber.index % 3 == 0
+            ? IsekaiColors.goldSoft
+            : IsekaiColors.cyan;
+        canvas.drawPath(
+          fiber.path,
+          fiberPaint..color = color.withValues(alpha: 0.11 * fiber.fade),
+        );
+      }
+    }
     final edges = <({int a, int b, double depth, double fade})>[];
     for (final edge in mesh.edges) {
       final a = projectedPoints[edge.a];
@@ -1430,7 +1550,7 @@ class _StartGraphPainter extends CustomPainter {
     edges.sort((a, b) => b.depth.compareTo(a.depth));
     final edgePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.62
+      ..strokeWidth = 0.58
       ..strokeCap = StrokeCap.round;
     for (final edge in edges) {
       final a = projectedPoints[edge.a]!;
@@ -1448,10 +1568,10 @@ class _StartGraphPainter extends CustomPainter {
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
       final baseAlpha = kind == 1
-          ? 0.11
-          : kind == 2
           ? 0.10
-          : 0.14;
+          : kind == 2
+          ? 0.09
+          : 0.12;
       canvas.drawLine(
         a.offset,
         b.offset,
@@ -1479,26 +1599,54 @@ class _StartGraphPainter extends CustomPainter {
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
       final sizeFactor = view.sizeForDepth(p.depth);
-      final radius = (point.kind == 0 ? 1.65 : 1.35) * sizeFactor;
+      final radius = (point.kind == 0 ? 1.5 : 1.25) * sizeFactor;
       final alpha = p.fade;
       if (index % 6 == 0) {
         canvas.drawCircle(
           p.offset,
-          radius + 2.2,
+          radius + 2.0,
           haloPaint
-            ..strokeWidth = 0.55
+            ..strokeWidth = 0.5
             ..color = color.withValues(alpha: 0.12 * alpha),
         );
       }
       canvas.drawCircle(
         p.offset,
-        radius + 1.8,
+        radius + 1.6,
         dotPaint..color = color.withValues(alpha: 0.08 * alpha),
       );
       canvas.drawCircle(
         p.offset,
         radius,
-        dotPaint..color = color.withValues(alpha: 0.52 * alpha),
+        dotPaint..color = color.withValues(alpha: 0.48 * alpha),
+      );
+    }
+    if (core != null) {
+      final sizeFactor = view.sizeForDepth(core.depth);
+      final glowRadius = 24 * sizeFactor;
+      canvas.drawCircle(
+        core.offset,
+        glowRadius,
+        Paint()
+          ..shader =
+              RadialGradient(
+                colors: [
+                  IsekaiColors.goldSoft.withValues(
+                    alpha: 0.14 + pulseValue * 0.06,
+                  ),
+                  IsekaiColors.cyan.withValues(alpha: 0.045),
+                  Colors.transparent,
+                ],
+                stops: const [0, 0.45, 1],
+              ).createShader(
+                Rect.fromCircle(center: core.offset, radius: glowRadius),
+              ),
+      );
+      canvas.drawCircle(
+        core.offset,
+        2.1 * sizeFactor,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.50 + pulseValue * 0.15),
       );
     }
   }
@@ -1556,8 +1704,15 @@ class _StartGraphPainter extends CustomPainter {
       back,
       Paint()
         ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.04 * backFade),
+    );
+    canvas.drawPath(
+      back,
+      Paint()
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 0.8
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.10 * backFade),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.12 * backFade),
     );
     final brainstem = _smoothClosedPath(_brainstemPoints, -0.12);
     final stemFade = _layerFade(-0.12);
@@ -1569,8 +1724,15 @@ class _StartGraphPainter extends CustomPainter {
       brainstem,
       Paint()
         ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * stemFade),
+    );
+    canvas.drawPath(
+      brainstem,
+      Paint()
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.16 * stemFade),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.22 * stemFade),
     );
     final bounds = mid.getBounds();
     if (!bounds.isEmpty) {
@@ -1591,15 +1753,22 @@ class _StartGraphPainter extends CustomPainter {
       mid,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.035 * midFade),
+        ..strokeWidth = 7
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.045 * midFade),
+    );
+    canvas.drawPath(
+      mid,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.10 * midFade),
     );
     canvas.drawPath(
       mid,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.27 * midFade),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.34 * midFade),
     );
     final cerebellum = _smoothClosedPath(_cerebellumPoints, 0.10);
     final cerebellumFade = _layerFade(0.10);
@@ -1612,15 +1781,29 @@ class _StartGraphPainter extends CustomPainter {
       cerebellum,
       Paint()
         ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.6
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * cerebellumFade),
+    );
+    canvas.drawPath(
+      cerebellum,
+      Paint()
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.20 * cerebellumFade),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.26 * cerebellumFade),
+    );
+    canvas.drawPath(
+      front,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.04 * frontFade),
     );
     canvas.drawPath(
       front,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.8
-        ..color = IsekaiColors.cyan.withValues(alpha: 0.16 * frontFade),
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.20 * frontFade),
     );
     final sulci = <({List<List<double>> points, double z, double depth})>[];
     for (var i = 0; i < _brainSulci.length; i++) {
@@ -1641,14 +1824,22 @@ class _StartGraphPainter extends CustomPainter {
       final path = _smoothOpenPath(sulci[i].points, sulci[i].z);
       final fade = view.fadeForDepth(sulci[i].depth);
       final warm = i % 4 == 0;
+      final color = warm ? IsekaiColors.goldSoft : IsekaiColors.cyan;
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: 0.045 * fade),
+      );
       canvas.drawPath(
         path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.85
           ..strokeCap = StrokeCap.round
-          ..color = (warm ? IsekaiColors.goldSoft : IsekaiColors.cyan)
-              .withValues(alpha: (warm ? 0.10 : 0.13) * fade),
+          ..color = color.withValues(alpha: (warm ? 0.17 : 0.22) * fade),
       );
     }
     final foldFade = _layerFade(0.16);
@@ -1659,17 +1850,28 @@ class _StartGraphPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.7
           ..strokeCap = StrokeCap.round
-          ..color = IsekaiColors.cyan.withValues(alpha: 0.12 * foldFade),
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.15 * foldFade),
       );
     }
+    final fissurePath = _smoothOpenPath(_fissurePoints, 0.34);
     canvas.drawPath(
-      _smoothOpenPath(_fissurePoints, 0.34),
+      fissurePath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round
+        ..color = IsekaiColors.goldSoft.withValues(
+          alpha: 0.045 * _layerFade(0.34),
+        ),
+    );
+    canvas.drawPath(
+      fissurePath,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
         ..strokeCap = StrokeCap.round
         ..color = IsekaiColors.goldSoft.withValues(
-          alpha: 0.16 * _layerFade(0.34),
+          alpha: 0.21 * _layerFade(0.34),
         ),
     );
   }
@@ -2111,90 +2313,85 @@ class _BrainPoint {
 }
 
 class _BrainMesh {
-  _BrainMesh._(this.points, this.edges);
+  _BrainMesh._(this.points, this.edges, this.fibers);
 
   static final _BrainMesh instance = _create();
 
+  static const double coreX = 0;
+  static const double coreY = -0.06;
+  static const double coreZ = 0;
+
   final List<_BrainPoint> points;
   final List<({int a, int b})> edges;
+  final List<int> fibers;
 
   static _BrainMesh _create() {
     final points = _buildPoints();
-    return _BrainMesh._(points, _buildEdges(points));
+    return _BrainMesh._(points, _buildEdges(points), _buildFibers(points));
   }
 
   static List<_BrainPoint> _buildPoints() {
-    final rng = math.Random(3606);
+    const goldenAngle = 2.399963229728653;
     final points = <_BrainPoint>[];
-    void addEllipsoid({
-      required double cx,
-      required double cy,
-      required double cz,
-      required double rx,
-      required double ry,
-      required double rz,
-      required int count,
-      required int kind,
-    }) {
-      for (var i = 0; i < count; i++) {
-        final u = rng.nextDouble() * 2 - 1;
-        final theta = rng.nextDouble() * math.pi * 2;
+    for (final side in const [-1.0, 1.0]) {
+      const cortexCount = 64;
+      for (var i = 0; i < cortexCount; i++) {
+        final t = (i + 0.5) / cortexCount;
+        final u = 1 - 2 * t;
         final s = math.sqrt(math.max(0.0, 1 - u * u));
+        final theta = i * goldenAngle + (side > 0 ? 0.65 : 0);
         final dx = s * math.cos(theta);
         final dy = u;
         final dz = s * math.sin(theta);
-        final r = 0.70 + rng.nextDouble() * 0.30;
+        final gyri =
+            1 +
+            0.05 * math.sin(u * 9 + side * 1.4) +
+            0.045 * math.cos(theta * 5 + side * 0.8);
         points.add(
           _BrainPoint(
-            cx + dx * rx * r,
-            cy + dy * ry * r,
-            cz + dz * rz * r,
-            kind: kind,
+            side * 0.27 + dx * 0.37 * gyri,
+            -0.10 + dy * 0.44 * gyri,
+            dz * 0.48 * gyri,
           ),
         );
       }
+      for (var i = 0; i < 10; i++) {
+        final theta = (i + 0.5) / 10 * math.pi * 2;
+        final u = i.isEven ? -0.25 : 0.25;
+        final s = math.sqrt(math.max(0.0, 1 - u * u));
+        points.add(
+          _BrainPoint(
+            side * 0.41 + s * math.cos(theta) * 0.16,
+            0.10 + u * 0.18,
+            0.08 + s * math.sin(theta) * 0.24,
+          ),
+        );
+      }
+      for (var band = 0; band < 3; band++) {
+        final y = 0.34 + band * 0.065;
+        for (var j = 0; j < 4; j++) {
+          final theta = j * math.pi / 2 + (band.isOdd ? 0.35 : 0.0);
+          final radius = band == 1 ? 1.0 : 0.86;
+          points.add(
+            _BrainPoint(
+              side * 0.15 + math.cos(theta) * 0.16 * radius,
+              y,
+              0.22 + math.sin(theta) * 0.17 * radius,
+              kind: 1,
+            ),
+          );
+        }
+      }
     }
-
-    for (final side in const [-1.0, 1.0]) {
-      addEllipsoid(
-        cx: side * 0.27,
-        cy: -0.12,
-        cz: 0.0,
-        rx: 0.34,
-        ry: 0.44,
-        rz: 0.46,
-        count: 26,
-        kind: 0,
-      );
-      addEllipsoid(
-        cx: side * 0.40,
-        cy: 0.10,
-        cz: 0.08,
-        rx: 0.16,
-        ry: 0.20,
-        rz: 0.24,
-        count: 5,
-        kind: 0,
-      );
-      addEllipsoid(
-        cx: side * 0.15,
-        cy: 0.42,
-        cz: 0.22,
-        rx: 0.15,
-        ry: 0.13,
-        rz: 0.17,
-        count: 6,
-        kind: 1,
-      );
-    }
-    for (var i = 0; i < 6; i++) {
-      final t = i / 5;
-      final angle = i * 1.7;
+    for (var i = 0; i < 10; i++) {
+      final t = i / 9;
+      final angle = i * goldenAngle;
+      final radius = 0.075 * (1 - t * 0.35);
       points.add(
         _BrainPoint(
-          math.cos(angle) * 0.055,
-          0.36 + t * 0.34,
-          math.sin(angle) * 0.045 - 0.02,
+          math.cos(angle) * radius,
+          0.30 + t * 0.44,
+          math.sin(angle) * radius * 0.8 - 0.02,
           kind: 2,
         ),
       );
@@ -2217,18 +2414,26 @@ class _BrainMesh {
         candidates.add(MapEntry(j, dx * dx + dy * dy + dz * dz));
       }
       candidates.sort((first, second) => first.value.compareTo(second.value));
-      final limit = math.min(2, candidates.length);
+      final limit = math.min(3, candidates.length);
       for (var k = 0; k < limit; k++) {
         final j = candidates[k].key;
-        if (math.sqrt(candidates[k].value) > 0.62) continue;
+        if (math.sqrt(candidates[k].value) > 0.30) continue;
         final lo = math.min(i, j);
         final hi = math.max(i, j);
-        final key = lo * 10000 + hi;
+        final key = lo * 100000 + hi;
         if (!seen.add(key)) continue;
         edges.add((a: lo, b: hi));
       }
     }
     return edges;
+  }
+
+  static List<int> _buildFibers(List<_BrainPoint> points) {
+    final fibers = <int>[];
+    for (var i = 0; i < points.length; i += 4) {
+      if (points[i].kind != 2) fibers.add(i);
+    }
+    return fibers;
   }
 
   int nearestPoint(double x, double y, double z) {
