@@ -456,6 +456,9 @@ void main() {
     final rotated = bounds();
     expect(rotated.height, greaterThan(initial.height * 0.55));
     expect(rotated.width, greaterThan(initial.width * 0.35));
+    expect(rotated.height, greaterThan(0));
+    final lateralAspect = rotated.width / rotated.height;
+    expect(lateralAspect, inInclusiveRange(0.45, 2.8));
     expect(tester.takeException(), isNull);
   });
 
