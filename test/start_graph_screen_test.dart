@@ -51,6 +51,13 @@ double _labelOpacity(WidgetTester tester, Key key) {
   return tester.widget<Opacity>(opacity.first).opacity;
 }
 
+void _expectInside(Rect inner, Rect outer, {double tolerance = 0.01}) {
+  expect(inner.left, greaterThanOrEqualTo(outer.left - tolerance));
+  expect(inner.top, greaterThanOrEqualTo(outer.top - tolerance));
+  expect(inner.right, lessThanOrEqualTo(outer.right + tolerance));
+  expect(inner.bottom, lessThanOrEqualTo(outer.bottom + tolerance));
+}
+
 void main() {
   setUpAll(() async {
     sqfliteFfiInit();
@@ -209,14 +216,29 @@ void main() {
         .getTopLeft(find.byKey(const Key('start_graph_enter_button')))
         .dy;
     expect(enterTop - summaryBottom, inInclusiveRange(0, 24));
-    final graphBottom = tester
-        .getBottomLeft(find.byKey(const Key('start_graph_canvas')))
-        .dy;
+    final graphRect = tester.getRect(
+      find.byKey(const Key('start_graph_canvas')),
+    );
+    final graphBottom = graphRect.bottom;
+    for (final key in [
+      Key('start_graph_node_structure_$structureA'),
+      Key('start_graph_node_structure_$structureB'),
+      Key('start_graph_node_scene_$sceneA'),
+      Key('start_graph_node_scene_$sceneB'),
+      Key('start_graph_node_note_$noteA'),
+      Key('start_graph_node_note_$noteB'),
+    ]) {
+      _expectInside(tester.getRect(find.byKey(key)), graphRect);
+    }
     for (final key in [
       Key('start_graph_label_structure_$structureA'),
       Key('start_graph_label_scene_$sceneA'),
     ]) {
       final labelRect = tester.getRect(find.byKey(key));
+      expect(labelRect.left, greaterThanOrEqualTo(graphRect.left + 12 - 0.01));
+      expect(labelRect.top, greaterThanOrEqualTo(graphRect.top + 12 - 0.01));
+      expect(labelRect.right, lessThanOrEqualTo(graphRect.right - 68 + 0.01));
+      expect(labelRect.bottom, lessThanOrEqualTo(graphRect.bottom - 12 + 0.01));
       expect(labelRect.bottom, lessThanOrEqualTo(graphBottom + 0.01));
       expect(labelRect.bottom, lessThanOrEqualTo(enterTop));
     }
@@ -459,6 +481,12 @@ void main() {
     expect(rotated.height, greaterThan(0));
     final lateralAspect = rotated.width / rotated.height;
     expect(lateralAspect, inInclusiveRange(0.45, 2.8));
+    final graphRect = tester.getRect(
+      find.byKey(const Key('start_graph_canvas')),
+    );
+    for (final key in keys) {
+      expect(graphRect.contains(tester.getCenter(find.byKey(key))), isTrue);
+    }
     expect(tester.takeException(), isNull);
   });
 
@@ -648,20 +676,35 @@ void main() {
       return Rect.fromLTRB(left, top, right, bottom);
     }
 
+    final graphRect = tester.getRect(
+      find.byKey(const Key('start_graph_canvas')),
+    );
+    void expectNodesInside() {
+      for (final key in keys) {
+        _expectInside(tester.getRect(find.byKey(key)), graphRect);
+      }
+    }
+
     final initial = bounds();
+    expectNodesInside();
     for (var i = 0; i < 8; i++) {
       await tester.tap(find.byKey(const Key('start_graph_zoom_out')));
       await tester.pump();
     }
     final reduced = bounds();
+    expectNodesInside();
     expect(reduced.width, greaterThan(initial.width * 0.75));
     expect(reduced.height, greaterThan(initial.height * 0.75));
     expect(reduced.width, greaterThan(60));
     expect(reduced.height, greaterThan(60));
 
+    await tester.tap(find.byKey(const Key('start_graph_zoom_in')));
+    await tester.pump();
+    expectNodesInside();
     await tester.tap(find.byKey(const Key('start_graph_zoom_reset')));
     await tester.pump();
     final reset = bounds();
+    expectNodesInside();
     expect(reset.width, closeTo(initial.width, 0.5));
     expect(reset.height, closeTo(initial.height, 0.5));
     expect(tester.takeException(), isNull);
@@ -751,6 +794,18 @@ void main() {
       find.byKey(const Key('start_graph_focused_indicator')),
       findsOneWidget,
     );
+    final focusedLabel = find.byKey(
+      Key('start_graph_label_structure_$structureA'),
+    );
+    expect(
+      find.descendant(of: focusedLabel, matching: find.text('Torre')),
+      findsOneWidget,
+    );
+    expect(
+      _labelOpacity(tester, Key('start_graph_label_structure_$structureA')),
+      closeTo(1.0, 0.01),
+    );
+    expect(find.byKey(const Key('start_graph_mini_card')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('start_graph_card_open')));
