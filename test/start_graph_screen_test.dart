@@ -490,6 +490,75 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('arrasto extremo limita yaw e pitch sem escapar do canvas', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    final now = DateTime.utc(2026);
+    late int sceneId;
+    late int structureId;
+    await tester.runAsync(() async {
+      sceneId = await DatabaseHelper.instance.insertScene(
+        Scene(name: 'Sala', imagePath: '', createdAt: now, type: 'environment'),
+      );
+      structureId = await DatabaseHelper.instance.insertStructure(
+        Structure(
+          name: 'Torre',
+          kind: 'building',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(_app());
+    await _settleDb(tester, ms: 300);
+    final canvas = find.byKey(const Key('start_graph_canvas'));
+    final graphRect = tester.getRect(canvas);
+    final start = tester.getTopLeft(canvas) + const Offset(24, 120);
+    final nodeKeys = [
+      Key('start_graph_node_scene_$sceneId'),
+      Key('start_graph_node_structure_$structureId'),
+    ];
+    final labelKeys = [
+      Key('start_graph_label_scene_$sceneId'),
+      Key('start_graph_label_structure_$structureId'),
+    ];
+    for (final delta in const [
+      Offset(600, 0),
+      Offset(-1200, 0),
+      Offset(0, 600),
+      Offset(0, -1200),
+    ]) {
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      await gesture.moveBy(delta);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      for (final key in nodeKeys) {
+        _expectInside(tester.getRect(find.byKey(key)), graphRect);
+      }
+      for (final key in labelKeys) {
+        final finder = find.byKey(key);
+        if (finder.evaluate().isEmpty) continue;
+        final labelRect = tester.getRect(finder);
+        expect(
+          labelRect.left,
+          greaterThanOrEqualTo(graphRect.left + 12 - 0.01),
+        );
+        expect(labelRect.top, greaterThanOrEqualTo(graphRect.top + 12 - 0.01));
+        expect(labelRect.right, lessThanOrEqualTo(graphRect.right - 68 + 0.01));
+        expect(
+          labelRect.bottom,
+          lessThanOrEqualTo(graphRect.bottom - 12 + 0.01),
+        );
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('rótulos são discretos em repouso e completos no zoom/seleção', (
     tester,
   ) async {
