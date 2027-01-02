@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:ske/database/database_helper.dart';
+import 'package:ske/geometry/orbit_camera.dart';
 import 'package:ske/models/hotspot.dart';
 import 'package:ske/models/note.dart';
 import 'package:ske/models/scene.dart';
@@ -21,9 +22,11 @@ const Color _startPanelHigh = Color(0xFF121D35);
 const Color _startNote = Color(0xFFC792FF);
 const Color _startViolet = Color(0xFF7C4DFF);
 const double _startDefaultYaw = 0;
-const double _startDefaultPitch = 14;
-const double _startMinPitch = -4;
-const double _startMaxPitch = 34;
+const double _startDefaultPitch = 0.24434609527920614;
+const double _startMinYaw = -0.65;
+const double _startMaxYaw = 0.65;
+const double _startMinPitch = -0.18;
+const double _startMaxPitch = 0.35;
 const double _startMinScale = 0.82;
 const double _startMinUnitScale = 0.90;
 const double _startRestingLabelMargin = 12.0;
@@ -31,6 +34,13 @@ const double _startZoomHudRightInset = 68.0;
 const double _startMaxScale = 2.4;
 const double _startFullLabelScale = 1.35;
 const double _startMicroLabelScale = 0.86;
+const double _startCameraDistance = 4.2;
+const double _startCameraNear = 0.25;
+const double _startYawPerPixel = 0.0061;
+const double _startPitchPerPixel = 0.0044;
+const double _brainPosteriorZ = -0.22;
+const double _brainMiddleZ = 0.0;
+const double _brainAnteriorZ = 0.22;
 
 class StartGraphScreen extends StatefulWidget {
   const StartGraphScreen({super.key});
@@ -293,14 +303,14 @@ class _StartGraphScreenState extends State<StartGraphScreen>
     final newScale = math.max(_scale, 1.25);
     var offset = _offset;
     if (!_viewport.isEmpty) {
-      final transform = _BrainTransform(
+      final transform = _StartCameraTransform(
         viewport: _viewport,
-        scale: newScale,
+        zoom: newScale,
         panOffset: Offset.zero,
         yaw: _yaw,
         pitch: _pitch,
       );
-      final base = transform.worldToScreen(Offset(node.nx, node.ny), node.nz);
+      final base = transform.projectWorld(node.nx, node.ny, node.nz);
       offset = Offset(
         _viewport.width / 2 - base.dx,
         _viewport.height / 2 - base.dy,
@@ -552,9 +562,9 @@ class _StartGraphScreenState extends State<StartGraphScreen>
   }
 
   Widget _buildGraph(Size viewport, _StartGraphData data) {
-    final transform = _BrainTransform(
+    final transform = _StartCameraTransform(
       viewport: viewport,
-      scale: _scale,
+      zoom: _scale,
       panOffset: _offset,
       yaw: _yaw,
       pitch: _pitch,
@@ -562,8 +572,7 @@ class _StartGraphScreenState extends State<StartGraphScreen>
     final projected = <String, _ProjectedPoint>{};
     final positions = <String, Offset>{};
     for (final node in data.nodes) {
-      final normalized = Offset(node.nx, node.ny);
-      positions[node.key] = transform.worldToScreen(normalized, node.nz);
+      positions[node.key] = transform.projectWorld(node.nx, node.ny, node.nz);
       projected[node.key] = transform.project(node.nx, node.ny, node.nz);
     }
     final labels = _layoutNodeLabels(
@@ -587,11 +596,12 @@ class _StartGraphScreenState extends State<StartGraphScreen>
         if (details.pointerCount <= 1) {
           final delta = details.localFocalPoint - _gestureStartFocal;
           setState(() {
-            _yaw = _gestureStartYaw + delta.dx * 0.35;
-            _pitch = (_gestureStartPitch - delta.dy * 0.25).clamp(
-              _startMinPitch,
-              _startMaxPitch,
-            );
+            _yaw = (_gestureStartYaw + delta.dx * _startYawPerPixel)
+                .clamp(_startMinYaw, _startMaxYaw)
+                .toDouble();
+            _pitch = (_gestureStartPitch - delta.dy * _startPitchPerPixel)
+                .clamp(_startMinPitch, _startMaxPitch)
+                .toDouble();
           });
           return;
         }
@@ -1083,68 +1093,71 @@ class _ProjectedPoint {
   final double fade;
 }
 
-class _BrainTransform {
-  _BrainTransform({
+class _StartCameraTransform {
+  _StartCameraTransform({
     required this.viewport,
-    required this.scale,
+    required this.zoom,
     required this.panOffset,
     required this.yaw,
     required this.pitch,
   }) : origin = Offset(viewport.width / 2, viewport.height / 2),
-       unit = math.max(
-         math.min(viewport.width * 0.36, viewport.height * 0.34) * scale,
-         math.min(viewport.width * 0.36, viewport.height * 0.34) *
-             _startMinUnitScale,
-       ),
-       _yawRad = yaw * math.pi / 180,
-       _pitchRad = pitch * math.pi / 180;
+       rawUnit = math.min(viewport.width * 0.36, viewport.height * 0.34) {
+    baseUnit = math.max(rawUnit * zoom, rawUnit * _startMinUnitScale);
+    focal = baseUnit * _startCameraDistance;
+    camera = OrbitCamera(
+      yaw: yaw * 180 / math.pi,
+      pitch: pitch * 180 / math.pi,
+      distance: _startCameraDistance,
+      target: _cameraTarget,
+      bounds: _cameraBounds,
+      near: _startCameraNear,
+    );
+  }
+
+  static const Vec3 _cameraTarget = Vec3(0, -0.02, 0);
+  static const OrbitBounds _cameraBounds = OrbitBounds(
+    Vec3(-1.15, -1.15, -1.15),
+    Vec3(1.15, 1.15, 1.15),
+  );
 
   final Size viewport;
   final Offset origin;
-  final double unit;
-  final double scale;
+  final double zoom;
   final Offset panOffset;
   final double yaw;
   final double pitch;
-  final double _yawRad;
-  final double _pitchRad;
+  final double rawUnit;
+  late final double baseUnit;
+  late final double focal;
+  late final OrbitCamera camera;
 
-  Offset worldToScreen(Offset normalizedPos, double zDepth) {
-    if (unit <= 0) return origin + panOffset;
-    final turn = math.sin(_yawRad);
-    final tilt = math.sin(_pitchRad);
-    final horizontal = 1 - 0.11 * turn.abs();
-    final vertical = 1 + 0.025 * tilt;
-    final rotation = -0.028 * tilt + 0.012 * turn;
-    final parallax = Offset(-turn * 0.028 * zDepth, tilt * 0.015 * zDepth);
-    final scaled = Offset(
-      (normalizedPos.dx + parallax.dx) * horizontal,
-      (normalizedPos.dy + parallax.dy) * vertical,
-    );
-    final cosRotation = math.cos(rotation);
-    final sinRotation = math.sin(rotation);
-    final rotated = Offset(
-      scaled.dx * cosRotation - scaled.dy * sinRotation,
-      scaled.dx * sinRotation + scaled.dy * cosRotation,
-    );
-    return origin + panOffset + Offset(0, -0.02 * unit) + rotated * unit;
+  Offset projectWorld(double x, double y, double z) {
+    if (baseUnit <= 0) return origin + panOffset;
+    final projected = camera.project(Vec3(x, -y, -z), viewport, focal);
+    if (projected == null) return origin + panOffset;
+    return projected + panOffset;
   }
 
   _ProjectedPoint project(double nx, double ny, double nz) {
+    final view = camera.viewPoint(Vec3(nx, -ny, -nz));
     return _ProjectedPoint(
-      offset: worldToScreen(Offset(nx, ny), nz),
-      depth: nz,
-      fade: fadeForDepth(nz),
+      offset: projectWorld(nx, ny, nz),
+      depth: view.z,
+      fade: fadeForDepth(view.z),
     );
   }
 
   double fadeForDepth(double depth) {
-    final t = ((depth + 0.6) / 1.2).clamp(0.0, 1.0).toDouble();
+    final t = ((depth - (_startCameraDistance - 0.75)) / 1.5)
+        .clamp(0.0, 1.0)
+        .toDouble();
     return 1.0 - t * 0.30;
   }
 
-  double sizeForDepth(double depth) =>
-      (1.0 - depth.clamp(-1.0, 1.0) * 0.12).toDouble();
+  double sizeForDepth(double depth) {
+    final offset = (depth - _startCameraDistance).clamp(-1.0, 1.0);
+    return 1.0 - offset * 0.12;
+  }
 }
 
 class _NodeLabelLayout {
@@ -1174,12 +1187,12 @@ String _shortNodeLabel(String name, {int maxChars = 13}) {
 Map<String, _NodeLabelLayout> _layoutNodeLabels({
   required Size viewport,
   required List<_GraphNode> nodes,
-  required _BrainTransform transform,
+  required _StartCameraTransform transform,
   required String? selectedKey,
   required String? focusedKey,
 }) {
   final result = <String, _NodeLabelLayout>{};
-  final scale = transform.scale;
+  final scale = transform.zoom;
   final resting =
       selectedKey == null && focusedKey == null && scale < _startFullLabelScale;
   final edgeMargin = resting ? _startRestingLabelMargin : 4.0;
@@ -1209,7 +1222,7 @@ Map<String, _NodeLabelLayout> _layoutNodeLabels({
   bool collides(Rect rect) =>
       placed.any((other) => other.inflate(1.5).overlaps(rect));
   for (final node in ordered) {
-    final position = transform.worldToScreen(Offset(node.nx, node.ny), node.nz);
+    final position = transform.projectWorld(node.nx, node.ny, node.nz);
     final forced = node.key == selectedKey || node.key == focusedKey;
     final useFullLabel = forced || scale >= _startFullLabelScale;
     final isMainNode =
@@ -1409,33 +1422,45 @@ class _StartGraphPainter extends CustomPainter {
   final List<_GraphEdge> edges;
   final Map<String, Set<String>> neighbors;
   final Map<String, _ProjectedPoint> projected;
-  final _BrainTransform transform;
+  final _StartCameraTransform transform;
   final String? selectedKey;
   final String? focusedKey;
   final Animation<double> pulse;
+  _BrainLayers? _brainLayers;
+  _MeshPlan? _meshPlan;
+  _GraphCurvePlan? _curvePlan;
+
+  _BrainLayers get _layers => _brainLayers ??= _BrainLayers(transform);
+
+  _MeshPlan get _mesh => _meshPlan ??= _MeshPlan(transform);
+
+  _GraphCurvePlan get _curves => _curvePlan ??= _GraphCurvePlan(
+    transform: transform,
+    nodes: nodes,
+    edges: edges,
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
     final pulseValue = pulse.value;
-    final nodeByKey = {for (final node in nodes) node.key: node};
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     _paintHalo(canvas, size);
     _paintBrain(canvas);
     _paintBrainMesh(canvas, pulseValue);
     _paintNodeConnectors(canvas);
-    _paintMesh(canvas, nodeByKey);
-    _paintEdges(canvas, nodeByKey);
+    _paintMesh(canvas);
+    _paintEdges(canvas);
     _paintNodes(canvas, pulseValue);
     canvas.restore();
   }
 
   void _paintHalo(Canvas canvas, Size size) {
-    final center = transform.worldToScreen(Offset.zero, 0);
+    final center = transform.projectWorld(0, 0, 0);
     final radius =
-        math.min(size.width, size.height) *
-        0.46 *
-        transform.scale.clamp(0.7, 1.6);
+        transform.rawUnit *
+        1.28 *
+        transform.zoom.clamp(_startMinUnitScale, 1.6);
     canvas.drawCircle(
       center,
       radius,
@@ -1465,82 +1490,13 @@ class _StartGraphPainter extends CustomPainter {
     );
   }
 
-  ({Path path, double fade}) _curve3D(
-    double ax,
-    double ay,
-    double az,
-    double bx,
-    double by,
-    double bz, {
-    double bend = 0,
-    double lift = 0,
-  }) {
-    final a = transform.project(ax, ay, az);
-    final b = transform.project(bx, by, bz);
-    final delta = Offset(bx - ax, by - ay);
-    final length = delta.distance;
-    var controlX = (ax + bx) / 2;
-    var controlY = (ay + by) / 2;
-    if (length > 0 && bend != 0) {
-      final normal = Offset(-delta.dy / length, delta.dx / length);
-      controlX += normal.dx * length * bend;
-      controlY += normal.dy * length * bend;
-    }
-    final control = transform.project(controlX, controlY, (az + bz) / 2 + lift);
-    final path = Path()
-      ..moveTo(a.offset.dx, a.offset.dy)
-      ..quadraticBezierTo(
-        control.offset.dx,
-        control.offset.dy,
-        b.offset.dx,
-        b.offset.dy,
-      );
-    final fade = transform.fadeForDepth(
-      (a.depth + b.depth + control.depth) / 3,
-    );
-    return (path: path, fade: fade);
-  }
-
   void _paintBrainMesh(Canvas canvas, double pulseValue) {
-    final mesh = _BrainMesh.instance;
-    final points = mesh.points;
-    final projectedPoints = <_ProjectedPoint>[
-      for (final point in points) transform.project(point.x, point.y, point.z),
-    ];
-    final core = transform.project(
-      _BrainMesh.coreX,
-      _BrainMesh.coreY,
-      _BrainMesh.coreZ,
-    );
-    final fiberEntries =
-        <({Path path, double depth, double fade, int index})>[];
-    for (var i = 0; i < mesh.fibers.length; i++) {
-      final targetIndex = mesh.fibers[i];
-      final target = points[targetIndex];
-      final projected = projectedPoints[targetIndex];
-      final curve = _curve3D(
-        _BrainMesh.coreX,
-        _BrainMesh.coreY,
-        _BrainMesh.coreZ,
-        target.x,
-        target.y,
-        target.z,
-        bend: ((i % 5) - 2) * 0.018,
-        lift: 0.03,
-      );
-      fiberEntries.add((
-        path: curve.path,
-        depth: projected.depth,
-        fade: curve.fade,
-        index: i,
-      ));
-    }
-    fiberEntries.sort((a, b) => b.depth.compareTo(a.depth));
+    final plan = _mesh;
     final fiberPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.50
       ..strokeCap = StrokeCap.round;
-    for (final fiber in fiberEntries) {
+    for (final fiber in plan.fibers) {
       final color = fiber.index % 3 == 0
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
@@ -1549,58 +1505,32 @@ class _StartGraphPainter extends CustomPainter {
         fiberPaint..color = color.withValues(alpha: 0.085 * fiber.fade),
       );
     }
-    final edges = <({int a, int b, double depth, double fade})>[];
-    for (final edge in mesh.edges) {
-      final a = projectedPoints[edge.a];
-      final b = projectedPoints[edge.b];
-      final depth = (a.depth + b.depth) / 2;
-      edges.add((
-        a: edge.a,
-        b: edge.b,
-        depth: depth,
-        fade: transform.fadeForDepth(depth),
-      ));
-    }
-    edges.sort((a, b) => b.depth.compareTo(a.depth));
     final edgePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.50
       ..strokeCap = StrokeCap.round;
-    for (final edge in edges) {
-      final a = projectedPoints[edge.a];
-      final b = projectedPoints[edge.b];
-      final kindA = points[edge.a].kind;
-      final kindB = points[edge.b].kind;
-      final kind = kindA == 1 || kindB == 1
-          ? 1
-          : kindA == 2 || kindB == 2
-          ? 2
-          : 0;
-      final color = kind == 1
+    for (final edge in plan.edges) {
+      final color = edge.kind == 1
           ? _startNote
-          : kind == 2
+          : edge.kind == 2
           ? IsekaiColors.goldSoft
           : IsekaiColors.cyan;
-      final baseAlpha = kind == 1
+      final baseAlpha = edge.kind == 1
           ? 0.075
-          : kind == 2
+          : edge.kind == 2
           ? 0.070
           : 0.085;
       canvas.drawLine(
-        a.offset,
-        b.offset,
+        edge.a,
+        edge.b,
         edgePaint..color = color.withValues(alpha: baseAlpha * edge.fade),
       );
     }
-    final order = List<int>.generate(points.length, (i) => i)
-      ..sort(
-        (a, b) => projectedPoints[b].depth.compareTo(projectedPoints[a].depth),
-      );
     final dotPaint = Paint();
     final haloPaint = Paint()..style = PaintingStyle.stroke;
-    for (final index in order) {
-      final p = projectedPoints[index];
-      final point = points[index];
+    for (final index in plan.order) {
+      final p = plan.projected[index];
+      final point = plan.points[index];
       final color = point.kind == 1
           ? _startNote
           : point.kind == 2
@@ -1629,6 +1559,7 @@ class _StartGraphPainter extends CustomPainter {
         dotPaint..color = color.withValues(alpha: 0.30 * alpha),
       );
     }
+    final core = plan.core;
     final coreSizeFactor = transform.sizeForDepth(core.depth);
     final glowRadius = 18 * coreSizeFactor;
     canvas.drawCircle(
@@ -1657,25 +1588,14 @@ class _StartGraphPainter extends CustomPainter {
   }
 
   void _paintNodeConnectors(Canvas canvas) {
-    final meshPoints = _BrainMesh.instance.points;
-    for (final node in nodes) {
+    for (final entry in _curves.connectors) {
+      final node = entry.node;
       if (projected[node.key] == null) continue;
-      final meshPoint = meshPoints[node.meshIndex];
-      final curve = _curve3D(
-        node.nx,
-        node.ny,
-        node.nz,
-        meshPoint.x,
-        meshPoint.y,
-        meshPoint.z,
-        bend: 0.03,
-        lift: 0.05,
-      );
       final active = node.key == selectedKey || node.key == focusedKey;
       final color = _nodeColor(node.type);
-      final alpha = (active ? 0.42 : 0.12) * curve.fade;
+      final alpha = (active ? 0.42 : 0.12) * entry.fade;
       canvas.drawPath(
-        curve.path,
+        entry.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = active ? 3.2 : 1.5
@@ -1683,7 +1603,7 @@ class _StartGraphPainter extends CustomPainter {
           ..color = color.withValues(alpha: alpha * 0.16),
       );
       canvas.drawPath(
-        curve.path,
+        entry.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = active ? 0.95 : 0.55
@@ -1694,15 +1614,66 @@ class _StartGraphPainter extends CustomPainter {
   }
 
   void _paintBrain(Canvas canvas) {
-    if (transform.unit <= 0) return;
-    final cerebrum = _buildCerebrumSilhouette(transform);
-    final sulci = _buildCortexSulci(transform);
-    final cerebellum = _buildCerebellumPath(transform);
-    final striations = _buildCerebellumStriations(transform);
-    final brainstem = _buildBrainstemPath(transform);
-    if (cerebrum.getBounds().isEmpty) return;
+    final layers = _layers;
+    if (layers.middleCerebrum.getBounds().isEmpty) return;
+    _paintPosteriorLayer(canvas, layers);
+    _paintMiddleLayer(canvas, layers);
+    _paintAnteriorLayer(canvas, layers);
+  }
 
+  void _paintPosteriorLayer(Canvas canvas, _BrainLayers layers) {
+    final silhouette = layers.posteriorSilhouette;
+    final bounds = silhouette.getBounds();
+    if (bounds.isEmpty) return;
+    canvas.drawPath(
+      silhouette,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            IsekaiColors.cyan.withValues(alpha: 0.055),
+            _startViolet.withValues(alpha: 0.040),
+            IsekaiColors.goldSoft.withValues(alpha: 0.018),
+          ],
+          stops: const [0, 0.56, 1],
+        ).createShader(bounds),
+    );
+    for (final stripe in layers.posteriorStriations) {
+      final color = Color.lerp(IsekaiColors.cyan, _startViolet, 0.25)!;
+      canvas.drawPath(
+        stripe.path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: stripe.alpha),
+      );
+    }
+    canvas.drawPath(
+      silhouette,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.035),
+    );
+    canvas.drawPath(
+      silhouette,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.20),
+    );
+  }
+
+  void _paintMiddleLayer(Canvas canvas, _BrainLayers layers) {
+    final cerebrum = layers.middleCerebrum;
     final cerebrumBounds = cerebrum.getBounds();
+    if (cerebrumBounds.isEmpty) return;
     canvas.drawPath(
       cerebrum,
       Paint()
@@ -1717,10 +1688,9 @@ class _StartGraphPainter extends CustomPainter {
           stops: const [0, 0.56, 1],
         ).createShader(cerebrumBounds),
     );
-
     canvas.save();
     canvas.clipPath(cerebrum);
-    for (final sulcus in sulci) {
+    for (final sulcus in layers.sulci) {
       canvas.drawPath(
         sulcus.path,
         Paint()
@@ -1741,7 +1711,6 @@ class _StartGraphPainter extends CustomPainter {
       );
     }
     canvas.restore();
-
     canvas.drawPath(
       cerebrum,
       Paint()
@@ -1760,7 +1729,7 @@ class _StartGraphPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round
         ..color = IsekaiColors.cyan.withValues(alpha: 0.62),
     );
-
+    final cerebellum = layers.cerebellum;
     final cerebellumBounds = cerebellum.getBounds();
     if (!cerebellumBounds.isEmpty) {
       canvas.drawPath(
@@ -1777,26 +1746,6 @@ class _StartGraphPainter extends CustomPainter {
             stops: const [0, 0.52, 1],
           ).createShader(cerebellumBounds),
       );
-      canvas.save();
-      canvas.clipPath(cerebellum);
-      for (var i = 0; i < striations.length; i++) {
-        final stripe = striations[i].path;
-        final alpha = 0.28 + i * 0.033;
-        final color = Color.lerp(
-          IsekaiColors.cyan,
-          _startViolet,
-          0.25 + (i % 2) * 0.22,
-        )!;
-        canvas.drawPath(
-          stripe,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0
-            ..strokeCap = StrokeCap.round
-            ..color = color.withValues(alpha: alpha),
-        );
-      }
-      canvas.restore();
       canvas.drawPath(
         cerebellum,
         Paint()
@@ -1820,7 +1769,7 @@ class _StartGraphPainter extends CustomPainter {
           )!.withValues(alpha: 0.40),
       );
     }
-
+    final brainstem = layers.brainstem;
     final brainstemBounds = brainstem.getBounds();
     if (!brainstemBounds.isEmpty) {
       canvas.drawPath(
@@ -1862,350 +1811,54 @@ class _StartGraphPainter extends CustomPainter {
     }
   }
 
-  Path _buildCerebrumSilhouette(_BrainTransform transform) {
-    if (transform.unit <= 0) return Path();
-    Offset p(double x, double y) => transform.worldToScreen(Offset(x, y), 0);
-    final path = Path()..moveTo(p(-0.92, 0.08).dx, p(-0.92, 0.08).dy);
-    void cubic(
-      double c1x,
-      double c1y,
-      double c2x,
-      double c2y,
-      double ex,
-      double ey,
-    ) {
-      final c1 = p(c1x, c1y);
-      final c2 = p(c2x, c2y);
-      final end = p(ex, ey);
-      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
-    }
-
-    cubic(-1.02, -0.12, -0.88, -0.48, -0.62, -0.58);
-    cubic(-0.53, -0.65, -0.46, -0.60, -0.38, -0.66);
-    cubic(-0.29, -0.70, -0.21, -0.64, -0.12, -0.67);
-    cubic(0.00, -0.69, 0.07, -0.61, 0.14, -0.63);
-    cubic(0.23, -0.66, 0.30, -0.58, 0.38, -0.56);
-    cubic(0.62, -0.56, 0.86, -0.34, 0.90, -0.02);
-    cubic(0.93, 0.14, 0.80, 0.28, 0.62, 0.34);
-    cubic(0.48, 0.23, 0.24, 0.22, 0.10, 0.32);
-    cubic(-0.05, 0.37, -0.25, 0.43, -0.42, 0.42);
-    cubic(-0.62, 0.42, -0.88, 0.28, -0.92, 0.08);
-    return path..close();
+  void _paintAnteriorLayer(Canvas canvas, _BrainLayers layers) {
+    final contour = layers.anteriorContour;
+    if (contour.getBounds().isEmpty) return;
+    canvas.drawPath(
+      contour,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.05),
+    );
+    canvas.drawPath(
+      contour,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = IsekaiColors.cyan.withValues(alpha: 0.16),
+    );
   }
 
-  Path _buildCerebellumPath(_BrainTransform transform) {
-    if (transform.unit <= 0) return Path();
-    Offset p(double x, double y) => transform.worldToScreen(Offset(x, y), 1.6);
-    final path = Path()..moveTo(p(0.10, 0.28).dx, p(0.10, 0.28).dy);
-    void cubic(
-      double c1x,
-      double c1y,
-      double c2x,
-      double c2y,
-      double ex,
-      double ey,
-    ) {
-      final c1 = p(c1x, c1y);
-      final c2 = p(c2x, c2y);
-      final end = p(ex, ey);
-      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
-    }
-
-    cubic(0.24, 0.22, 0.50, 0.22, 0.64, 0.30);
-    cubic(0.70, 0.35, 0.69, 0.50, 0.60, 0.55);
-    cubic(0.50, 0.68, 0.32, 0.68, 0.22, 0.63);
-    cubic(0.08, 0.54, 0.06, 0.38, 0.10, 0.28);
-    return path..close();
-  }
-
-  List<({Path path})> _buildCerebellumStriations(_BrainTransform transform) {
-    if (transform.unit <= 0) return const <({Path path})>[];
-    Offset p(double x, double y) => transform.worldToScreen(Offset(x, y), 1.6);
-    final result = <({Path path})>[];
-    for (var i = 0; i < 7; i++) {
-      final y = 0.335 + i * 0.041;
-      final start = p(0.14, y + 0.008);
-      final c1 = p(0.27, y + 0.055);
-      final c2 = p(0.47, y + 0.060);
-      final end = p(0.64, y + 0.018);
-      result.add((
-        path: Path()
-          ..moveTo(start.dx, start.dy)
-          ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy),
-      ));
-    }
-    return result;
-  }
-
-  Path _buildBrainstemPath(_BrainTransform transform) {
-    if (transform.unit <= 0) return Path();
-    Offset p(double x, double y) => transform.worldToScreen(Offset(x, y), 0.64);
-    final path = Path()..moveTo(p(-0.04, 0.28).dx, p(-0.04, 0.28).dy);
-    void cubic(
-      double c1x,
-      double c1y,
-      double c2x,
-      double c2y,
-      double ex,
-      double ey,
-    ) {
-      final c1 = p(c1x, c1y);
-      final c2 = p(c2x, c2y);
-      final end = p(ex, ey);
-      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
-    }
-
-    cubic(-0.10, 0.34, -0.09, 0.43, -0.07, 0.50);
-    cubic(-0.06, 0.60, -0.04, 0.71, -0.02, 0.79);
-    cubic(0.00, 0.82, 0.06, 0.82, 0.09, 0.78);
-    cubic(0.12, 0.69, 0.13, 0.56, 0.14, 0.46);
-    cubic(0.15, 0.40, 0.15, 0.32, 0.08, 0.27);
-    cubic(0.04, 0.24, 0.00, 0.24, -0.04, 0.28);
-    return path..close();
-  }
-
-  List<_BrainSulcus> _buildCortexSulci(_BrainTransform transform) {
-    if (transform.unit <= 0) return const <_BrainSulcus>[];
-    Offset p(double x, double y) => transform.worldToScreen(Offset(x, y), 1.0);
-
-    Path cubicPath(List<Offset> normalized) {
-      final first = p(normalized.first.dx, normalized.first.dy);
-      final path = Path()..moveTo(first.dx, first.dy);
-      for (var i = 1; i + 2 < normalized.length; i += 3) {
-        final c1 = p(normalized[i].dx, normalized[i].dy);
-        final c2 = p(normalized[i + 1].dx, normalized[i + 1].dy);
-        final end = p(normalized[i + 2].dx, normalized[i + 2].dy);
-        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
-      }
-      return path;
-    }
-
-    final result = <_BrainSulcus>[
-      _BrainSulcus(
-        path: cubicPath(const [
-          Offset(-0.78, 0.14),
-          Offset(-0.58, 0.04),
-          Offset(-0.32, 0.10),
-          Offset(-0.08, 0.02),
-          Offset(0.00, -0.02),
-          Offset(0.07, -0.03),
-          Offset(0.12, -0.02),
-        ]),
-        color: IsekaiColors.cyan,
-        width: 1.4,
-        alpha: 0.55,
-        haloWidth: 4.2,
-        haloAlpha: 0.08,
-      ),
-      _BrainSulcus(
-        path: cubicPath(const [
-          Offset(-0.04, -0.58),
-          Offset(-0.11, -0.42),
-          Offset(-0.03, -0.28),
-          Offset(-0.10, -0.16),
-          Offset(-0.15, -0.10),
-          Offset(-0.15, -0.05),
-          Offset(-0.18, -0.02),
-        ]),
-        color: IsekaiColors.goldSoft,
-        width: 1.2,
-        alpha: 0.42,
-        haloWidth: 3.8,
-        haloAlpha: 0.07,
-      ),
-    ];
-
-    const gyri = <List<Offset>>[
-      [
-        Offset(-0.86, -0.32),
-        Offset(-0.80, -0.46),
-        Offset(-0.66, -0.46),
-        Offset(-0.58, -0.36),
-        Offset(-0.50, -0.26),
-        Offset(-0.56, -0.14),
-        Offset(-0.48, -0.04),
-      ],
-      [
-        Offset(-0.84, -0.10),
-        Offset(-0.72, -0.22),
-        Offset(-0.62, -0.16),
-        Offset(-0.56, -0.06),
-        Offset(-0.50, 0.04),
-        Offset(-0.58, 0.14),
-        Offset(-0.52, 0.20),
-      ],
-      [
-        Offset(-0.74, 0.06),
-        Offset(-0.66, -0.02),
-        Offset(-0.58, 0.04),
-        Offset(-0.52, 0.12),
-      ],
-      [
-        Offset(-0.50, -0.52),
-        Offset(-0.42, -0.38),
-        Offset(-0.34, -0.42),
-        Offset(-0.28, -0.28),
-        Offset(-0.22, -0.16),
-        Offset(-0.30, -0.10),
-        Offset(-0.22, -0.02),
-      ],
-      [
-        Offset(-0.30, -0.58),
-        Offset(-0.24, -0.44),
-        Offset(-0.16, -0.46),
-        Offset(-0.12, -0.34),
-        Offset(-0.08, -0.22),
-        Offset(-0.16, -0.16),
-        Offset(-0.10, -0.06),
-      ],
-      [
-        Offset(-0.02, -0.56),
-        Offset(0.04, -0.42),
-        Offset(0.12, -0.44),
-        Offset(0.18, -0.32),
-        Offset(0.22, -0.22),
-        Offset(0.16, -0.14),
-        Offset(0.22, -0.08),
-      ],
-      [
-        Offset(0.32, -0.46),
-        Offset(0.40, -0.34),
-        Offset(0.48, -0.38),
-        Offset(0.56, -0.26),
-        Offset(0.62, -0.18),
-        Offset(0.56, -0.08),
-        Offset(0.64, 0.02),
-      ],
-      [
-        Offset(0.46, -0.16),
-        Offset(0.54, -0.08),
-        Offset(0.62, -0.12),
-        Offset(0.70, -0.02),
-        Offset(0.76, 0.06),
-        Offset(0.70, 0.16),
-        Offset(0.74, 0.24),
-      ],
-      [
-        Offset(0.30, -0.02),
-        Offset(0.38, -0.10),
-        Offset(0.46, -0.04),
-        Offset(0.54, 0.04),
-        Offset(0.62, 0.12),
-        Offset(0.56, 0.22),
-        Offset(0.60, 0.28),
-      ],
-      [
-        Offset(-0.68, 0.22),
-        Offset(-0.54, 0.28),
-        Offset(-0.46, 0.20),
-        Offset(-0.32, 0.28),
-        Offset(-0.18, 0.34),
-        Offset(-0.06, 0.26),
-        Offset(0.10, 0.32),
-      ],
-      [
-        Offset(-0.52, 0.34),
-        Offset(-0.40, 0.30),
-        Offset(-0.32, 0.38),
-        Offset(-0.18, 0.34),
-        Offset(-0.06, 0.30),
-        Offset(0.04, 0.38),
-        Offset(0.20, 0.34),
-      ],
-      [
-        Offset(-0.26, 0.16),
-        Offset(-0.18, 0.24),
-        Offset(-0.10, 0.18),
-        Offset(0.00, 0.24),
-        Offset(0.10, 0.30),
-        Offset(0.18, 0.22),
-        Offset(0.28, 0.28),
-      ],
-    ];
-    for (var i = 0; i < gyri.length; i++) {
-      result.add(
-        _BrainSulcus(
-          path: cubicPath(gyri[i]),
-          color: i.isEven
-              ? IsekaiColors.cyan
-              : Color.lerp(IsekaiColors.cyan, _startViolet, 0.45)!,
-          width: 0.85,
-          alpha: 0.22 + (i % 5) * 0.04,
-          haloWidth: 3.5,
-          haloAlpha: 0.08,
-        ),
-      );
-    }
-    return result;
-  }
-
-  void _paintMesh(Canvas canvas, Map<String, _GraphNode> nodeByKey) {
+  void _paintMesh(Canvas canvas) {
+    final curves = _curves;
     if (nodes.length < 2) return;
     final meshPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.55
       ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < nodes.length; i++) {
-      final a = nodes[i];
-      if (projected[a.key] == null) continue;
-      final distances = <MapEntry<int, double>>[];
-      for (var j = 0; j < nodes.length; j++) {
-        if (i == j) continue;
-        final b = nodes[j];
-        if (projected[b.key] == null) continue;
-        final dx = a.nx - b.nx;
-        final dy = a.ny - b.ny;
-        final dz = a.nz - b.nz;
-        distances.add(MapEntry(j, dx * dx + dy * dy + dz * dz));
-      }
-      distances.sort((first, second) => first.value.compareTo(second.value));
-      final limit = math.min(2, distances.length);
-      for (var k = 0; k < limit; k++) {
-        final j = distances[k].key;
-        if (j < i) continue;
-        final b = nodeByKey[nodes[j].key];
-        if (b == null) continue;
-        final bend = ((i * 7 + j * 13) % 9 - 4) * 0.018;
-        final curve = _curve3D(
-          a.nx,
-          a.ny,
-          a.nz,
-          b.nx,
-          b.ny,
-          b.nz,
-          bend: bend,
-          lift: 0.04,
-        );
-        canvas.drawPath(
-          curve.path,
-          meshPaint
-            ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * curve.fade),
-        );
-      }
+    for (final curve in curves.mesh) {
+      canvas.drawPath(
+        curve.path,
+        meshPaint
+          ..color = IsekaiColors.cyan.withValues(alpha: 0.055 * curve.fade),
+      );
     }
   }
 
-  void _paintEdges(Canvas canvas, Map<String, _GraphNode> nodeByKey) {
+  void _paintEdges(Canvas canvas) {
     final emphasisKey = focusedKey ?? selectedKey;
     final activeNeighbors = emphasisKey == null
         ? const <String>{}
         : (neighbors[emphasisKey] ?? const <String>{});
     final resting =
-        emphasisKey == null && transform.scale < _startFullLabelScale;
-    for (final edge in edges) {
-      final from = nodeByKey[edge.from];
-      final to = nodeByKey[edge.to];
-      if (from == null || to == null) continue;
-      final curve = _curve3D(
-        from.nx,
-        from.ny,
-        from.nz,
-        to.nx,
-        to.ny,
-        to.nz,
-        bend: _edgeBend(edge.from, edge.to),
-        lift: 0.06,
-      );
+        emphasisKey == null && transform.zoom < _startFullLabelScale;
+    for (final entry in _curves.edges) {
+      final edge = entry.edge;
       final active =
           emphasisKey == null ||
           edge.from == emphasisKey ||
@@ -2224,7 +1877,7 @@ class _StartGraphPainter extends CustomPainter {
               : active
               ? 0.62
               : 0.07) *
-          curve.fade;
+          entry.fade;
       final glowWidth = emphasisKey == null
           ? (resting ? 2.0 : 3.2)
           : active
@@ -2236,7 +1889,7 @@ class _StartGraphPainter extends CustomPainter {
           ? 1.35
           : 0.75;
       canvas.drawPath(
-        curve.path,
+        entry.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = glowWidth
@@ -2244,7 +1897,7 @@ class _StartGraphPainter extends CustomPainter {
           ..color = color.withValues(alpha: alpha * 0.16),
       );
       canvas.drawPath(
-        curve.path,
+        entry.path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = mainWidth
@@ -2257,7 +1910,7 @@ class _StartGraphPainter extends CustomPainter {
   void _paintNodes(Canvas canvas, double pulseValue) {
     final emphasisKey = focusedKey ?? selectedKey;
     final resting =
-        emphasisKey == null && transform.scale < _startFullLabelScale;
+        emphasisKey == null && transform.zoom < _startFullLabelScale;
     final focusedNeighbors = focusedKey == null
         ? const <String>{}
         : (neighbors[focusedKey] ?? const <String>{});
@@ -2441,8 +2094,7 @@ class _StartGraphPainter extends CustomPainter {
         oldDelegate.neighbors != neighbors ||
         oldDelegate.projected != projected ||
         oldDelegate.transform.viewport != transform.viewport ||
-        oldDelegate.transform.unit != transform.unit ||
-        oldDelegate.transform.scale != transform.scale ||
+        oldDelegate.transform.zoom != transform.zoom ||
         oldDelegate.transform.panOffset != transform.panOffset ||
         oldDelegate.transform.yaw != transform.yaw ||
         oldDelegate.transform.pitch != transform.pitch ||
@@ -2476,6 +2128,547 @@ class _BrainSulcus {
   final double alpha;
   final double haloWidth;
   final double haloAlpha;
+}
+
+const Offset _cerebrumStart = Offset(-0.92, 0.08);
+const List<List<Offset>> _cerebrumCubics = [
+  [Offset(-1.02, -0.12), Offset(-0.88, -0.48), Offset(-0.62, -0.58)],
+  [Offset(-0.53, -0.65), Offset(-0.46, -0.60), Offset(-0.38, -0.66)],
+  [Offset(-0.29, -0.70), Offset(-0.21, -0.64), Offset(-0.12, -0.67)],
+  [Offset(0.00, -0.69), Offset(0.07, -0.61), Offset(0.14, -0.63)],
+  [Offset(0.23, -0.66), Offset(0.30, -0.58), Offset(0.38, -0.56)],
+  [Offset(0.62, -0.56), Offset(0.86, -0.34), Offset(0.90, -0.02)],
+  [Offset(0.93, 0.14), Offset(0.80, 0.28), Offset(0.62, 0.34)],
+  [Offset(0.48, 0.23), Offset(0.24, 0.22), Offset(0.10, 0.32)],
+  [Offset(-0.05, 0.37), Offset(-0.25, 0.43), Offset(-0.42, 0.42)],
+  [Offset(-0.62, 0.42), Offset(-0.88, 0.28), Offset(-0.92, 0.08)],
+];
+const List<List<Offset>> _cerebellumCubics = [
+  [Offset(0.24, 0.22), Offset(0.50, 0.22), Offset(0.64, 0.30)],
+  [Offset(0.70, 0.35), Offset(0.69, 0.50), Offset(0.60, 0.55)],
+  [Offset(0.50, 0.68), Offset(0.32, 0.68), Offset(0.22, 0.63)],
+  [Offset(0.08, 0.54), Offset(0.06, 0.38), Offset(0.10, 0.28)],
+];
+const List<List<Offset>> _brainstemCubics = [
+  [Offset(-0.10, 0.34), Offset(-0.09, 0.43), Offset(-0.07, 0.50)],
+  [Offset(-0.06, 0.56), Offset(-0.05, 0.62), Offset(-0.04, 0.67)],
+  [Offset(-0.03, 0.70), Offset(0.05, 0.70), Offset(0.07, 0.67)],
+  [Offset(0.10, 0.62), Offset(0.11, 0.56), Offset(0.12, 0.50)],
+  [Offset(0.13, 0.44), Offset(0.14, 0.36), Offset(0.08, 0.29)],
+  [Offset(0.04, 0.25), Offset(0.00, 0.25), Offset(-0.04, 0.28)],
+];
+const List<List<Offset>> _gyriCurves = [
+  [
+    Offset(-0.86, -0.32),
+    Offset(-0.80, -0.46),
+    Offset(-0.66, -0.46),
+    Offset(-0.58, -0.36),
+    Offset(-0.50, -0.26),
+    Offset(-0.56, -0.14),
+    Offset(-0.48, -0.04),
+  ],
+  [
+    Offset(-0.84, -0.10),
+    Offset(-0.72, -0.22),
+    Offset(-0.62, -0.16),
+    Offset(-0.56, -0.06),
+    Offset(-0.50, 0.04),
+    Offset(-0.58, 0.14),
+    Offset(-0.52, 0.20),
+  ],
+  [
+    Offset(-0.74, 0.06),
+    Offset(-0.66, -0.02),
+    Offset(-0.58, 0.04),
+    Offset(-0.52, 0.12),
+  ],
+  [
+    Offset(-0.50, -0.52),
+    Offset(-0.42, -0.38),
+    Offset(-0.34, -0.42),
+    Offset(-0.28, -0.28),
+    Offset(-0.22, -0.16),
+    Offset(-0.30, -0.10),
+    Offset(-0.22, -0.02),
+  ],
+  [
+    Offset(-0.30, -0.58),
+    Offset(-0.24, -0.44),
+    Offset(-0.16, -0.46),
+    Offset(-0.12, -0.34),
+    Offset(-0.08, -0.22),
+    Offset(-0.16, -0.16),
+    Offset(-0.10, -0.06),
+  ],
+  [
+    Offset(-0.02, -0.56),
+    Offset(0.04, -0.42),
+    Offset(0.12, -0.44),
+    Offset(0.18, -0.32),
+    Offset(0.22, -0.22),
+    Offset(0.16, -0.14),
+    Offset(0.22, -0.08),
+  ],
+  [
+    Offset(0.32, -0.46),
+    Offset(0.40, -0.34),
+    Offset(0.48, -0.38),
+    Offset(0.56, -0.26),
+    Offset(0.62, -0.18),
+    Offset(0.56, -0.08),
+    Offset(0.64, 0.02),
+  ],
+  [
+    Offset(0.46, -0.16),
+    Offset(0.54, -0.08),
+    Offset(0.62, -0.12),
+    Offset(0.70, -0.02),
+    Offset(0.76, 0.06),
+    Offset(0.70, 0.16),
+    Offset(0.74, 0.24),
+  ],
+  [
+    Offset(0.30, -0.02),
+    Offset(0.38, -0.10),
+    Offset(0.46, -0.04),
+    Offset(0.54, 0.04),
+    Offset(0.62, 0.12),
+    Offset(0.56, 0.22),
+    Offset(0.60, 0.28),
+  ],
+  [
+    Offset(-0.68, 0.22),
+    Offset(-0.54, 0.28),
+    Offset(-0.46, 0.20),
+    Offset(-0.32, 0.28),
+    Offset(-0.18, 0.34),
+    Offset(-0.06, 0.26),
+    Offset(0.10, 0.32),
+  ],
+  [
+    Offset(-0.52, 0.34),
+    Offset(-0.40, 0.30),
+    Offset(-0.32, 0.38),
+    Offset(-0.18, 0.34),
+    Offset(-0.06, 0.30),
+    Offset(0.04, 0.38),
+    Offset(0.20, 0.34),
+  ],
+  [
+    Offset(-0.26, 0.16),
+    Offset(-0.18, 0.24),
+    Offset(-0.10, 0.18),
+    Offset(0.00, 0.24),
+    Offset(0.10, 0.30),
+    Offset(0.18, 0.22),
+    Offset(0.28, 0.28),
+  ],
+];
+
+class _SulcusSpec {
+  const _SulcusSpec({
+    required this.points,
+    required this.color,
+    required this.width,
+    required this.alpha,
+    required this.haloWidth,
+    required this.haloAlpha,
+  });
+
+  final List<Offset> points;
+  final Color color;
+  final double width;
+  final double alpha;
+  final double haloWidth;
+  final double haloAlpha;
+}
+
+final List<_SulcusSpec> _sulcusSpecs = [
+  const _SulcusSpec(
+    points: [
+      Offset(-0.78, 0.14),
+      Offset(-0.58, 0.04),
+      Offset(-0.32, 0.10),
+      Offset(-0.08, 0.02),
+      Offset(0.00, -0.02),
+      Offset(0.07, -0.03),
+      Offset(0.12, -0.02),
+    ],
+    color: IsekaiColors.cyan,
+    width: 1.4,
+    alpha: 0.55,
+    haloWidth: 4.2,
+    haloAlpha: 0.08,
+  ),
+  const _SulcusSpec(
+    points: [
+      Offset(-0.04, -0.58),
+      Offset(-0.11, -0.42),
+      Offset(-0.03, -0.28),
+      Offset(-0.10, -0.16),
+      Offset(-0.15, -0.10),
+      Offset(-0.15, -0.05),
+      Offset(-0.18, -0.02),
+    ],
+    color: IsekaiColors.goldSoft,
+    width: 1.2,
+    alpha: 0.42,
+    haloWidth: 3.8,
+    haloAlpha: 0.07,
+  ),
+  const _SulcusSpec(
+    points: [
+      Offset(0.30, -0.50),
+      Offset(0.46, -0.44),
+      Offset(0.60, -0.28),
+      Offset(0.64, -0.06),
+      Offset(0.66, 0.04),
+      Offset(0.62, 0.12),
+      Offset(0.56, 0.18),
+    ],
+    color: IsekaiColors.cyan,
+    width: 1.1,
+    alpha: 0.30,
+    haloWidth: 4.0,
+    haloAlpha: 0.07,
+  ),
+  for (var i = 0; i < _gyriCurves.length; i++)
+    _SulcusSpec(
+      points: _gyriCurves[i],
+      color: i.isEven
+          ? IsekaiColors.cyan
+          : Color.lerp(IsekaiColors.cyan, _startViolet, 0.45)!,
+      width: 0.85,
+      alpha: 0.22 + (i % 5) * 0.04,
+      haloWidth: 3.5,
+      haloAlpha: 0.08,
+    ),
+];
+
+class _BrainStripe {
+  const _BrainStripe(this.path, this.alpha);
+
+  final Path path;
+  final double alpha;
+}
+
+class _BrainLayers {
+  _BrainLayers(this.transform) {
+    posteriorSilhouette = _projectedCubicPath(
+      transform,
+      start: _cerebrumStart,
+      cubics: _cerebrumCubics,
+      z: _brainPosteriorZ,
+      scale: 1.028,
+      shift: const Offset(-0.012, -0.008),
+    );
+    middleCerebrum = _projectedCubicPath(
+      transform,
+      start: _cerebrumStart,
+      cubics: _cerebrumCubics,
+      z: _brainMiddleZ,
+    );
+    anteriorContour = _projectedCubicPath(
+      transform,
+      start: _cerebrumStart,
+      cubics: _cerebrumCubics.sublist(0, 4),
+      z: _brainAnteriorZ,
+      close: false,
+    );
+    cerebellum = _projectedCubicPath(
+      transform,
+      start: const Offset(0.10, 0.28),
+      cubics: _cerebellumCubics,
+      z: _brainMiddleZ,
+    );
+    brainstem = _projectedCubicPath(
+      transform,
+      start: const Offset(-0.04, 0.28),
+      cubics: _brainstemCubics,
+      z: _brainMiddleZ,
+    );
+    final stripes = <_BrainStripe>[];
+    for (var i = 0; i < 7; i++) {
+      final y = 0.335 + i * 0.041;
+      stripes.add(
+        _BrainStripe(
+          _projectedCubicPath(
+            transform,
+            start: Offset(0.14, y + 0.008),
+            cubics: [
+              [
+                Offset(0.27, y + 0.055),
+                Offset(0.47, y + 0.060),
+                Offset(0.64, y + 0.018),
+              ],
+            ],
+            z: _brainPosteriorZ,
+            close: false,
+          ),
+          0.12 + i * 0.016,
+        ),
+      );
+    }
+    posteriorStriations = stripes;
+    sulci = [
+      for (final spec in _sulcusSpecs)
+        _BrainSulcus(
+          path: _projectedPointCurve(transform, spec.points, _brainMiddleZ),
+          color: spec.color,
+          width: spec.width,
+          alpha: spec.alpha,
+          haloWidth: spec.haloWidth,
+          haloAlpha: spec.haloAlpha,
+        ),
+    ];
+  }
+
+  final _StartCameraTransform transform;
+  late final Path posteriorSilhouette;
+  late final Path middleCerebrum;
+  late final Path anteriorContour;
+  late final Path cerebellum;
+  late final Path brainstem;
+  late final List<_BrainStripe> posteriorStriations;
+  late final List<_BrainSulcus> sulci;
+}
+
+Path _projectedCubicPath(
+  _StartCameraTransform transform, {
+  required Offset start,
+  required List<List<Offset>> cubics,
+  required double z,
+  bool close = true,
+  double scale = 1.0,
+  Offset shift = Offset.zero,
+}) {
+  Offset project(Offset p) {
+    final x = p.dx * scale + shift.dx;
+    final y = p.dy * scale + shift.dy;
+    return transform.projectWorld(x, y, z);
+  }
+
+  final first = project(start);
+  final path = Path()..moveTo(first.dx, first.dy);
+  for (final cubic in cubics) {
+    final c1 = project(cubic[0]);
+    final c2 = project(cubic[1]);
+    final end = project(cubic[2]);
+    path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
+  }
+  if (close) path.close();
+  return path;
+}
+
+Path _projectedPointCurve(
+  _StartCameraTransform transform,
+  List<Offset> points,
+  double z,
+) {
+  final first = transform.projectWorld(points.first.dx, points.first.dy, z);
+  final path = Path()..moveTo(first.dx, first.dy);
+  for (var i = 1; i + 2 < points.length; i += 3) {
+    final c1 = transform.projectWorld(points[i].dx, points[i].dy, z);
+    final c2 = transform.projectWorld(points[i + 1].dx, points[i + 1].dy, z);
+    final end = transform.projectWorld(points[i + 2].dx, points[i + 2].dy, z);
+    path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
+  }
+  return path;
+}
+
+({Path path, double fade}) _curve3D(
+  _StartCameraTransform transform,
+  double ax,
+  double ay,
+  double az,
+  double bx,
+  double by,
+  double bz, {
+  double bend = 0,
+  double lift = 0,
+}) {
+  final a = transform.project(ax, ay, az);
+  final b = transform.project(bx, by, bz);
+  final delta = Offset(bx - ax, by - ay);
+  final length = delta.distance;
+  var controlX = (ax + bx) / 2;
+  var controlY = (ay + by) / 2;
+  if (length > 0 && bend != 0) {
+    final normal = Offset(-delta.dy / length, delta.dx / length);
+    controlX += normal.dx * length * bend;
+    controlY += normal.dy * length * bend;
+  }
+  final control = transform.project(controlX, controlY, (az + bz) / 2 + lift);
+  final path = Path()
+    ..moveTo(a.offset.dx, a.offset.dy)
+    ..quadraticBezierTo(
+      control.offset.dx,
+      control.offset.dy,
+      b.offset.dx,
+      b.offset.dy,
+    );
+  final fade = transform.fadeForDepth((a.depth + b.depth + control.depth) / 3);
+  return (path: path, fade: fade);
+}
+
+class _MeshPlan {
+  _MeshPlan(_StartCameraTransform transform) {
+    final mesh = _BrainMesh.instance;
+    points = mesh.points;
+    projected = [
+      for (final point in points) transform.project(point.x, point.y, point.z),
+    ];
+    core = transform.project(
+      _BrainMesh.coreX,
+      _BrainMesh.coreY,
+      _BrainMesh.coreZ,
+    );
+    final fiberEntries =
+        <({Path path, double depth, double fade, int index})>[];
+    for (var i = 0; i < mesh.fibers.length; i++) {
+      final targetIndex = mesh.fibers[i];
+      final target = points[targetIndex];
+      final curve = _curve3D(
+        transform,
+        _BrainMesh.coreX,
+        _BrainMesh.coreY,
+        _BrainMesh.coreZ,
+        target.x,
+        target.y,
+        target.z,
+        bend: ((i % 5) - 2) * 0.018,
+        lift: 0.03,
+      );
+      fiberEntries.add((
+        path: curve.path,
+        depth: projected[targetIndex].depth,
+        fade: curve.fade,
+        index: i,
+      ));
+    }
+    fiberEntries.sort((a, b) => b.depth.compareTo(a.depth));
+    fibers = fiberEntries;
+    final edgeEntries =
+        <({Offset a, Offset b, double depth, double fade, int kind})>[];
+    for (final edge in mesh.edges) {
+      final a = projected[edge.a];
+      final b = projected[edge.b];
+      final depth = (a.depth + b.depth) / 2;
+      final kindA = points[edge.a].kind;
+      final kindB = points[edge.b].kind;
+      final kind = kindA == 1 || kindB == 1
+          ? 1
+          : kindA == 2 || kindB == 2
+          ? 2
+          : 0;
+      edgeEntries.add((
+        a: a.offset,
+        b: b.offset,
+        depth: depth,
+        fade: transform.fadeForDepth(depth),
+        kind: kind,
+      ));
+    }
+    edgeEntries.sort((a, b) => b.depth.compareTo(a.depth));
+    edges = edgeEntries;
+    order = List<int>.generate(points.length, (i) => i)
+      ..sort((a, b) => projected[b].depth.compareTo(projected[a].depth));
+  }
+
+  late final List<_BrainPoint> points;
+  late final List<_ProjectedPoint> projected;
+  late final _ProjectedPoint core;
+  late final List<({Path path, double depth, double fade, int index})> fibers;
+  late final List<({Offset a, Offset b, double depth, double fade, int kind})>
+  edges;
+  late final List<int> order;
+}
+
+class _GraphCurvePlan {
+  _GraphCurvePlan({
+    required _StartCameraTransform transform,
+    required List<_GraphNode> nodes,
+    required List<_GraphEdge> edges,
+  }) {
+    final meshPoints = _BrainMesh.instance.points;
+    final connectorCurves = <({Path path, double fade, _GraphNode node})>[];
+    for (final node in nodes) {
+      final meshPoint = meshPoints[node.meshIndex];
+      final curve = _curve3D(
+        transform,
+        node.nx,
+        node.ny,
+        node.nz,
+        meshPoint.x,
+        meshPoint.y,
+        meshPoint.z,
+        bend: 0.03,
+        lift: 0.05,
+      );
+      connectorCurves.add((path: curve.path, fade: curve.fade, node: node));
+    }
+    connectors = connectorCurves;
+    final nodeByKey = {for (final node in nodes) node.key: node};
+    final meshCurves = <({Path path, double fade})>[];
+    if (nodes.length >= 2) {
+      for (var i = 0; i < nodes.length; i++) {
+        final a = nodes[i];
+        final distances = <MapEntry<int, double>>[];
+        for (var j = 0; j < nodes.length; j++) {
+          if (i == j) continue;
+          final b = nodes[j];
+          final dx = a.nx - b.nx;
+          final dy = a.ny - b.ny;
+          final dz = a.nz - b.nz;
+          distances.add(MapEntry(j, dx * dx + dy * dy + dz * dz));
+        }
+        distances.sort((first, second) => first.value.compareTo(second.value));
+        final limit = math.min(2, distances.length);
+        for (var k = 0; k < limit; k++) {
+          final j = distances[k].key;
+          if (j < i) continue;
+          final b = nodes[j];
+          final bend = ((i * 7 + j * 13) % 9 - 4) * 0.018;
+          final curve = _curve3D(
+            transform,
+            a.nx,
+            a.ny,
+            a.nz,
+            b.nx,
+            b.ny,
+            b.nz,
+            bend: bend,
+            lift: 0.04,
+          );
+          meshCurves.add((path: curve.path, fade: curve.fade));
+        }
+      }
+    }
+    mesh = meshCurves;
+    final edgeCurves = <({Path path, double fade, _GraphEdge edge})>[];
+    for (final edge in edges) {
+      final from = nodeByKey[edge.from];
+      final to = nodeByKey[edge.to];
+      if (from == null || to == null) continue;
+      final curve = _curve3D(
+        transform,
+        from.nx,
+        from.ny,
+        from.nz,
+        to.nx,
+        to.ny,
+        to.nz,
+        bend: _edgeBend(edge.from, edge.to),
+        lift: 0.06,
+      );
+      edgeCurves.add((path: curve.path, fade: curve.fade, edge: edge));
+    }
+    this.edges = edgeCurves;
+  }
+
+  late final List<({Path path, double fade, _GraphNode node})> connectors;
+  late final List<({Path path, double fade})> mesh;
+  late final List<({Path path, double fade, _GraphEdge edge})> edges;
 }
 
 class _BrainMesh {
@@ -2556,7 +2749,7 @@ class _BrainMesh {
       points.add(
         _BrainPoint(
           math.cos(angle) * radius,
-          0.30 + t * 0.44,
+          0.30 + t * 0.36,
           math.sin(angle) * radius * 0.8 - 0.02,
           kind: 2,
         ),
